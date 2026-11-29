@@ -4,17 +4,32 @@ use async_trait::async_trait;
 use reqwest::redirect::Policy;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-use crate::domain::{ChargeOutcome, ChargeRequest, PaymentError, PaymentGateway};
+use crate::domain::{
+    ChargeOutcome, ChargeRequest, PaymentError, PaymentGateway, PaymentMethodError,
+};
 
 const DECLINE_CODES: [&str; 3] = ["card_declined", "expired_card", "insufficient_funds"];
 const OTHER_DECLINE: &str = "other";
+const VERIFY_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Serialize)]
 struct ChargeBody<'a> {
     amount_minor: i64,
     currency: &'a str,
     payment_method_id: &'a str,
+}
+
+#[derive(Serialize)]
+struct VerifyBody<'a> {
+    customer_id: Uuid,
+    payment_method_id: &'a str,
+}
+
+#[derive(Deserialize)]
+struct VerifyResponse {
+    owned: bool,
 }
 
 #[derive(Deserialize)]
@@ -35,6 +50,8 @@ struct ErrorDetail {
 pub struct HttpPaymentGateway {
     client: reqwest::Client,
     charges_url: String,
+    verify_url: String,
+    verify_timeout: Duration,
     api_key: String,
 }
 
@@ -44,9 +61,12 @@ impl HttpPaymentGateway {
             .timeout(timeout)
             .redirect(Policy::none())
             .build()?;
+        let base_url = base_url.trim_end_matches('/');
         Ok(Self {
             client,
-            charges_url: format!("{}/v1/charges", base_url.trim_end_matches('/')),
+            charges_url: format!("{base_url}/v1/charges"),
+            verify_url: format!("{base_url}/v1/payment_methods/verify"),
+            verify_timeout: timeout.min(VERIFY_TIMEOUT),
             api_key,
         })
     }
@@ -119,5 +139,44 @@ impl PaymentGateway for HttpPaymentGateway {
         Err(PaymentError::Transient(format!(
             "payment provider rejected the request with {status}"
         )))
+    }
+
+    async fn verify_payment_method(
+        &self,
+        user_id: Uuid,
+        payment_method_id: &str,
+    ) -> Result<(), PaymentMethodError> {
+        let response = self
+            .client
+            .post(&self.verify_url)
+            .timeout(self.verify_timeout)
+            .bearer_auth(&self.api_key)
+            .json(&VerifyBody {
+                customer_id: user_id,
+                payment_method_id,
+            })
+            .send()
+            .await
+            .map_err(|e| {
+                PaymentMethodError::Unavailable(format!(
+                    "payment provider unreachable: {}",
+                    e.without_url()
+                ))
+            })?;
+
+        let status = response.status();
+        if status != StatusCode::OK {
+            return Err(PaymentMethodError::Unavailable(format!(
+                "payment provider returned {status} to a payment method check"
+            )));
+        }
+        match response.json::<VerifyResponse>().await {
+            Ok(body) if body.owned => Ok(()),
+            Ok(_) => Err(PaymentMethodError::NotOwned),
+            Err(e) => Err(PaymentMethodError::Unavailable(format!(
+                "payment provider returned an unreadable payment method check: {}",
+                e.without_url()
+            ))),
+        }
     }
 }

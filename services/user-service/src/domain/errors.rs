@@ -20,6 +20,10 @@ pub enum UserError {
     InvalidSubscription(String),
     #[error("renewal cannot be retried: {0}")]
     RenewalNotRetryable(String),
+    #[error("payment method cannot be used by this account")]
+    PaymentMethodRejected,
+    #[error("payment provider unavailable: {0}")]
+    PaymentProviderUnavailable(String),
     #[error("repository error: {0}")]
     Repository(String),
     #[error("password hashing error: {0}")]
@@ -38,6 +42,25 @@ pub enum PaymentError {
     Declined { code: String },
     #[error("payment provider transient failure: {0}")]
     Transient(String),
+}
+
+#[derive(Debug, Error)]
+pub enum PaymentMethodError {
+    #[error("payment method does not belong to the caller")]
+    NotOwned,
+    #[error("payment provider unavailable: {0}")]
+    Unavailable(String),
+}
+
+impl From<PaymentMethodError> for UserError {
+    fn from(error: PaymentMethodError) -> Self {
+        match error {
+            PaymentMethodError::NotOwned => UserError::PaymentMethodRejected,
+            PaymentMethodError::Unavailable(message) => {
+                UserError::PaymentProviderUnavailable(message)
+            }
+        }
+    }
 }
 
 /// Failure of a best-effort dunning email send

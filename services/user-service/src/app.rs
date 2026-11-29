@@ -73,7 +73,7 @@ impl App {
             db.clone(),
             renewal_attempt_repository.clone(),
             subscription_repository.clone(),
-            gateways.payment,
+            gateways.payment.clone(),
             config.renewal_policy,
         ));
         let send_dunning_email = Arc::new(SendDunningEmailUseCase::new(
@@ -99,6 +99,7 @@ impl App {
             create_subscription: CreateSubscriptionUseCase::new(
                 db.clone(),
                 subscription_repository.clone(),
+                gateways.payment,
             ),
             get_subscription: GetSubscriptionUseCase::new(
                 db.clone(),

@@ -3,7 +3,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use uuid::Uuid;
 
 use crate::domain::{
-    BillingInterval, DomainEvent, Pagination, Subscription, SubscriptionStatus, UserError,
+    BillingInterval, DomainEvent, Pagination, Plan, Subscription, SubscriptionStatus, UserError,
 };
 use crate::platform::port::{SubscriptionRepository, Tx};
 
@@ -84,6 +84,31 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
         .map_err(repo_err)?;
 
         Ok(())
+    }
+
+    async fn find_plan(
+        &self,
+        tx: &mut Tx,
+        code: &str,
+        billing_interval: BillingInterval,
+    ) -> Result<Option<Plan>, UserError> {
+        let conn = tx.conn();
+        let row: Option<(i64, String)> = sqlx::query_as(
+            "SELECT price_minor, currency FROM plans \
+             WHERE code = $1 AND billing_interval = $2",
+        )
+        .bind(code)
+        .bind(billing_interval.as_str())
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(repo_err)?;
+
+        Ok(row.map(|(price_minor, currency)| Plan {
+            code: code.to_string(),
+            billing_interval,
+            price_minor,
+            currency,
+        }))
     }
 
     async fn find_by_id_for_user(

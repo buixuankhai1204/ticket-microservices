@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use chrono::NaiveDate;
 use uuid::Uuid;
 
-use super::errors::{EmailError, PaymentError, UserError};
+use super::errors::{EmailError, PaymentError, PaymentMethodError, UserError};
 
 #[cfg_attr(test, mockall::automock)]
 pub trait PasswordHasher: Send + Sync {
@@ -29,11 +29,17 @@ pub struct ChargeOutcome {
     pub provider_charge_id: String,
 }
 
-/// Outbound port: charge a saved payment method. Pure — names no infra type.
+/// Outbound port to the payment provider. Pure — names no infra type.
 #[cfg_attr(test, mockall::automock)]
 #[async_trait]
 pub trait PaymentGateway: Send + Sync {
     async fn charge(&self, request: ChargeRequest) -> Result<ChargeOutcome, PaymentError>;
+
+    async fn verify_payment_method(
+        &self,
+        user_id: Uuid,
+        payment_method_id: &str,
+    ) -> Result<(), PaymentMethodError>;
 }
 
 /// One dunning email to send.

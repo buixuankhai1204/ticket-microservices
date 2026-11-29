@@ -171,6 +171,32 @@ async fn a_created_user_is_found_by_id_and_email_and_its_events_reach_the_outbox
 
 #[tokio::test]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn the_migrated_plan_catalog_is_found_by_code_and_billing_interval() {
+    let fx = fixture().await;
+    let mut tx = fx.transactor.begin().await.unwrap();
+
+    let yearly = fx
+        .subscriptions
+        .find_plan(&mut tx, "pro", BillingInterval::Year)
+        .await
+        .unwrap()
+        .unwrap();
+    let unknown = fx
+        .subscriptions
+        .find_plan(&mut tx, "enterprise", BillingInterval::Month)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        (yearly.price_minor, yearly.currency.as_str()),
+        (19990, "USD")
+    );
+    assert_eq!(yearly.billing_interval, BillingInterval::Year);
+    assert_eq!(unknown, None);
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
 async fn subscriptions_round_trip_and_are_only_visible_to_their_owner() {
     let fx = fixture().await;
     let alice = fx.user("alice@example.com").await;

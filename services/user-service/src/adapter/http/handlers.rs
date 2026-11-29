@@ -45,7 +45,9 @@ fn map_error(err: UserError) -> (StatusCode, Json<ErrorResponse>) {
         | UserError::InvalidEmail
         | UserError::InvalidPassword
         | UserError::InvalidPagination
-        | UserError::InvalidSubscription(_) => StatusCode::BAD_REQUEST,
+        | UserError::InvalidSubscription(_)
+        | UserError::PaymentMethodRejected => StatusCode::BAD_REQUEST,
+        UserError::PaymentProviderUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
         UserError::InvalidCredentials => StatusCode::UNAUTHORIZED,
         UserError::TooManyLoginAttempts => StatusCode::TOO_MANY_REQUESTS,
         UserError::RenewalNotRetryable(_) => StatusCode::CONFLICT,
@@ -55,7 +57,11 @@ fn map_error(err: UserError) -> (StatusCode, Json<ErrorResponse>) {
     };
     let error = if status.is_server_error() {
         tracing::error!(error = %err, "request failed");
-        "internal server error".to_string()
+        if status == StatusCode::SERVICE_UNAVAILABLE {
+            "payment provider unavailable, try again later".to_string()
+        } else {
+            "internal server error".to_string()
+        }
     } else {
         err.to_string()
     };
@@ -232,9 +238,10 @@ pub async fn list_subscriptions(
     request_body = CreateSubscriptionRequest,
     responses(
         (status = 201, description = "Subscription created", body = SubscriptionResponse),
-        (status = 400, description = "Invalid subscription input", body = ErrorResponse),
+        (status = 400, description = "Invalid input, unknown plan, or a payment method the caller cannot use", body = ErrorResponse),
         (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse),
+        (status = 503, description = "The payment provider could not confirm the payment method", body = ErrorResponse),
     ),
     security(("bearer_auth" = []))
 )]
@@ -249,8 +256,6 @@ pub async fn create_subscription(
             user_id: auth.user_id,
             plan_id: req.plan_id,
             billing_interval: req.billing_interval,
-            price_minor: req.price_minor,
-            currency: req.currency,
             payment_method_id: req.payment_method_id,
         })
         .await

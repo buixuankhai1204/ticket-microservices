@@ -9,7 +9,7 @@ pub mod subscription;
 
 pub use credentials::{normalize_email, validate_email, validate_password, LoginThrottle};
 pub use entities::User;
-pub use errors::{EmailError, PaymentError, UserError};
+pub use errors::{EmailError, PaymentError, PaymentMethodError, UserError};
 pub use events::{
     DomainEvent, SubscriptionCanceled, SubscriptionPaymentFailed, SubscriptionRenewed, UserCreated,
     UserLoggedIn,
@@ -22,4 +22,4 @@ pub use ports::{
 pub use renewal_attempt::{
     DunningOutcome, RenewalAttempt, RenewalAttemptStatus, RenewalPolicy, TransientOutcome,
 };
-pub use subscription::{BillingInterval, Subscription, SubscriptionStatus};
+pub use subscription::{BillingInterval, Plan, Subscription, SubscriptionStatus};

@@ -15,7 +15,7 @@ use testcontainers_modules::testcontainers::runners::AsyncRunner;
 use testcontainers_modules::testcontainers::ImageExt;
 use user_service::domain::{
     ChargeOutcome, ChargeRequest, DunningEmail, EmailError, EmailGateway, PaymentError,
-    PaymentGateway,
+    PaymentGateway, PaymentMethodError,
 };
 use uuid::Uuid;
 
@@ -288,8 +288,6 @@ impl Api {
         json!({
             "plan_id": "pro",
             "billing_interval": "month",
-            "price_minor": 1999,
-            "currency": "USD",
             "payment_method_id": "pm_card_visa"
         })
     }
@@ -362,6 +360,18 @@ impl PaymentGateway for ScriptedPayment {
             }),
             Charge::Declined(code) => Err(PaymentError::Declined { code }),
             Charge::Transient(message) => Err(PaymentError::Transient(message)),
+        }
+    }
+
+    async fn verify_payment_method(
+        &self,
+        _user_id: Uuid,
+        payment_method_id: &str,
+    ) -> Result<(), PaymentMethodError> {
+        match payment_method_id {
+            "pm_someone_else" => Err(PaymentMethodError::NotOwned),
+            "pm_provider_down" => Err(PaymentMethodError::Unavailable("scripted".to_string())),
+            _ => Ok(()),
         }
     }
 }

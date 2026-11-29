@@ -43,14 +43,11 @@ pub struct ErrorResponse {
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateSubscriptionRequest {
+    /// Code of a plan in the server-side catalog, e.g. `"basic"` or `"pro"`.
     pub plan_id: String,
     /// `"month"` or `"year"`.
     pub billing_interval: String,
-    /// Price per period in integer minor units (e.g. cents). Must be `>= 0`.
-    pub price_minor: i64,
-    /// ISO 4217 currency code, e.g. `"USD"`.
-    pub currency: String,
-    /// Opaque payment-provider token for the saved payment method.
+    /// Opaque payment-provider token for one of the caller's saved payment methods.
     pub payment_method_id: String,
 }
 
