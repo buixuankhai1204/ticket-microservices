@@ -34,7 +34,8 @@ For each service declared in `kong/kong.yml`:
 7. **Rate-limit plausibility** — state (don't assume) whether a route's implementation can
    sustain the `rate-limiting` ceiling in `kong.yml` — e.g. `event-service` at 1000 req/min
    hitting Postgres with no cache on every request is a mismatch. Cross-reference
-   `/scalability-review`.
+   `/scalability-review`. Every `rate-limiting` plugin must set `limit_by: ip`; without it all
+   JWT users share the issuer consumer's counter.
 
 **Out of scope** (note, don't audit): the Kafka messaging contract — topics, consumer
 groups, event schemas — is `saga-consistency-reviewer`'s job; Kong fronts only the
