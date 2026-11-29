@@ -173,25 +173,30 @@ func TestEventStatsCountEachStatusOnlyForThatEvent(t *testing.T) {
 	})
 }
 
-func TestOnlyTheFirstOutcomeForABookingCounts(t *testing.T) {
+func TestABookingCountsOnceAndACancellationOutranksAConfirmationInEitherOrder(t *testing.T) {
 	t.Parallel()
 	pool := common.NewDatabase(t)
-	bookingID, eventID := uuid.New(), uuid.New()
+	for _, order := range [][]string{
+		{domain.OutcomeConfirmed, domain.OutcomeCancelled},
+		{domain.OutcomeCancelled, domain.OutcomeConfirmed},
+	} {
+		bookingID, eventID := uuid.New(), uuid.New()
 
-	for _, status := range []string{domain.OutcomeConfirmed, domain.OutcomeCancelled} {
+		for _, status := range order {
+			inTx(t, pool, func(tx pgx.Tx) {
+				if _, err := repo.RecordBookingOutcome(context.Background(), tx, uuid.New(), outcome(t, bookingID, eventID, status)); err != nil {
+					t.Fatalf("record outcome: %v", err)
+				}
+			})
+		}
+
 		inTx(t, pool, func(tx pgx.Tx) {
-			if _, err := repo.RecordBookingOutcome(context.Background(), tx, uuid.New(), outcome(t, bookingID, eventID, status)); err != nil {
-				t.Fatalf("record outcome: %v", err)
+			stats, err := repo.GetEventBookingStats(context.Background(), tx, eventID)
+			if err != nil || stats.Confirmed != 0 || stats.Cancelled != 1 {
+				t.Fatalf("%v: stats = (%+v, %v), want the booking counted once, as cancelled", order, stats, err)
 			}
 		})
 	}
-
-	inTx(t, pool, func(tx pgx.Tx) {
-		stats, err := repo.GetEventBookingStats(context.Background(), tx, eventID)
-		if err != nil || stats.Confirmed != 1 || stats.Cancelled != 0 {
-			t.Fatalf("stats = (%+v, %v), want the booking counted once, as confirmed", stats, err)
-		}
-	})
 }
 
 func TestAnUnknownUserIsNotFound(t *testing.T) {

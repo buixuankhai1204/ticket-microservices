@@ -92,6 +92,18 @@ pub trait BookingRepository: Send + Sync {
         user_id: Uuid,
     ) -> Result<Booking, BookingError>;
     async fn find_for_update(&self, tx: &mut Tx, id: Uuid) -> Result<Booking, BookingError>;
+    async fn find_for_update_by_user(
+        &self,
+        tx: &mut Tx,
+        id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Booking, BookingError>;
+    async fn lock_held_seat_count(
+        &self,
+        tx: &mut Tx,
+        user_id: Uuid,
+        event_id: Uuid,
+    ) -> Result<i64, BookingError>;
     async fn claim_oldest_stale_pending(
         &self,
         tx: &mut Tx,

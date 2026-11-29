@@ -18,10 +18,13 @@ import { sampleInvariants, verifyFinalState } from './lib/invariants.js';
 const duration = text('STRESS_DURATION', '30m');
 const readRate = num('STRESS_READ_RATE', 30);
 const bookingRate = num('STRESS_BOOKING_RATE', 1);
-const userCount = num('STRESS_USERS', 30);
 const seatCount = num(
   'STRESS_SEATS',
   Math.max(100, Math.ceil(bookingRate * seconds(duration) * 1.2)),
+);
+const userCount = num(
+  'STRESS_USERS',
+  Math.max(30, Math.ceil((bookingRate * seconds(duration)) / 10)),
 );
 const readP95 = num('STRESS_P95_READ_MS', 500);
 

@@ -9,13 +9,15 @@ use uuid::Uuid;
 use crate::domain::{BookingError, Pagination, DEFAULT_LIMIT};
 use crate::platform::db::DbPool;
 use crate::usecase::{
-    CreateBookingInput, CreateBookingUseCase, GetBookingUseCase, ListBookingsUseCase,
+    CancelOwnBookingUseCase, CreateBookingInput, CreateBookingUseCase, GetBookingUseCase,
+    ListBookingsUseCase,
 };
 
 use super::auth::AuthUser;
 use super::dto::{BookingResponse, CreateBookingRequest, ErrorResponse, PaginatedBookingsResponse};
 
 pub struct AppState {
+    pub cancel_own_booking: CancelOwnBookingUseCase,
     pub get_booking: GetBookingUseCase,
     pub list_bookings: ListBookingsUseCase,
     pub create_booking: CreateBookingUseCase,
@@ -31,7 +33,9 @@ fn map_error(err: BookingError) -> (StatusCode, Json<ErrorResponse>) {
         | BookingError::DuplicateSeats
         | BookingError::TooManySeats(_)
         | BookingError::InvalidPagination => StatusCode::BAD_REQUEST,
-        BookingError::AlreadyTerminal => StatusCode::CONFLICT,
+        BookingError::AlreadyTerminal | BookingError::SeatLimitReached { .. } => {
+            StatusCode::CONFLICT
+        }
         BookingError::InvalidStatus(_) | BookingError::Repository { .. } => {
             StatusCode::INTERNAL_SERVER_ERROR
         }
@@ -53,6 +57,7 @@ fn map_error(err: BookingError) -> (StatusCode, Json<ErrorResponse>) {
         (status = 202, description = "Booking accepted, pending seat reservation", body = BookingResponse),
         (status = 400, description = "Invalid request", body = ErrorResponse),
         (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
+        (status = 409, description = "The caller would hold more than 10 seats for this event", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse),
     ),
     security(("bearer_auth" = []))
@@ -96,6 +101,33 @@ pub async fn get_booking(
 ) -> Result<Json<BookingResponse>, (StatusCode, Json<ErrorResponse>)> {
     let booking = state
         .get_booking
+        .execute(user_id, id)
+        .await
+        .map_err(map_error)?;
+    Ok(Json(BookingResponse::from(&booking)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/bookings/{id}/cancel",
+    params(
+        ("id" = Uuid, Path, description = "Booking ID"),
+    ),
+    responses(
+        (status = 200, description = "The booking is cancelled and its seats are being released; repeating the call changes nothing", body = BookingResponse),
+        (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
+        (status = 404, description = "Booking not found", body = ErrorResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn cancel_own_booking(
+    State(state): State<Arc<AppState>>,
+    AuthUser(user_id): AuthUser,
+    Path(id): Path<Uuid>,
+) -> Result<Json<BookingResponse>, (StatusCode, Json<ErrorResponse>)> {
+    let booking = state
+        .cancel_own_booking
         .execute(user_id, id)
         .await
         .map_err(map_error)?;

@@ -488,13 +488,40 @@ func TestAPaidSeatIsFinalAndALateCancellationIsRefusedInsteadOfReleasingIt(t *te
 		t.Fatalf("seat = %s after confirmation, want booked", got)
 	}
 
-	_, err := s.deliver("BookingCancelled", paid.withNewEventID().payload())
+	compensation := paid.withNewEventID().payload()
+	compensation["reason"] = "reservation_timeout"
+	_, err := s.deliver("BookingCancelled", compensation)
 
 	if !errors.Is(err, domain.ErrReservationNotHeld) {
 		t.Fatalf("err = %v, want ErrReservationNotHeld: a permanent rejection the consumer dead-letters", err)
 	}
 	if got := s.statusOf(eventID, seatID); got != "booked" {
 		t.Fatalf("seat = %s: a paid seat must survive a late cancellation", got)
+	}
+}
+
+func TestAnOwnersCancellationPutsAPaidSeatBackOnSaleEvenWhenItOvertakesTheConfirmation(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	eventID := s.createEvent(1, 2)
+	seats := s.seats(eventID)
+	paid, overtaken := newBooking(eventID, seats[0].ID), newBooking(eventID, seats[1].ID)
+
+	s.mustDeliver("BookingRequested", paid.payload())
+	s.mustDeliver("BookingConfirmed", paid.withNewEventID().payload())
+	s.mustDeliver("BookingCancelled", paid.withNewEventID().payload())
+	s.mustDeliver("BookingRequested", overtaken.payload())
+	s.mustDeliver("BookingCancelled", overtaken.withNewEventID().payload())
+	s.mustDeliver("BookingConfirmed", overtaken.withNewEventID().payload())
+
+	for _, seat := range seats {
+		if got := s.statusOf(eventID, seat.ID); got != "available" {
+			t.Fatalf("seat %s = %s, want available", seat.ID, got)
+		}
+	}
+	s.mustDeliver("BookingRequested", newBooking(eventID, seats[0].ID).payload())
+	if got := s.statusOf(eventID, seats[0].ID); got != "reserved" {
+		t.Fatalf("seat = %s, want it reserved by the next booking", got)
 	}
 }
 

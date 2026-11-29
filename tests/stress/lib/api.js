@@ -138,7 +138,9 @@ export function createBooking(token, eventId, seatIds) {
   return http.post(
     `${urls.booking}/api/v1/bookings`,
     JSON.stringify({ event_id: eventId, seat_ids: seatIds }),
-    params('create_booking', token),
+    Object.assign(params('create_booking', token), {
+      responseCallback: http.expectedStatuses(202, 409),
+    }),
   );
 }
 

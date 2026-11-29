@@ -98,6 +98,52 @@ impl BookingRepository for PostgresBookingRepository {
         .await
     }
 
+    async fn find_for_update_by_user(
+        &self,
+        tx: &mut Tx,
+        id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Booking, BookingError> {
+        let conn = tx.conn();
+        let row = sqlx::query_as::<_, BookingRow>(
+            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, created_at, updated_at \
+             FROM bookings WHERE id = $1 AND user_id = $2 FOR UPDATE",
+        )
+        .bind(id)
+        .bind(user_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(database_error)?;
+
+        row.map(Booking::try_from)
+            .transpose()?
+            .ok_or(BookingError::NotFound)
+    }
+
+    async fn lock_held_seat_count(
+        &self,
+        tx: &mut Tx,
+        user_id: Uuid,
+        event_id: Uuid,
+    ) -> Result<i64, BookingError> {
+        let conn = tx.conn();
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("seat-limit:{user_id}:{event_id}"))
+            .execute(&mut *conn)
+            .await
+            .map_err(database_error)?;
+
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COALESCE(sum(cardinality(seat_ids)), 0)::BIGINT FROM bookings \
+             WHERE user_id = $1 AND event_id = $2 AND status IN ('pending', 'confirmed')",
+        )
+        .bind(user_id)
+        .bind(event_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(database_error)
+    }
+
     async fn claim_oldest_stale_pending(
         &self,
         tx: &mut Tx,

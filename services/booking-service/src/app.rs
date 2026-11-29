@@ -8,8 +8,8 @@ use crate::adapter::repository::postgres::PostgresBookingRepository;
 use crate::platform::db::DbPool;
 use crate::platform::port::{BookingRepository, PgTransactor, Transactor};
 use crate::usecase::{
-    CancelBookingUseCase, ConfirmBookingUseCase, CreateBookingUseCase, GetBookingUseCase,
-    ListBookingsUseCase, ReapPendingBookingsUseCase, ReportBookingHealthUseCase,
+    CancelBookingUseCase, CancelOwnBookingUseCase, ConfirmBookingUseCase, CreateBookingUseCase,
+    GetBookingUseCase, ListBookingsUseCase, ReapPendingBookingsUseCase, ReportBookingHealthUseCase,
 };
 
 pub struct AppConfig {
@@ -63,6 +63,10 @@ impl App {
         );
 
         let state = Arc::new(AppState {
+            cancel_own_booking: CancelOwnBookingUseCase::new(
+                Arc::clone(&transactor),
+                Arc::clone(&booking_repository),
+            ),
             get_booking: GetBookingUseCase::new(
                 Arc::clone(&transactor),
                 Arc::clone(&booking_repository),

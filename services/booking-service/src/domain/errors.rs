@@ -10,6 +10,8 @@ pub enum BookingError {
     DuplicateSeats,
     #[error("a booking may hold at most {0} seats")]
     TooManySeats(usize),
+    #[error("seat limit reached: {held} of at most {limit} seats for this event are already held")]
+    SeatLimitReached { limit: usize, held: i64 },
     #[error("booking is already in a terminal state")]
     AlreadyTerminal,
     #[error("invalid pagination parameters")]

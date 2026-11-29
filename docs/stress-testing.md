@@ -62,9 +62,9 @@ All are environment variables; every one is prefixed `STRESS_` so the docker fal
 | `STRESS_RATE` | smoke 20, contention 50 | Iterations per second (contention: peak booking attempts per second) |
 | `STRESS_DURATION` | smoke `1m`, soak `30m` | Length of the steady phase |
 | `STRESS_RAMP_UP` / `STRESS_HOLD` | `30s` / `1m` | Contention ramp and hold |
-| `STRESS_USERS` | contention 50, soak 30 | Users registered and logged in during setup |
+| `STRESS_USERS` | contention 50, soak one per 10 bookings (at least 30) | Users registered and logged in during setup. One user holds at most 10 seats per event |
 | `STRESS_SEATS` | contention 20, soak sized to the bookings | Seats on the created event |
-| `STRESS_SEATS_PER_BOOKING` | `1` | 1 to 20; more than 1 gives partial-overlap contention |
+| `STRESS_SEATS_PER_BOOKING` | `1` | 1 to 10; more than 1 gives partial-overlap contention |
 | `STRESS_READ_RATE` / `STRESS_BOOKING_RATE` | `30` / `1` | Soak read and booking iterations per second |
 | `STRESS_MAX_VUS` | `max(200, rate*20)` | Contention VU ceiling; raise it if `dropped_iterations` is not 0 |
 | `STRESS_P95_READ_MS` / `STRESS_P95_CREATE_MS` / `STRESS_P95_SAGA_MS` | `500` / `1000` / `10000` | p95 thresholds (reads, `POST /bookings`, time to a final booking state) |
@@ -83,6 +83,8 @@ k6 exits non-zero when a threshold fails; the summary is also written to
   `cancelled`. `saga_unresolved` counts bookings still `pending` after `STRESS_SAGA_TIMEOUT_S`.
 - `bookings_cancelled{reason:seat_unavailable}` is the expected loser in `contention`; in `soak`
   any cancellation fails the run.
+- `bookings_over_limit` counts `409` answers from the 10-seat limit. They do not fail a run, but a
+  high count means too few users for the load: raise `STRESS_USERS`.
 - `invariant_violations` must be 0. While the test runs, a sampler scrapes
   `bookings_oversold_seats` from booking-service. After the load stops, `teardown` waits for the
   saga to drain, then checks through the API that no seat is confirmed by two bookings, the seats

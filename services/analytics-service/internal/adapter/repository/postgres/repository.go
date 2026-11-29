@@ -99,7 +99,9 @@ func (r *Repository) RecordBookingOutcome(ctx context.Context, tx pgx.Tx, eventI
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO booking_outcomes (id, booking_id, event_id, status, occurred_at, recorded_at)
 		 VALUES ($1, $2, $3, $4, $5, $6)
-		 ON CONFLICT (booking_id) DO NOTHING`,
+		 ON CONFLICT (booking_id) DO UPDATE
+		 SET status = EXCLUDED.status, occurred_at = EXCLUDED.occurred_at, recorded_at = EXCLUDED.recorded_at
+		 WHERE booking_outcomes.status = 'confirmed' AND EXCLUDED.status = 'cancelled'`,
 		outcome.ID, outcome.BookingID, outcome.EventID, outcome.Status, outcome.OccurredAt, outcome.RecordedAt,
 	); err != nil {
 		return false, &domain.RepositoryError{Err: fmt.Errorf("insert booking_outcome: %w", err)}

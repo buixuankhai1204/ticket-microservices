@@ -86,31 +86,45 @@ func TestSettlingAReservationThatIsAlreadyDoneChangesNothing(t *testing.T) {
 	}
 }
 
-func TestAnOutcomeThatContradictsTheReservationIsRejectedAndNothingIsCommitted(t *testing.T) {
-	tests := []struct {
-		name    string
-		current string
-		execute func(db *FakeDB, repo *MockRepository, bookingID, eventID uuid.UUID) (bool, error)
-	}{
-		{"confirming a released reservation", domain.ReservationReleased, settlements()[0].execute},
-		{"cancelling a finalized reservation", domain.ReservationFinalized, settlements()[1].execute},
+func TestACompensationNeverReleasesAPaidReservationAndNothingIsCommitted(t *testing.T) {
+	bookingID, eventID := uuid.New(), uuid.New()
+	repo := NewMockRepository(gomock.NewController(t))
+	db := &FakeDB{}
+	repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), eventID).Return(false, nil)
+	repo.EXPECT().LockSeatReservation(gomock.Any(), gomock.Any(), bookingID).
+		Return(domain.SeatReservation{BookingID: bookingID, Status: domain.ReservationFinalized}, nil)
+	repo.EXPECT().UpdateSeatsStatus(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+
+	_, err := settlements()[1].execute(db, repo, bookingID, eventID)
+
+	if !errors.Is(err, domain.ErrReservationNotHeld) || db.Committed() {
+		t.Fatalf("got err %v with calls %v, want ErrReservationNotHeld and no commit: the processed marker must roll back too", err, db.Calls())
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			bookingID, eventID := uuid.New(), uuid.New()
-			repo := NewMockRepository(gomock.NewController(t))
-			db := &FakeDB{}
-			repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), eventID).Return(false, nil)
-			repo.EXPECT().LockSeatReservation(gomock.Any(), gomock.Any(), bookingID).
-				Return(domain.SeatReservation{BookingID: bookingID, Status: tc.current}, nil)
-			repo.EXPECT().UpdateSeatsStatus(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+}
 
-			_, err := tc.execute(db, repo, bookingID, eventID)
+func TestAnOwnersCancellationFreesTheSeatsOfAPaidReservationAndALateConfirmationLeavesThemFree(t *testing.T) {
+	bookingID, cancelledID, confirmedID := uuid.New(), uuid.New(), uuid.New()
+	seatIDs := []uuid.UUID{uuid.New()}
+	repo := NewMockRepository(gomock.NewController(t))
+	db := &FakeDB{}
+	paid := domain.SeatReservation{BookingID: bookingID, SeatIDs: seatIDs, Status: domain.ReservationFinalized}
+	released := domain.SeatReservation{BookingID: bookingID, SeatIDs: seatIDs, Status: domain.ReservationReleased}
+	gomock.InOrder(
+		repo.EXPECT().MarkEventProcessed(gomock.Any(), inTx(db), cancelledID).Return(false, nil),
+		repo.EXPECT().LockSeatReservation(gomock.Any(), inTx(db), bookingID).Return(paid, nil),
+		repo.EXPECT().UpdateSeatsStatus(gomock.Any(), inTx(db), seatIDs, domain.SeatAvailable).Return(nil),
+		repo.EXPECT().UpdateSeatReservationStatus(gomock.Any(), inTx(db), bookingID, domain.ReservationReleased).Return(nil),
+		repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), confirmedID).Return(false, nil),
+		repo.EXPECT().LockSeatReservation(gomock.Any(), gomock.Any(), bookingID).Return(released, nil),
+	)
 
-			if !errors.Is(err, domain.ErrReservationNotHeld) || db.Committed() {
-				t.Fatalf("got err %v with calls %v, want ErrReservationNotHeld and no commit: the processed marker must roll back too", err, db.Calls())
-			}
-		})
+	_, cancelErr := usecase.NewReleaseSeatUseCase(db, repo).Execute(context.Background(),
+		domain.BookingCancelled{ID: cancelledID, BookingID: bookingID, Reason: domain.ReasonUserCancelled})
+	_, confirmErr := usecase.NewFinalizeSeatUseCase(db, repo).Execute(context.Background(),
+		domain.BookingConfirmed{ID: confirmedID, BookingID: bookingID})
+
+	if cancelErr != nil || confirmErr != nil || lastCall(db) != "commit" {
+		t.Fatalf("got (%v, %v) with calls %v, want both applied and committed", cancelErr, confirmErr, db.Calls())
 	}
 }
 

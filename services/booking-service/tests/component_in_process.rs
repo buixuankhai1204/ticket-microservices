@@ -121,6 +121,13 @@ impl Service {
             .await
     }
 
+    async fn cancel_as(&self, token: Option<&str>, booking: &Value) -> (u16, Value) {
+        let path = format!("/api/v1/bookings/{}/cancel", id_of(booking));
+        self.api
+            .send(reqwest::Method::POST, &path, token, None)
+            .await
+    }
+
     async fn backdate(&self, booking: &Value) {
         let id: Uuid = booking["id"].as_str().unwrap().parse().unwrap();
         sqlx::query("UPDATE bookings SET created_at = now() - interval '1 hour' WHERE id = $1")
@@ -428,4 +435,72 @@ async fn the_reaper_cancels_only_stale_pending_bookings_once_and_announces_the_t
         .await;
     assert_eq!(late, Outcome::Applied);
     assert_eq!(svc.status_of(&token, &stale).await["status"], "cancelled");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn concurrent_requests_never_give_one_user_more_than_ten_seats_until_one_is_cancelled() {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let event = Uuid::new_v4();
+    let seats = || (0..4).map(|_| Uuid::new_v4()).collect::<Vec<_>>();
+    let (first, second, third, fourth) = (seats(), seats(), seats(), seats());
+
+    let answers = tokio::join!(
+        svc.api.create_booking(&token, event, &first),
+        svc.api.create_booking(&token, event, &second),
+        svc.api.create_booking(&token, event, &third),
+        svc.api.create_booking(&token, event, &fourth),
+    );
+
+    let answers = [answers.0, answers.1, answers.2, answers.3];
+    let mut statuses: Vec<u16> = answers.iter().map(|(status, _)| *status).collect();
+    statuses.sort_unstable();
+    assert_eq!(statuses, [202, 202, 409, 409]);
+    let (elsewhere, _) = svc
+        .api
+        .create_booking(&token, Uuid::new_v4(), &seats())
+        .await;
+    let (neighbour, _) = svc
+        .api
+        .create_booking(&token_for(Uuid::new_v4()), event, &seats())
+        .await;
+    assert_eq!((elsewhere, neighbour), (202, 202));
+
+    let accepted = answers.iter().find(|(status, _)| *status == 202).unwrap();
+    let (cancelled, _) = svc.cancel_as(Some(&token), &accepted.1).await;
+    let (again, _) = svc.api.create_booking(&token, event, &seats()).await;
+    assert_eq!((cancelled, again), (200, 202));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn only_the_owner_cancels_a_confirmed_booking_and_it_is_announced_once() {
+    let svc = service().await;
+    let owner = token_for(Uuid::new_v4());
+    let booking = svc.api.create_booking_with_seats(&owner, 2).await;
+    let reserved = seat_reserved(id_of(&booking), event_of(&booking));
+    assert_eq!(
+        svc.deliver_json("SeatReserved", &reserved).await,
+        Outcome::Applied
+    );
+
+    let (stranger, _) = svc
+        .cancel_as(Some(&token_for(Uuid::new_v4())), &booking)
+        .await;
+    let (anonymous, _) = svc.cancel_as(None, &booking).await;
+    let (first, cancelled) = svc.cancel_as(Some(&owner), &booking).await;
+    let (second, _) = svc.cancel_as(Some(&owner), &booking).await;
+    let late = seat_reserved(id_of(&booking), event_of(&booking));
+    let late = svc.deliver_json("SeatReserved", &late).await;
+
+    assert_eq!((stranger, anonymous, first, second), (404, 401, 200, 200));
+    assert_eq!(cancelled["status"], "cancelled");
+    assert_eq!(cancelled["failure_reason"], "user_cancelled");
+    assert_eq!(late, Outcome::Applied);
+    assert_eq!(svc.status_of(&owner, &booking).await["status"], "cancelled");
+    assert_eq!(
+        published_types(&svc.db.pool).await,
+        ["BookingRequested", "BookingConfirmed", "BookingCancelled"]
+    );
 }

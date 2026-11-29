@@ -38,6 +38,11 @@ impl CreateBookingUseCase {
         ));
 
         let mut tx = self.transactor.begin().await?;
+        let held = self
+            .booking_repository
+            .lock_held_seat_count(&mut tx, booking.user_id, booking.event_id)
+            .await?;
+        booking.ensure_within_seat_limit(held)?;
         self.booking_repository.create(&mut tx, &booking).await?;
         self.booking_repository
             .write_outbox(&mut tx, &requested)
@@ -64,8 +69,19 @@ mod tests {
         }
     }
 
-    fn repository_noting(journal: &Journal, fail_outbox: bool) -> MockBookingRepository {
+    fn holding(journal: &Journal, held: i64) -> MockBookingRepository {
         let mut repo = MockBookingRepository::new();
+        let j = journal.clone();
+        repo.expect_lock_held_seat_count()
+            .returning(move |_, _, _| {
+                j.note("lock_held_seat_count");
+                Ok(held)
+            });
+        repo
+    }
+
+    fn repository_noting(journal: &Journal, fail_outbox: bool) -> MockBookingRepository {
+        let mut repo = holding(journal, 0);
         let j = journal.clone();
         repo.expect_create().returning(move |_, _| {
             j.note("create");
@@ -126,7 +142,7 @@ mod tests {
         let request = input(3);
         let (user_id, event_id, seats) =
             (request.user_id, request.event_id, request.seat_ids.clone());
-        let mut repo = MockBookingRepository::new();
+        let mut repo = holding(&journal, 7);
         let j = journal.clone();
         let (u, e, s) = (user_id, event_id, seats.clone());
         repo.expect_create()
@@ -161,7 +177,13 @@ mod tests {
         assert_eq!(booking.status, BookingStatus::Pending);
         assert_eq!(
             journal.steps(),
-            ["begin", "create", "write_outbox", "commit"]
+            [
+                "begin",
+                "lock_held_seat_count",
+                "create",
+                "write_outbox",
+                "commit"
+            ]
         );
     }
 
@@ -176,6 +198,26 @@ mod tests {
         assert!(
             matches!(&err, BookingError::Repository { sqlstate: Some(code), .. } if code == "40001")
         );
-        assert_eq!(journal.steps(), ["begin", "create", "write_outbox"]);
+        assert_eq!(
+            journal.steps(),
+            ["begin", "lock_held_seat_count", "create", "write_outbox"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_request_over_the_seat_limit_stores_and_publishes_nothing() {
+        let journal = Journal::default();
+        let use_case = CreateBookingUseCase::new(
+            Arc::new(transactor(&journal)),
+            Arc::new(holding(&journal, 8)),
+        );
+
+        let err = use_case.execute(input(3)).await.unwrap_err();
+
+        assert!(matches!(
+            err,
+            BookingError::SeatLimitReached { held: 8, .. }
+        ));
+        assert_eq!(journal.steps(), ["begin", "lock_held_seat_count"]);
     }
 }

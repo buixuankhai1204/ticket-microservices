@@ -58,12 +58,12 @@ func (uc *ReleaseSeatUseCase) Execute(ctx context.Context, ev domain.BookingCanc
 		return false, err
 	}
 
-	wasHeld := res.Status == domain.ReservationHeld
-	if err := res.Release(); err != nil {
+	occupied := res.Status != domain.ReservationReleased
+	if err := res.Release(ev.Reason); err != nil {
 		return false, err
 	}
 
-	if wasHeld {
+	if occupied {
 		if err := uc.repo.UpdateSeatsStatus(ctx, tx, res.SeatIDs, domain.SeatAvailable); err != nil {
 			return false, err
 		}

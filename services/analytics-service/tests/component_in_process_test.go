@@ -207,7 +207,7 @@ func TestRedeliveringARegistrationEventChangesNothing(t *testing.T) {
 	}
 }
 
-func TestBookingOutcomesAreCountedOncePerBookingEvenWhenEventsAreReplayedOrDisagree(t *testing.T) {
+func TestABookingIsCountedOnceThroughReplaysAndACancellationReplacesItsConfirmation(t *testing.T) {
 	t.Parallel()
 	s := newService(t)
 	ticketedEvent := uuid.New()
@@ -222,10 +222,15 @@ func TestBookingOutcomesAreCountedOncePerBookingEvenWhenEventsAreReplayedOrDisag
 	}
 
 	s.mustDeliver("BookingConfirmed", bookingOutcome(firstConfirmedEvent, first, ticketedEvent))
-	s.mustDeliver("BookingCancelled", bookingOutcome(uuid.New(), first, ticketedEvent))
-
 	if got := s.stats(ticketedEvent); got.Confirmed != 2 || got.Cancelled != 1 {
-		t.Fatalf("stats = %+v after a replay and a conflicting outcome, want unchanged 2/1", got)
+		t.Fatalf("stats = %+v after a replay, want unchanged 2/1", got)
+	}
+
+	s.mustDeliver("BookingCancelled", bookingOutcome(uuid.New(), first, ticketedEvent))
+	s.mustDeliver("BookingConfirmed", bookingOutcome(uuid.New(), first, ticketedEvent))
+
+	if got := s.stats(ticketedEvent); got.Confirmed != 1 || got.Cancelled != 2 {
+		t.Fatalf("stats = %+v after the owner cancelled and a late confirmation, want 1/2", got)
 	}
 }
 
