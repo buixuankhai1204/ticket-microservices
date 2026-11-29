@@ -10,6 +10,9 @@ sit outside the six test tiers in `CLAUDE.md`: they need the full compose stack 
 | `contention` | `seat-contention.js` | The seat-reservation saga under contention: many users race for few seats (default 50 users, 20 seats, ramp to 50 attempts/s). No seat is double-confirmed or oversold, held seats are released, every booking reaches `confirmed` or `cancelled`. |
 | `soak` | `soak.js` | 30 minutes of mixed reads plus a steady trickle of bookings on unique seats. Latency stays flat, nothing is cancelled, invariants stay clean, DB pool use is sampled. |
 
+`view-event.js` is separate from these three: it load tests only the two requests behind viewing one
+event and is run with `k6` directly. See [load-testing-view-event.md](load-testing-view-event.md).
+
 ## Running
 
 Every scenario creates its own event, which only an admin may do. Put a user id in
