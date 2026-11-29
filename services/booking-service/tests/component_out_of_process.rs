@@ -5,8 +5,8 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use common::{
-    create_topics, free_port, install_outbox_tap, kafka_brokers, produce, published,
-    seat_reservation_failed, seat_reserved, token_for, unique, Api, TestDb, JWT_ISSUER, JWT_SECRET,
+    create_topics, free_port, install_outbox_tap, jwt_keys, kafka_brokers, key_file, produce,
+    published, seat_reservation_failed, seat_reserved, token_for, unique, Api, TestDb, JWT_ISSUER,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -24,7 +24,7 @@ fn service_env(port: u16, db_url: &str, brokers: &str, topic: &str) -> Vec<(Stri
         ("PORT", port.to_string()),
         ("DATABASE_URL", db_url.to_string()),
         ("DB_MAX_CONNECTIONS", "4".to_string()),
-        ("JWT_SECRET", JWT_SECRET.to_string()),
+        ("JWT_PUBLIC_KEY_FILE", key_file(&jwt_keys().public_pem)),
         ("JWT_ISSUER", JWT_ISSUER.to_string()),
         ("KAFKA_BROKERS", brokers.to_string()),
         ("KAFKA_SEAT_RESERVATION_EVENTS_TOPIC", topic.to_string()),
@@ -202,7 +202,7 @@ async fn the_binary_refuses_to_start_without_its_required_configuration() {
     let brokers = kafka_brokers().await;
     let db = TestDb::empty().await;
 
-    for missing in ["DATABASE_URL", "JWT_SECRET", "KAFKA_BROKERS"] {
+    for missing in ["DATABASE_URL", "JWT_PUBLIC_KEY_FILE", "KAFKA_BROKERS"] {
         let env: Vec<_> = service_env(free_port(), &db.url, &brokers, "unused")
             .into_iter()
             .filter(|(key, _)| key != missing)

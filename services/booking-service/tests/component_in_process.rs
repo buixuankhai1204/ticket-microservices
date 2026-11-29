@@ -11,8 +11,9 @@ use booking_service::app::{App, AppConfig};
 use booking_service::platform::port::{BookingRepository, PgTransactor, Transactor};
 use booking_service::usecase::{CancelBookingUseCase, ConfirmBookingUseCase};
 use common::{
-    install_outbox_tap, published, published_types, seat_reservation_failed, seat_reserved,
-    token_for, token_with, Api, TestDb, JWT_ISSUER, JWT_SECRET,
+    install_outbox_tap, jwt_keys, published, published_types, seat_reservation_failed,
+    seat_reserved, token_for, token_signed_with_the_public_key, token_with, Api, TestDb, TestKeys,
+    JWT_ISSUER,
 };
 use serde_json::{json, Value};
 use tokio::task::JoinHandle;
@@ -49,7 +50,8 @@ async fn service() -> Service {
     let app = App::new(
         db.pool.clone(),
         AppConfig {
-            jwt_secret: JWT_SECRET.to_string(),
+            jwt_public_key: jsonwebtoken::DecodingKey::from_rsa_pem(&jwt_keys().public_pem)
+                .unwrap(),
             jwt_issuer: JWT_ISSUER.to_string(),
             kafka_brokers: "unused:9092".to_string(),
             seat_reservation_topic: "unused".to_string(),
@@ -183,31 +185,38 @@ async fn only_a_token_signed_by_the_user_service_for_a_real_user_is_accepted() {
         ),
         ("garbage token", Some("Bearer not-a-jwt".to_string())),
         (
+            "an HMAC token keyed with the public key",
+            Some(format!(
+                "Bearer {}",
+                token_signed_with_the_public_key(&user, JWT_ISSUER)
+            )),
+        ),
+        (
             "expired token",
             Some(format!(
                 "Bearer {}",
-                token_with(&user, JWT_SECRET, JWT_ISSUER, -3600)
+                token_with(&user, jwt_keys(), JWT_ISSUER, -3600)
             )),
         ),
         (
             "token signed with another secret",
             Some(format!(
                 "Bearer {}",
-                token_with(&user, "another-secret", JWT_ISSUER, 3600)
+                token_with(&user, &TestKeys::generate(), JWT_ISSUER, 3600)
             )),
         ),
         (
             "token from another issuer",
             Some(format!(
                 "Bearer {}",
-                token_with(&user, JWT_SECRET, "someone-else", 3600)
+                token_with(&user, jwt_keys(), "someone-else", 3600)
             )),
         ),
         (
             "subject that is not a uuid",
             Some(format!(
                 "Bearer {}",
-                token_with("alice", JWT_SECRET, JWT_ISSUER, 3600)
+                token_with("alice", jwt_keys(), JWT_ISSUER, 3600)
             )),
         ),
     ];

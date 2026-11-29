@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use jsonwebtoken::DecodingKey;
 use rdkafka::error::KafkaError;
 
 use crate::adapter::http::AppState;
@@ -13,7 +14,7 @@ use crate::usecase::{
 };
 
 pub struct AppConfig {
-    pub jwt_secret: String,
+    pub jwt_public_key: DecodingKey,
     pub jwt_issuer: String,
     pub kafka_brokers: String,
     pub seat_reservation_topic: String,
@@ -76,7 +77,7 @@ impl App {
                 Arc::clone(&booking_repository),
             ),
             db_pool: pool,
-            jwt_secret: config.jwt_secret.clone(),
+            jwt_decoding_key: config.jwt_public_key.clone(),
             jwt_issuer: config.jwt_issuer.clone(),
         });
 

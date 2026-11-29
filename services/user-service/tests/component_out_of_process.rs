@@ -4,7 +4,10 @@ use std::net::TcpListener;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-use common::{eventually, new_database, new_empty_database, published_of, Api, TestDb};
+use common::{
+    eventually, jwt_keys, key_file, new_database, new_empty_database, published_of, Api, TestDb,
+    TestKeys,
+};
 use serde_json::{json, Value};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -28,7 +31,8 @@ fn free_port() -> u16 {
 fn base_env(database_url: &str, port: u16) -> Env {
     vec![
         ("DATABASE_URL", database_url.to_string()),
-        ("JWT_SECRET", "out-of-process-secret".to_string()),
+        ("JWT_PRIVATE_KEY_FILE", key_file(&jwt_keys().private_pem)),
+        ("JWT_PUBLIC_KEY_FILE", key_file(&jwt_keys().public_pem)),
         ("JWT_ISSUER", "out-of-process".to_string()),
         ("PORT", port.to_string()),
         ("DB_MAX_CONNECTIONS", "5".to_string()),
@@ -267,9 +271,28 @@ async fn the_binary_refuses_to_start_when_required_config_is_missing_or_unsafe()
             "failed to connect to postgres",
         ),
         (
-            "no JWT_SECRET",
-            with(&[], &["JWT_SECRET"]),
-            "JWT_SECRET must be set",
+            "no private key",
+            with(&[], &["JWT_PRIVATE_KEY_FILE"]),
+            "JWT_PRIVATE_KEY_FILE must be set",
+        ),
+        (
+            "a public key where the private key belongs",
+            with(
+                &[("JWT_PRIVATE_KEY_FILE", &key_file(&jwt_keys().public_pem))],
+                &[],
+            ),
+            "must hold a PEM RSA key pair",
+        ),
+        (
+            "a public key of another pair",
+            with(
+                &[(
+                    "JWT_PUBLIC_KEY_FILE",
+                    &key_file(&TestKeys::generate().public_pem),
+                )],
+                &[],
+            ),
+            "must hold a PEM RSA key pair",
         ),
         (
             "an admin id that is not a user id",

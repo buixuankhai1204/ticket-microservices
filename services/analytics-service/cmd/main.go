@@ -73,7 +73,7 @@ func run(log logger.Logger) error {
 
 	handler := httpadapter.NewHandler(getEventStats, getUserRegistration)
 	health := httpadapter.NewHealthHandler(pool)
-	adminAuth := httpadapter.NewAdminAuth(cfg.JWTSecret, cfg.JWTIssuer, cfg.AdminUserIDs)
+	adminAuth := httpadapter.NewAdminAuth(cfg.JWTPublicKey, cfg.JWTIssuer, cfg.AdminUserIDs)
 	router := httpadapter.NewRouter(handler, health, adminAuth,
 		httpadapter.RequestID(),
 		httpadapter.AccessLog(log),

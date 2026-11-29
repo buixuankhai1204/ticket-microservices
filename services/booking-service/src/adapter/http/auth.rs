@@ -6,7 +6,7 @@ use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
 use axum::http::StatusCode;
 use axum::Json;
-use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
+use jsonwebtoken::{decode, Algorithm, Validation};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -47,15 +47,11 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
 
         let token = header.strip_prefix("Bearer ").ok_or_else(unauthorized)?;
 
-        let mut validation = Validation::new(Algorithm::HS256);
+        let mut validation = Validation::new(Algorithm::RS256);
         validation.set_issuer(&[state.jwt_issuer.as_str()]);
 
-        let data = decode::<Claims>(
-            token,
-            &DecodingKey::from_secret(state.jwt_secret.as_bytes()),
-            &validation,
-        )
-        .map_err(|_| unauthorized())?;
+        let data = decode::<Claims>(token, &state.jwt_decoding_key, &validation)
+            .map_err(|_| unauthorized())?;
 
         let user_id = Uuid::parse_str(&data.claims.sub).map_err(|_| unauthorized())?;
 

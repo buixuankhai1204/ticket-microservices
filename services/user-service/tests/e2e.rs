@@ -8,16 +8,17 @@ fn admin_token() -> String {
     let admin = std::env::var("E2E_USER_ADMIN_USER_ID").expect(
         "set E2E_USER_ADMIN_USER_ID to a user id listed in the running stack's USER_ADMIN_USER_IDS",
     );
-    let secret =
-        std::env::var("E2E_JWT_SECRET").unwrap_or_else(|_| "dev-secret-change-me".to_string());
+    let key_file = std::env::var("E2E_JWT_PRIVATE_KEY_FILE")
+        .expect("set E2E_JWT_PRIVATE_KEY_FILE to a copy of the running stack's private key");
+    let key = std::fs::read(key_file).expect("read the private key");
     jsonwebtoken::encode(
-        &jsonwebtoken::Header::default(),
+        &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256),
         &json!({
             "iss": "user-service",
             "sub": admin,
             "exp": chrono::Utc::now().timestamp() + 3600,
         }),
-        &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()),
+        &jsonwebtoken::EncodingKey::from_rsa_pem(&key).expect("a PEM RSA private key"),
     )
     .expect("sign an admin token")
 }

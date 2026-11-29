@@ -87,7 +87,7 @@ func start(t *testing.T, extraEnv ...string) *process {
 		"KAFKA_BOOKING_EVENTS_TOPIC="+topic,
 		"KAFKA_GROUP_SUFFIX=-"+uuid.NewString()[:8],
 		"KAFKA_CONSUMER_MAX_ATTEMPTS=3",
-		"JWT_SECRET="+common.JWTSecret,
+		"JWT_PUBLIC_KEY_FILE="+common.PublicKeyFile(t),
 		"EVENT_ADMIN_USER_IDS="+common.AdminID.String(),
 	)
 	env = append(env, extraEnv...)
@@ -284,6 +284,7 @@ func TestTheBinaryReportsAStaleHoldOnItsMetricsAndKeepsTheSeatReserved(t *testin
 func TestTheBinaryRefusesToStartWithoutItsRequiredConfiguration(t *testing.T) {
 	t.Parallel()
 	const dbURL = "DATABASE_URL=postgres://u:p@localhost:1/db"
+	publicKey := common.PublicKeyFile(t)
 	tests := []struct {
 		name    string
 		env     []string
@@ -293,8 +294,8 @@ func TestTheBinaryRefusesToStartWithoutItsRequiredConfiguration(t *testing.T) {
 		{"no kafka brokers", []string{dbURL}, "KAFKA_BROKERS"},
 		{"port that is not a number", []string{"PORT=abc", dbURL, "KAFKA_BROKERS=localhost:1"}, "PORT"},
 		{"hold timeout of zero", []string{"SEAT_HOLD_TIMEOUT=0", dbURL, "KAFKA_BROKERS=localhost:1"}, "SEAT_HOLD_TIMEOUT"},
-		{"no jwt secret", []string{dbURL, "KAFKA_BROKERS=localhost:1"}, "JWT_SECRET"},
-		{"admin id that is not a uuid", []string{"JWT_SECRET=" + common.JWTSecret, "EVENT_ADMIN_USER_IDS=root", dbURL, "KAFKA_BROKERS=localhost:1"}, "EVENT_ADMIN_USER_IDS"},
+		{"no jwt public key", []string{dbURL, "KAFKA_BROKERS=localhost:1"}, "JWT_PUBLIC_KEY_FILE"},
+		{"admin id that is not a uuid", []string{"JWT_PUBLIC_KEY_FILE=" + publicKey, "EVENT_ADMIN_USER_IDS=root", dbURL, "KAFKA_BROKERS=localhost:1"}, "EVENT_ADMIN_USER_IDS"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

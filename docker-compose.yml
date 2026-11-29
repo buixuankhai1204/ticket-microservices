@@ -191,20 +191,42 @@ services:
     networks:
       - ticket-network
 
+  # One-shot: create the RS256 key pair on first start and keep it in two volumes.
+  # Only user-service mounts the private one.
+  jwt-keys:
+    image: kong:3.6
+    user: "0:0"
+    restart: "no"
+    entrypoint: ["sh", "/scripts/gen-jwt-keys.sh", "/keys/private", "/keys/public"]
+    environment:
+      JWT_PRIVATE_KEY_OWNER: "65532:65532"
+    volumes:
+      - ./scripts/gen-jwt-keys.sh:/scripts/gen-jwt-keys.sh:ro
+      - jwt_private_key:/keys/private
+      - jwt_public_key:/keys/public
+    networks:
+      - ticket-network
+
   user-service:
     build:
       context: ./services/user-service
     environment:
       DATABASE_URL: postgres://${USER_DB_USER:-user_service}:${USER_DB_PASSWORD:-user_service}@postgres-user:5432/${USER_DB_NAME:-user_service}
-      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      JWT_PRIVATE_KEY_FILE: /run/jwt-private/jwt-private.pem
+      JWT_PUBLIC_KEY_FILE: /run/jwt-public/jwt-public.pem
       JWT_ISSUER: ${JWT_ISSUER:-user-service}
       DB_MAX_CONNECTIONS: ${USER_DB_MAX_CONNECTIONS:-10}
       USER_ADMIN_USER_IDS: ${USER_ADMIN_USER_IDS:-}
+    volumes:
+      - jwt_private_key:/run/jwt-private:ro
+      - jwt_public_key:/run/jwt-public:ro
     ports:
         - "${HOST_BIND_IP:-127.0.0.1}:${USER_SERVICE_HOST_PORT:-8081}:8081"
     # No Kafka dependency any more: user-service publishes UserCreated purely by
     # writing outbox_events; the Debezium connector (kafka-connect) does the rest.
     depends_on:
+      jwt-keys:
+        condition: service_completed_successfully
       postgres-user:
         condition: service_healthy
     networks:
@@ -235,7 +257,7 @@ services:
       DATABASE_URL: postgres://${ANALYTICS_DB_USER:-analytics_service}:${ANALYTICS_DB_PASSWORD:-analytics_service}@postgres-analytics:5432/${ANALYTICS_DB_NAME:-analytics_service}
       PORT: "8084"
       DB_MAX_CONNS: ${ANALYTICS_DB_MAX_CONNS:-20}
-      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      JWT_PUBLIC_KEY_FILE: /run/jwt-public/jwt-public.pem
       JWT_ISSUER: ${JWT_ISSUER:-user-service}
       ANALYTICS_ADMIN_USER_IDS: ${ANALYTICS_ADMIN_USER_IDS:-}
       KAFKA_BROKERS: kafka:9092
@@ -244,9 +266,13 @@ services:
       KAFKA_SUBSCRIPTION_EVENTS_TOPIC: ${KAFKA_SUBSCRIPTION_EVENTS_TOPIC:-subscription.events}
       KAFKA_PRODUCT_ORDER_EVENTS_TOPIC: ${KAFKA_PRODUCT_ORDER_EVENTS_TOPIC:-product_order.events}
       KAFKA_CONSUMER_MAX_ATTEMPTS: ${KAFKA_CONSUMER_MAX_ATTEMPTS:-20}
+    volumes:
+      - jwt_public_key:/run/jwt-public:ro
     ports:
       - "${HOST_BIND_IP:-127.0.0.1}:${ANALYTICS_SERVICE_HOST_PORT:-8084}:8084"
     depends_on:
+      jwt-keys:
+        condition: service_completed_successfully
       postgres-analytics:
         condition: service_healthy
       kafka:
@@ -299,12 +325,16 @@ services:
       KAFKA_CONSUMER_MAX_ATTEMPTS: ${KAFKA_CONSUMER_MAX_ATTEMPTS:-20}
       SEAT_HOLD_TIMEOUT: ${SEAT_HOLD_TIMEOUT:-1800}
       SEAT_REAPER_INTERVAL: ${SEAT_REAPER_INTERVAL:-300}
-      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      JWT_PUBLIC_KEY_FILE: /run/jwt-public/jwt-public.pem
       JWT_ISSUER: ${JWT_ISSUER:-user-service}
       EVENT_ADMIN_USER_IDS: ${EVENT_ADMIN_USER_IDS:-}
+    volumes:
+      - jwt_public_key:/run/jwt-public:ro
     ports:
       - "${HOST_BIND_IP:-127.0.0.1}:${EVENT_SERVICE_HOST_PORT:-8082}:8082"
     depends_on:
+      jwt-keys:
+        condition: service_completed_successfully
       postgres-event:
         condition: service_healthy
       kafka:
@@ -351,16 +381,20 @@ services:
       DATABASE_URL: postgres://${BOOKING_DB_USER:-booking_service}:${BOOKING_DB_PASSWORD:-booking_service}@postgres-booking:5432/${BOOKING_DB_NAME:-booking_service}
       PORT: "8083"
       DB_MAX_CONNECTIONS: ${BOOKING_DB_MAX_CONNECTIONS:-10}
-      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      JWT_PUBLIC_KEY_FILE: /run/jwt-public/jwt-public.pem
       JWT_ISSUER: ${JWT_ISSUER:-user-service}
       KAFKA_BROKERS: kafka:9092
       KAFKA_SEAT_RESERVATION_EVENTS_TOPIC: ${KAFKA_SEAT_RESERVATION_EVENTS_TOPIC:-seat_reservation.events}
       KAFKA_CONSUMER_MAX_ATTEMPTS: ${KAFKA_CONSUMER_MAX_ATTEMPTS:-20}
       BOOKING_PENDING_TIMEOUT: ${BOOKING_PENDING_TIMEOUT:-120}
       BOOKING_REAPER_INTERVAL: ${BOOKING_REAPER_INTERVAL:-30}
+    volumes:
+      - jwt_public_key:/run/jwt-public:ro
     ports:
       - "${HOST_BIND_IP:-127.0.0.1}:${BOOKING_SERVICE_HOST_PORT:-8085}:8083"
     depends_on:
+      jwt-keys:
+        condition: service_completed_successfully
       postgres-booking:
         condition: service_healthy
       kafka:
@@ -403,7 +437,7 @@ services:
       DATABASE_URL: postgres://${PRODUCT_DB_USER:-product_service}:${PRODUCT_DB_PASSWORD:-product_service}@postgres-product:5432/${PRODUCT_DB_NAME:-product_service}
       PORT: "8086"
       DB_MAX_CONNS: ${PRODUCT_DB_MAX_CONNS:-20}
-      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      JWT_PUBLIC_KEY_FILE: /run/jwt-public/jwt-public.pem
       JWT_ISSUER: ${JWT_ISSUER:-user-service}
       PRODUCT_ADMIN_USER_IDS: ${PRODUCT_ADMIN_USER_IDS:-}
       DEFAULT_CURRENCY: ${DEFAULT_CURRENCY:-USD}
@@ -412,9 +446,13 @@ services:
       KAFKA_BROKERS: kafka:9092
       KAFKA_BOOKING_EVENTS_TOPIC: ${KAFKA_BOOKING_EVENTS_TOPIC:-booking.events}
       KAFKA_CONSUMER_MAX_ATTEMPTS: ${KAFKA_CONSUMER_MAX_ATTEMPTS:-20}
+    volumes:
+      - jwt_public_key:/run/jwt-public:ro
     ports:
       - "${HOST_BIND_IP:-127.0.0.1}:${PRODUCT_SERVICE_HOST_PORT:-8086}:8086"
     depends_on:
+      jwt-keys:
+        condition: service_completed_successfully
       postgres-product:
         condition: service_healthy
       kafka:
@@ -426,9 +464,11 @@ services:
 
   kong:
     image: kong:3.6
+    entrypoint: ["sh", "/kong/start.sh"]
     environment:
       KONG_DATABASE: "off"
-      KONG_DECLARATIVE_CONFIG: /kong/kong.yml
+      KONG_DECLARATIVE_CONFIG: /tmp/kong.yml
+      JWT_PUBLIC_KEY_FILE: /run/jwt-public/jwt-public.pem
       KONG_PROXY_LISTEN: "0.0.0.0:8000"
       KONG_ADMIN_LISTEN: "127.0.0.1:8001"
       KONG_PROXY_ACCESS_LOG: /dev/stdout
@@ -439,14 +479,23 @@ services:
       KONG_REAL_IP_HEADER: ${KONG_REAL_IP_HEADER:-X-Real-IP}
     volumes:
       - ./kong/kong.yml:/kong/kong.yml:ro
+      - ./kong/start.sh:/kong/start.sh:ro
+      - jwt_public_key:/run/jwt-public:ro
     ports:
       - "${KONG_PROXY_BIND_IP:-127.0.0.1}:${KONG_PROXY_HOST_PORT:-8000}:8000"
     depends_on:
-      - user-service
-      - analytics-service
-      - event-service
-      - booking-service
-      - product-service
+      jwt-keys:
+        condition: service_completed_successfully
+      user-service:
+        condition: service_started
+      analytics-service:
+        condition: service_started
+      event-service:
+        condition: service_started
+      booking-service:
+        condition: service_started
+      product-service:
+        condition: service_started
     networks:
       - ticket-network
 
@@ -517,6 +566,8 @@ services:
       - ticket-network
 
 volumes:
+  jwt_private_key:
+  jwt_public_key:
   postgres_user_data:
   postgres_analytics_data:
   postgres_event_data:

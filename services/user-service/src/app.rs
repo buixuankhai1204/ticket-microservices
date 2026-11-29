@@ -8,7 +8,7 @@ use crate::adapter::http::AppState;
 use crate::adapter::repository::postgres::PostgresUserRepository;
 use crate::adapter::repository::renewal_attempt_postgres::PostgresRenewalAttemptRepository;
 use crate::adapter::repository::subscription_postgres::PostgresSubscriptionRepository;
-use crate::adapter::security::{Argon2PasswordHasher, JwtTokenIssuer};
+use crate::adapter::security::{Argon2PasswordHasher, JwtKeys, JwtTokenIssuer};
 use crate::domain::{EmailGateway, PasswordHasher, PaymentGateway, RenewalPolicy, TokenIssuer};
 use crate::platform::db::DbPool;
 use crate::platform::port::{
@@ -22,7 +22,7 @@ use crate::usecase::{
 };
 
 pub struct AppConfig {
-    pub jwt_secret: String,
+    pub jwt_keys: JwtKeys,
     pub jwt_issuer: String,
     pub renewal_policy: RenewalPolicy,
     pub admin_user_ids: HashSet<Uuid>,
@@ -53,13 +53,13 @@ impl App {
             Arc::new(PostgresRenewalAttemptRepository::new());
         let password_hasher: Arc<dyn PasswordHasher> = Arc::new(Argon2PasswordHasher::new());
         let token_issuer: Arc<dyn TokenIssuer> = Arc::new(JwtTokenIssuer::new(
-            &config.jwt_secret,
+            config.jwt_keys.signing,
             Duration::hours(1),
             config.jwt_issuer.clone(),
         ));
 
-        let jwt_decoding_key = jsonwebtoken::DecodingKey::from_secret(config.jwt_secret.as_bytes());
-        let mut jwt_validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::HS256);
+        let jwt_decoding_key = config.jwt_keys.verification;
+        let mut jwt_validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
         jwt_validation.set_issuer(&[config.jwt_issuer.as_str()]);
         jwt_validation.validate_aud = false;
 

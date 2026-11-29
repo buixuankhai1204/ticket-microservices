@@ -47,6 +47,11 @@ Planned services, each expected to be its own deployable unit reachable at
 All routes use `strip_path: false`, so each service must handle the full `/api/v1/...` prefix
 itself rather than expecting it stripped.
 
+JWTs are RS256. Only `user-service` holds the private key (`JWT_PRIVATE_KEY_FILE`); every
+service that checks tokens, and Kong, get the public key (`JWT_PUBLIC_KEY_FILE`). Compose
+creates the pair on first start (`jwt-keys`, `scripts/gen-jwt-keys.sh`) and `kong/start.sh`
+puts the public key into `kong/kong.yml`. Never commit a key or bring back a shared secret.
+
 Global plugins applied gateway-wide: `cors` (all origins, credentials off: the APIs take bearer
 tokens, not cookies; turning credentials on requires an explicit origin list first) and per-route
 `rate-limiting` (local policy, per-service limits as above). Every `rate-limiting` plugin sets
@@ -418,7 +423,7 @@ to the code and one file per other type in the service's `tests/` folder** (`int
 | Component, in-process | the wiring over real HTTP and a real Postgres (throwaway DB per test) | Kafka: events go straight to the code the consumer calls | `-tags component` / `--ignored` |
 | Component, out-of-process | the compiled binary, real Postgres and Kafka | the other services (the test produces their events) | `-tags component` / `--ignored` |
 | Contract | our event parsing / outbound HTTP client | the other side, as Pact messages or interactions (pacts committed in `pacts/`) | `-tags contract` / `cargo test` |
-| E2E | the running stack through Kong | nothing | `-tags e2e` / `--ignored`, with `E2E_BASE_URL`; suites that create events also need `E2E_EVENT_ADMIN_USER_ID`, the user and analytics suites `E2E_USER_ADMIN_USER_ID` / `E2E_ANALYTICS_ADMIN_USER_ID`, (listed in the stack's `EVENT_ADMIN_USER_IDS`) and, if not the default, `E2E_JWT_SECRET` |
+| E2E | the running stack through Kong | nothing | `-tags e2e` / `--ignored`, with `E2E_BASE_URL`; suites that create events also need `E2E_EVENT_ADMIN_USER_ID`, the user and analytics suites `E2E_USER_ADMIN_USER_ID` / `E2E_ANALYTICS_ADMIN_USER_ID`, (listed in the stack's `EVENT_ADMIN_USER_IDS`); suites that sign an admin token need `E2E_JWT_PRIVATE_KEY_FILE`, a copy of the stack's private key (`docker compose cp user-service:/run/jwt-private/jwt-private.pem <file>`) |
 
 `scripts/run-tests.sh [unit|integration|component|contract|e2e] [analytics|event|booking|user|all]`
 runs a tier for one or all services. Docker tiers start their own containers, or reuse

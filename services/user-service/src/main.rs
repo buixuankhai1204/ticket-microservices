@@ -12,6 +12,7 @@ use uuid::Uuid;
 use user_service::adapter::email::{HttpEmailGateway, StubEmailGateway};
 use user_service::adapter::http::{build_router, metrics, request_log, ApiDoc};
 use user_service::adapter::payment::{HttpPaymentGateway, StubOutcome, StubPaymentGateway};
+use user_service::adapter::security::JwtKeys;
 use user_service::app::{self, run_renewal_batch, App, AppConfig, Gateways};
 use user_service::domain::{EmailGateway, PaymentGateway, RenewalPolicy};
 use user_service::platform::{self, db};
@@ -19,6 +20,19 @@ use user_service::usecase::{
     EnqueueDueRenewalsUseCase, EnqueueOutcome, ProcessRenewalAttemptUseCase,
     SendDunningEmailUseCase,
 };
+
+fn key_file_from_env(var: &str) -> Vec<u8> {
+    let path = env::var(var).unwrap_or_else(|_| panic!("{var} must be set"));
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{var}: cannot read {path}: {e}"))
+}
+
+fn jwt_keys_from_env() -> JwtKeys {
+    let private = key_file_from_env("JWT_PRIVATE_KEY_FILE");
+    let public = key_file_from_env("JWT_PUBLIC_KEY_FILE");
+    JwtKeys::from_pem(&private, &public).unwrap_or_else(|e| {
+        panic!("JWT_PRIVATE_KEY_FILE and JWT_PUBLIC_KEY_FILE must hold a PEM RSA key pair: {e}")
+    })
+}
 
 fn env_parse<T: std::str::FromStr>(key: &str, default: T) -> T {
     env::var(key)
@@ -193,7 +207,7 @@ async fn main() {
     let application = App::new(
         pool.clone(),
         AppConfig {
-            jwt_secret: env::var("JWT_SECRET").expect("JWT_SECRET must be set"),
+            jwt_keys: jwt_keys_from_env(),
             jwt_issuer: env::var("JWT_ISSUER").unwrap_or_else(|_| "user-service".to_string()),
             renewal_policy,
             admin_user_ids,

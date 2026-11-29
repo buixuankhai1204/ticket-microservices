@@ -518,7 +518,7 @@ Consumer-scaffolding status per step:
   `ListBookings`
   filters `WHERE user_id = $sub` and returns the `{ data, pagination }` envelope
   (`domain::Pagination` — `limit`/`offset`, default 20/0, clamp 100, `has_more`).
-  `CreateBooking` verifies the caller's JWT itself (HS256 signature +
+  `CreateBooking` verifies the caller's JWT itself (RS256 signature +
   `exp` + `iss`, `jsonwebtoken`), mints the booking + `BookingRequested`;
   `debezium/booking-service-outbox.json` is registered in `connect-init`,
   `booking.events`/`.dlq` in `kafka-init`. All outbox writes are done from the use

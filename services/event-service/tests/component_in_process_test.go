@@ -43,7 +43,7 @@ func newService(t *testing.T) *service {
 	cfg := config.Config{
 		KafkaBookingEventsTopic: "booking.events",
 		SeatHoldTimeoutSecs:     3600,
-		JWTSecret:               common.JWTSecret,
+		JWTPublicKey:            &common.JWTKey().PublicKey,
 		JWTIssuer:               common.JWTIssuer,
 		EventAdminUserIDs:       []uuid.UUID{common.AdminID},
 	}
@@ -297,7 +297,7 @@ func TestCreatingAnEventWithoutAnAdminTokenIsRefusedAndPersistsNothing(t *testin
 
 	anonymous, _, _ := s.call(http.MethodPost, "/api/v1/events", layout(1, 1))
 	outsider, _, _ := s.call(http.MethodPost, "/api/v1/events", layout(1, 1),
-		"Authorization", common.Bearer(common.JWTSecret, uuid.New()))
+		"Authorization", common.Bearer(common.JWTKey(), uuid.New()))
 
 	if anonymous != http.StatusUnauthorized || outsider != http.StatusForbidden {
 		t.Fatalf("anonymous = %d, non-admin = %d, want 401 and 403", anonymous, outsider)

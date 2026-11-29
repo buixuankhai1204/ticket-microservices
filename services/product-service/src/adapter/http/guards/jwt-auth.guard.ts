@@ -16,14 +16,10 @@ const BEARER_PATTERN = /^Bearer\s+(\S+)$/i;
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  private readonly key: Uint8Array;
-
   constructor(
     @Inject(appConfig.KEY)
     private readonly config: ConfigType<typeof appConfig>,
-  ) {
-    this.key = new TextEncoder().encode(config.jwtSecret);
-  }
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
@@ -32,9 +28,9 @@ export class JwtAuthGuard implements CanActivate {
       throw this.unauthorized();
     }
     try {
-      const { payload } = await jwtVerify(token, this.key, {
+      const { payload } = await jwtVerify(token, this.config.jwtPublicKey, {
         issuer: this.config.jwtIssuer,
-        algorithms: ['HS256'],
+        algorithms: ['RS256'],
         requiredClaims: ['exp', 'sub'],
       });
       if (typeof payload.sub !== 'string' || !UUID_PATTERN.test(payload.sub)) {

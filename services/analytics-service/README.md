@@ -3,7 +3,7 @@
 Go microservice, port **8084**, gateway prefix **`/api/v1/analytics`** (`strip_path: false`
 in `kong/kong.yml`, so this service handles the full prefix). Kong verifies a JWT (`exp`
 claim) before any `/api/v1/analytics` request reaches here, and this service checks it
-again itself (HS256 signature, issuer, expiry) and serves only users listed in
+again itself (RS256 signature, issuer, expiry) and serves only users listed in
 `ANALYTICS_ADMIN_USER_IDS`, which also covers callers of port 8084.
 
 Per the platform design it is a **read model only**: it *consumes* events other services
@@ -42,7 +42,7 @@ not `UserCreated`.
 | `KAFKA_BROKERS` | yes | — (comma-separated `host:port` list) |
 | `PORT` | no | `8084` |
 | `DB_MAX_CONNS` | no | `20` |
-| `JWT_SECRET` | yes, at least 16 characters | — |
+| `JWT_PUBLIC_KEY_FILE` | yes, a PEM RSA public key of at least 2048 bits | — |
 | `JWT_ISSUER` | no | `user-service` |
 | `ANALYTICS_ADMIN_USER_IDS` | no | empty, so nobody can read analytics |
 | `KAFKA_USER_EVENTS_TOPIC` | no | `user.events` |

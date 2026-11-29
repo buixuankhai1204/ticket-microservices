@@ -1,6 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ADMIN_ID, JWT_ISSUER, JWT_SECRET } from './common/auth.js';
+import { ADMIN_ID, JWT_ISSUER, JWT_PUBLIC_KEY_FILE } from './common/auth.js';
 import { createTestDatabase, type TestDatabase } from './common/postgres.js';
 
 let database: TestDatabase;
@@ -8,7 +8,7 @@ let database: TestDatabase;
 beforeAll(async () => {
   database = await createTestDatabase();
   process.env.DATABASE_URL = database.url;
-  process.env.JWT_SECRET = JWT_SECRET;
+  process.env.JWT_PUBLIC_KEY_FILE = JWT_PUBLIC_KEY_FILE;
   process.env.JWT_ISSUER = JWT_ISSUER;
   process.env.PRODUCT_ADMIN_USER_IDS = ADMIN_ID;
   process.env.LOG_LEVEL = 'silent';

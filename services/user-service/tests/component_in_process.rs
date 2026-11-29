@@ -5,20 +5,20 @@ use std::sync::Arc;
 
 use chrono::{Months, NaiveDate, Utc};
 use common::{
-    new_database, published_events, published_of, Account, Api, Charge, ScriptedEmail,
-    ScriptedPayment, TestDb, PASSWORD,
+    jwt_keys, new_database, published_events, published_of, Account, Api, Charge, ScriptedEmail,
+    ScriptedPayment, TestDb, TestKeys, PASSWORD,
 };
-use jsonwebtoken::{encode, EncodingKey, Header};
+use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::task::JoinHandle;
 use user_service::adapter::http::build_router;
+use user_service::adapter::security::JwtKeys;
 use user_service::app::{run_renewal_batch, App, AppConfig, Gateways};
 use user_service::domain::RenewalPolicy;
 use user_service::usecase::EnqueueOutcome;
 use uuid::Uuid;
 
-const JWT_SECRET: &str = "component-test-secret";
 const JWT_ISSUER: &str = "component-test";
 const ADMIN_ID: Uuid = Uuid::from_u128(0x6f1c7a520d1e4a6b9a532f6d0c1b7e11);
 
@@ -44,7 +44,7 @@ async fn spawn_app() -> TestApp {
     let app = App::new(
         db.pool.clone(),
         AppConfig {
-            jwt_secret: JWT_SECRET.to_string(),
+            jwt_keys: JwtKeys::from_pem(&jwt_keys().private_pem, &jwt_keys().public_pem).unwrap(),
             jwt_issuer: JWT_ISSUER.to_string(),
             renewal_policy: RenewalPolicy::default(),
             admin_user_ids: HashSet::from([ADMIN_ID]),
@@ -81,16 +81,30 @@ struct Claims {
     exp: i64,
 }
 
-fn forged_token(user_id: Uuid, secret: &str, issuer: &str, expires_in_secs: i64) -> String {
+fn forged_token(user_id: Uuid, keys: &TestKeys, issuer: &str, expires_in_secs: i64) -> String {
     let claims = Claims {
         iss: issuer.to_string(),
         sub: user_id.to_string(),
         exp: Utc::now().timestamp() + expires_in_secs,
     };
     encode(
+        &Header::new(Algorithm::RS256),
+        &claims,
+        &EncodingKey::from_rsa_pem(&keys.private_pem).unwrap(),
+    )
+    .unwrap()
+}
+
+fn token_signed_with_the_public_key(user_id: Uuid) -> String {
+    let claims = Claims {
+        iss: JWT_ISSUER.to_string(),
+        sub: user_id.to_string(),
+        exp: Utc::now().timestamp() + 3600,
+    };
+    encode(
         &Header::default(),
         &claims,
-        &EncodingKey::from_secret(secret.as_bytes()),
+        &EncodingKey::from_secret(&jwt_keys().public_pem),
     )
     .unwrap()
 }
@@ -256,9 +270,10 @@ async fn subscriptions_need_a_valid_token_are_validated_and_stay_private_to_thei
     let path = "/api/v1/subscriptions";
 
     let forged = [
-        forged_token(alice.id, "some-other-secret", JWT_ISSUER, 3600),
-        forged_token(alice.id, JWT_SECRET, "someone-else", 3600),
-        forged_token(alice.id, JWT_SECRET, JWT_ISSUER, -3600),
+        forged_token(alice.id, &TestKeys::generate(), JWT_ISSUER, 3600),
+        forged_token(alice.id, jwt_keys(), "someone-else", 3600),
+        forged_token(alice.id, jwt_keys(), JWT_ISSUER, -3600),
+        token_signed_with_the_public_key(alice.id),
         "not.a.jwt".to_string(),
     ];
     let (anonymous, _) = app.api.get(path, None).await;
@@ -579,7 +594,7 @@ async fn a_profile_is_visible_only_to_its_owner_and_admins_and_only_admins_list_
     let app = spawn_app().await;
     let owner = app.api.signup().await;
     let stranger = app.api.signup().await;
-    let admin = forged_token(ADMIN_ID, JWT_SECRET, JWT_ISSUER, 3600);
+    let admin = forged_token(ADMIN_ID, jwt_keys(), JWT_ISSUER, 3600);
     let profile = format!("/api/v1/users/{}", owner.id);
 
     let (anonymous, _) = app.api.get(&profile, None).await;
