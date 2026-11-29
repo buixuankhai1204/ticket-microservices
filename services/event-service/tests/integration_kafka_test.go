@@ -290,3 +290,90 @@ func TestAOneMinuteDatabaseOutageDeadLettersNothingAndTheMessageIsAppliedAfterwa
 		t.Fatalf("processed = %d, dlq = %v, want the event applied once and nothing dead-lettered", processed, dead)
 	}
 }
+
+type confirmRecorder struct {
+	mu    sync.Mutex
+	calls int
+}
+
+func (r *confirmRecorder) Execute(context.Context, domain.BookingConfirmed) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls++
+	if r.calls == 1 {
+		return false, repoFailure("23505")
+	}
+	return false, nil
+}
+
+func (r *confirmRecorder) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.calls
+}
+
+func runConsumer(t *testing.T, consumer interface {
+	Run(context.Context) error
+	Close() error
+}) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = consumer.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+		_ = consumer.Close()
+	})
+}
+
+func TestADeadLetteredMessageReplayedAsIsReachesOnlyItsOwnHandler(t *testing.T) {
+	t.Parallel()
+	topic := common.UniqueName("it-booking-events")
+	common.CreateTopic(t, topic)
+	common.CreateTopic(t, topic+".dlq")
+	cfg := kafka.Config{Brokers: common.Brokers(t), Topic: topic}
+	confirmed := &confirmRecorder{}
+	cancelled := &scriptedRecorder{script: []recorderResult{{}}}
+	confirmSpec := kafka.BookingConfirmedSpec(confirmed)
+	confirmSpec.Group = common.UniqueName("it-confirm")
+	cancelSpec := kafka.BookingCancelledSpec(cancelled)
+	cancelSpec.Group = common.UniqueName("it-cancel")
+	runConsumer(t, kafka.NewConsumer(cfg, confirmSpec, common.SilentLogger{}))
+	runConsumer(t, kafka.NewConsumer(cfg, cancelSpec, common.SilentLogger{}))
+	bothCommitted := func(offset int64) {
+		common.Eventually(t, 60*time.Second, fmt.Sprintf("both groups to commit offset %d", offset), func() bool {
+			return common.CommittedOffset(t, confirmSpec.Group, topic) == offset &&
+				common.CommittedOffset(t, cancelSpec.Group, topic) == offset
+		})
+	}
+	common.Produce(t, topic, "b1", cancelledPayload(), common.EventType("BookingConfirmed"))
+	bothCommitted(1)
+	dead := common.ReadAll(t, topic+".dlq")
+	if len(dead) != 1 {
+		t.Fatalf("dlq = %v, want the failed confirmation", dead)
+	}
+
+	common.Produce(t, topic, string(dead[0].Key), dead[0].Value, dead[0].Headers...)
+
+	bothCommitted(2)
+	if confirmed.count() != 2 || cancelled.calls() != 0 {
+		t.Fatalf("confirm ran %d times and cancel %d times, want 2 and 0", confirmed.count(), cancelled.calls())
+	}
+}
+
+func TestAMessageWithoutAnEventTypeIsDeadLetteredWithoutRunningTheUseCase(t *testing.T) {
+	t.Parallel()
+	c := startConsumer(t, true, 3)
+
+	common.Produce(t, c.topic, "b1", cancelledPayload())
+
+	c.waitForCommit(t, 1)
+	dead := common.ReadAll(t, c.topic+".dlq")
+	if len(dead) != 1 || common.Header(dead[0], "x-dlq-reason") != "parse: missing event_type header" || c.rec.calls() != 0 {
+		t.Fatalf("dlq = %v, use case ran %d times, want it dead-lettered untouched", dead, c.rec.calls())
+	}
+}

@@ -139,13 +139,27 @@ async fn poison_and_empty_messages_are_dead_lettered_with_their_origin_and_the_n
 
     consumer.produce("poison", Some(b"not-json"), "Probe").await;
     consumer.produce("empty", None, "Probe").await;
+    common::produce(
+        &consumer.brokers,
+        &consumer.topic,
+        "untyped",
+        Some(br#"{"id":"untyped"}"#),
+        None,
+    )
+    .await;
     consumer
         .produce("good", Some(br#"{"id":"good"}"#), "Probe")
         .await;
 
-    consumer.wait_for_commit(3).await;
+    consumer.wait_for_commit(4).await;
     let dead = consumer.dead_letters().await;
-    assert_eq!(dead.len(), 2);
+    assert_eq!(dead.len(), 3);
+    assert_eq!(dead[0].header("event_type"), Some("Probe"));
+    assert_eq!(dead[2].key, b"untyped");
+    assert_eq!(
+        dead[2].header("x-dlq-reason"),
+        Some("parse: missing event_type header")
+    );
     assert_eq!(dead[0].key, b"poison");
     assert_eq!(dead[0].payload, b"not-json");
     assert!(dead[0]

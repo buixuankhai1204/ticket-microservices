@@ -148,8 +148,8 @@ producer code.
   in `analytics-service` (`consumer.go`) rather than hand-rolling per event type.
 - **Multi-type topic** — an `<aggregate_type>.events` topic carries every event about that
   aggregate. Guard on the `event_type` header: not `<EventName>` → **ack and skip** (commit
-  the offset), never dead-letter. Only a message whose `event_type` *is* `<EventName>` (or
-  header-less) and won't deserialize is poison → DLQ. Adding the *second* consumer to a topic
+  the offset), never dead-letter. Only a message whose `event_type` *is* `<EventName>` and won't deserialize is poison → DLQ, and so is any message with no
+  `event_type` header, which must never reach a use case. Adding the *second* consumer to a topic
   ⇒ switch the first's mismatch branch from DLQ to skip in the same pass.
 - **Idempotency** — `<UseCaseName>UseCase` opens one read-write `tx` and, on it, checks
   `processed_events` (unique on event id) **before** the side effect, skipping if present.
@@ -163,7 +163,7 @@ producer code.
   jitter up to `KAFKA_CONSUMER_MAX_ATTEMPTS` (env, default 20, backoff capped at 30 s); poison (won't unmarshal,
   missing/non-UUID fields) → `<topic>.dlq` (a `kafka.Writer`) then commit, never retry;
   permanent domain rejection → `<topic>.dlq` then commit; retries exhausted → `<topic>.dlq`
-  then commit. DLQ records keep the original key/value + headers `x-dlq-reason`, source
+  then commit. DLQ records keep the original key, value and headers (so a replay reaches only its own handler), plus `x-dlq-reason`, source
   topic/partition/offset. If the DLQ write fails, leave the offset uncommitted. Add
   `<topic>.dlq` to `kafka-init`.
   - **Transient/permanent is decided by the Postgres SQLSTATE, not by "is it a

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -146,8 +147,13 @@ func (c *Consumer[E]) Close() error {
 }
 
 func (c *Consumer[E]) handle(ctx context.Context, m segkafka.Message) error {
-	if t := headerValue(m, "event_type"); t != "" && t != c.spec.EventType {
-		c.log.Info("event_type not handled by this consumer, skipping", "event_type", t, "offset", m.Offset)
+	eventType := headerValue(m, "event_type")
+	if eventType == "" {
+		c.log.Error("message without an event_type header -> dlq", "offset", m.Offset)
+		return c.toDLQ(ctx, m, "parse: missing event_type header")
+	}
+	if eventType != c.spec.EventType {
+		c.log.Info("event_type not handled by this consumer, skipping", "event_type", eventType, "offset", m.Offset)
 		return nil
 	}
 
@@ -193,16 +199,22 @@ func (c *Consumer[E]) handle(ctx context.Context, m segkafka.Message) error {
 }
 
 func (c *Consumer[E]) toDLQ(ctx context.Context, m segkafka.Message, reason string) error {
+	headers := make([]segkafka.Header, 0, len(m.Headers)+5)
+	for _, h := range m.Headers {
+		if !strings.HasPrefix(h.Key, "x-dlq-") {
+			headers = append(headers, h)
+		}
+	}
 	dead := segkafka.Message{
 		Key:   m.Key,
 		Value: m.Value,
-		Headers: []segkafka.Header{
-			{Key: "x-dlq-reason", Value: []byte(reason)},
-			{Key: "x-dlq-source-topic", Value: []byte(m.Topic)},
-			{Key: "x-dlq-source-partition", Value: []byte(strconv.Itoa(m.Partition))},
-			{Key: "x-dlq-source-offset", Value: []byte(strconv.FormatInt(m.Offset, 10))},
-			{Key: "x-dlq-at", Value: []byte(time.Now().UTC().Format(time.RFC3339))},
-		},
+		Headers: append(headers,
+			segkafka.Header{Key: "x-dlq-reason", Value: []byte(reason)},
+			segkafka.Header{Key: "x-dlq-source-topic", Value: []byte(m.Topic)},
+			segkafka.Header{Key: "x-dlq-source-partition", Value: []byte(strconv.Itoa(m.Partition))},
+			segkafka.Header{Key: "x-dlq-source-offset", Value: []byte(strconv.FormatInt(m.Offset, 10))},
+			segkafka.Header{Key: "x-dlq-at", Value: []byte(time.Now().UTC().Format(time.RFC3339))},
+		),
 	}
 	if err := c.dlq.WriteMessages(ctx, dead); err != nil {
 		return fmt.Errorf("write to dlq: %w", err)

@@ -294,8 +294,10 @@ Three supporting patterns are required, not optional, for any publish/consume co
   default is 20 attempts with backoff doubling from 250 ms to a 30 s cap (about six minutes
   of waiting). A consumer whose client evicts slow pollers (`rdkafka`'s
   `max.poll.interval.ms`) must allow for that whole budget, and the backoff must stop on
-  shutdown without committing. DLQ records carry the original key/payload plus diagnostic headers
-  (`x-dlq-reason`, source topic/partition/offset). `<topic>.dlq` is created alongside
+  shutdown without committing. DLQ records carry the original key, payload and headers plus
+  diagnostic headers (`x-dlq-reason`, source topic/partition/offset), so
+  `scripts/replay-dlq.sh` can replay one to its own handler; a message with no `event_type`
+  header is poison. `<topic>.dlq` is created alongside
   `<topic>` in the topic-init / `docker-compose` step.
   - **The transient/permanent split is decided by the Postgres SQLSTATE, not by "is it a
     repository error."** A retry is only correct when the same input against the same DB
@@ -338,7 +340,7 @@ commits; the Debezium `user-service-outbox` connector tails the WAL and routes b
 `analytics-service-UserLoggedIn` (`RecordUserLoginUseCase` → `user_logins`) — each on its own
 single transaction doing the `processed_events` check before projecting its read-model row.
 Because one topic now carries two event types, each consumer **acks-and-skips** the other
-group's `event_type` (guard on the header) rather than dead-lettering it; only poison of its
+group's `event_type` (guard on the header; a missing header is dead-lettered) rather than dead-lettering it; only poison of its
 *own* type, permanent failures, and retry-exhausted messages go to `user.events.dlq`. Both Go
 services (`event-service`, `analytics-service`) follow the usecase-owns-the-transaction shape
 with the `Repository` port in `internal/platform/port/`.

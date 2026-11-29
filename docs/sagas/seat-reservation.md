@@ -237,7 +237,10 @@ Terminal: `bookings.status='confirmed'`, all `seat_ids` at `status='booked'`,
   publishes it to `<topic>.dlq` with `x-dlq-reason`, `x-dlq-source-topic`,
   `x-dlq-source-partition`, `x-dlq-source-offset` headers, then commits the
   offset. The partition is never wedged. A message of *another* group's
-  `event_type` is acked-and-skipped, not dead-lettered.
+  `event_type` is acked-and-skipped, not dead-lettered. A message with no
+  `event_type` header is dead-lettered by every group without running a use case.
+  DLQ records keep the original key, value and headers, so
+  `scripts/replay-dlq.sh` can replay one to its own handler only.
 
 ## 6. Compensation map
 

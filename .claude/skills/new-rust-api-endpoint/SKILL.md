@@ -144,7 +144,8 @@ log-tailing CDC — you write the outbox row, no producer code.
   the `<EventName>` domain type via `serde_json`.
 - **Multi-type topic** — guard on the `event_type` header: not `<EventName>` → **ack and
   skip** (commit the offset), never dead-letter. Only a message whose `event_type` *is*
-  `<EventName>` (or header-less) and won't deserialize is poison → DLQ. Adding the *second*
+  `<EventName>` and won't deserialize is poison → DLQ, and so is any message with no
+  `event_type` header, which must never reach a use case. Adding the *second*
   consumer to a topic ⇒ switch the first's mismatch branch from DLQ to skip in the same pass.
 - **Idempotency** — `<UseCaseName>UseCase` opens one read-write `tx` and, on `&mut *tx`,
   checks `processed_events` (unique on event id) **before** the side effect, skipping if
@@ -157,7 +158,7 @@ log-tailing CDC — you write the outbox row, no producer code.
   jitter up to `KAFKA_CONSUMER_MAX_ATTEMPTS` (env, default 20, backoff capped at 30 s and stopped on shutdown; set `max.poll.interval.ms` to cover the budget); poison → `<topic>.dlq` (a
   second `FutureProducer`) then commit, never retry; permanent domain rejection →
   `<topic>.dlq` then commit; retries exhausted → `<topic>.dlq` then commit. DLQ records keep
-  the original key/payload + headers `x-dlq-reason`, source topic/partition/offset. If the
+  the original key, payload and headers (so a replay reaches only its own handler), plus `x-dlq-reason`, source topic/partition/offset. If the
   DLQ publish fails, leave the offset uncommitted. Add `<topic>.dlq` to `kafka-init`.
   - **Transient/permanent is decided by the Postgres SQLSTATE carried on the `Repository`
     error variant (Step 1), not by "is it a repository error."** Copy the pattern from

@@ -324,9 +324,17 @@ A `<topic>.dlq` holds a message, so a saga step did not complete.
    `x-dlq-source-topic`, `-partition` and `-offset` give the original position.
 3. Find the consumer's own log line for it: `message dead-lettered` plus the `event_id` and
    offset, and the lines just before it.
-4. Fix the cause. **There is no replay tool.** After the fix, re-publish the record's payload
-   with the same key, `event_type` and `event_id` headers to the source topic; the idempotent
-   consumer makes a duplicate harmless.
+4. Fix the cause, then replay the record with its partition and offset **in the DLQ**:
+   ```bash
+   scripts/replay-dlq.sh --dry-run booking.events.dlq 0 3
+   scripts/replay-dlq.sh booking.events.dlq 0 3
+   ```
+   It republishes to the source topic with the original key and headers, without the `x-dlq-*`
+   ones, so only the handler for that `event_type` runs and the idempotent consumer makes a
+   duplicate harmless. A fourth argument replays that many records. The script reads text, so it
+   refuses a payload that spans lines. It also refuses a record with no `event_type` header,
+   which includes records dead-lettered by the Go and Rust consumers before they kept headers:
+   republish those by hand, adding `event_type` and `event_id`.
 5. The alert measures `log-end offset − oldest retained offset`, so it keeps firing until
    retention drops the records, even after the fix. To clear it in a dev stack, delete the
    records (`kafka-delete-records.sh` with offset `-1`, which means "up to the end") or recreate
@@ -393,8 +401,7 @@ seats stay `reserved` until the missing event is applied. Nothing releases them 
    `SELECT id, status FROM bookings WHERE id = '<booking_id>'`.
 3. `confirmed` or `cancelled`: the matching event did not apply. Check the lag of the
    `event-service-*` groups and `booking.events.dlq`, fix the cause, and replay the record as
-   described under "DLQ depth", with its `event_type` header. Without that header every group on
-   the topic processes the record.
+   described under "DLQ has messages".
 4. Do not set seats to `available` by hand unless the booking is `cancelled` or does not exist.
 
 ### Debezium connector not running (page)
@@ -442,8 +449,8 @@ state.
 docker compose exec -T kafka kafka-console-producer.sh --bootstrap-server localhost:9092 \
   --topic seat_reservation.events <<< 'not-json'
 ```
-Expect: both booking-service consumer groups dead-letter it (it carries no `event_type` header,
-so neither skips it), *DLQ has messages* fires, and `x-dlq-reason` starts with `parse:`. Practise
+Expect: both booking-service consumer groups dead-letter it (it carries no `event_type` header),
+*DLQ has messages* fires, and `x-dlq-reason` is `parse: missing event_type header`. Practise
 the section 6 DLQ playbook, then delete the records to clear the alert.
 What you learn: poison versus transient versus permanent, and why the alert does not self-clear.
 
@@ -508,7 +515,6 @@ Questions to be ready for:
 | No log search | `docker compose logs … \| grep` / `jq` | Loki and Promtail in compose |
 | No consumer counters | lag and DLQ depth from `kafka-exporter`, and the log lines | `processed`, `retried`, `dead_lettered` counters per group |
 | No alert on `up == 0` | the targets check in section 3 | An alert rule on `up == 0`; today a dead service makes its own alerts go quiet |
-| No DLQ replay tool | re-publish by hand (section 6) | A small replay script |
 | Go services log every `/metrics` scrape | `grep -v /metrics` | Skip the quiet paths as the Rust and Node services do |
 
 The runbook is only as good as the stack under it. When a drill or an incident shows that a
