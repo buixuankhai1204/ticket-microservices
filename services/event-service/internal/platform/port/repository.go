@@ -22,7 +22,7 @@ type Repository interface {
 
 	UpdateSeatsStatus(ctx context.Context, tx pgx.Tx, seatIDs []uuid.UUID, status string) error
 
-	CreateSeatReservation(ctx context.Context, tx pgx.Tx, bookingID, eventID uuid.UUID, seatIDs []uuid.UUID) error
+	CreateSeatReservation(ctx context.Context, tx pgx.Tx, reservation domain.SeatReservation) (created bool, err error)
 
 	LockSeatReservation(ctx context.Context, tx pgx.Tx, bookingID uuid.UUID) (domain.SeatReservation, error)
 

@@ -131,22 +131,44 @@ func TestAnEventSeenBeforeIsAcknowledgedWithoutLockingAnything(t *testing.T) {
 	}
 }
 
-func TestNoReservationRowMeansCancellationIsANoOpButConfirmationIsAnError(t *testing.T) {
+func TestWithNoReservationRowACancellationRecordsOneButAConfirmationIsAnError(t *testing.T) {
 	bookingID, eventID := uuid.New(), uuid.New()
 	missing := func(repo *MockRepository) {
 		repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), eventID).Return(false, nil)
 		repo.EXPECT().LockSeatReservation(gomock.Any(), gomock.Any(), bookingID).Return(domain.SeatReservation{}, domain.ErrNotFound)
 	}
 
-	t.Run("cancellation of a booking that never held seats", func(t *testing.T) {
+	t.Run("cancellation that arrives before the request", func(t *testing.T) {
 		repo := NewMockRepository(gomock.NewController(t))
 		db := &FakeDB{}
 		missing(repo)
+		repo.EXPECT().CreateSeatReservation(gomock.Any(), inTx(db),
+			domain.SeatReservation{BookingID: bookingID, Status: domain.ReservationReleased}).Return(true, nil)
 
 		already, err := settlements()[1].execute(db, repo, bookingID, eventID)
 
-		if err != nil || already || !db.Committed() {
-			t.Fatalf("got (%v, %v) with calls %v, want a committed no-op", already, err, db.Calls())
+		if err != nil || already || lastCall(db) != "commit" {
+			t.Fatalf("got (%v, %v) with calls %v, want the released record committed", already, err, db.Calls())
+		}
+	})
+	t.Run("cancellation that races the request and loses", func(t *testing.T) {
+		repo := NewMockRepository(gomock.NewController(t))
+		db := &FakeDB{}
+		seatIDs := []uuid.UUID{uuid.New()}
+		held := domain.SeatReservation{BookingID: bookingID, SeatIDs: seatIDs, Status: domain.ReservationHeld}
+		gomock.InOrder(
+			repo.EXPECT().MarkEventProcessed(gomock.Any(), inTx(db), eventID).Return(false, nil),
+			repo.EXPECT().LockSeatReservation(gomock.Any(), inTx(db), bookingID).Return(domain.SeatReservation{}, domain.ErrNotFound),
+			repo.EXPECT().CreateSeatReservation(gomock.Any(), inTx(db), gomock.Any()).Return(false, nil),
+			repo.EXPECT().LockSeatReservation(gomock.Any(), inTx(db), bookingID).Return(held, nil),
+			repo.EXPECT().UpdateSeatsStatus(gomock.Any(), inTx(db), seatIDs, domain.SeatAvailable).Return(nil),
+			repo.EXPECT().UpdateSeatReservationStatus(gomock.Any(), inTx(db), bookingID, domain.ReservationReleased).Return(nil),
+		)
+
+		_, err := settlements()[1].execute(db, repo, bookingID, eventID)
+
+		if err != nil || lastCall(db) != "commit" {
+			t.Fatalf("got err %v with calls %v, want the new hold released and committed", err, db.Calls())
 		}
 	})
 	t.Run("confirmation of a booking nobody reserved", func(t *testing.T) {

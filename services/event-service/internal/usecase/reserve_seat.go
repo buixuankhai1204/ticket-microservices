@@ -43,8 +43,10 @@ func (uc *ReserveSeatUseCase) Execute(ctx context.Context, ev domain.BookingRequ
 		return false, err
 	}
 
-	if err := uc.repo.WriteOutbox(ctx, tx, outboxEvent); err != nil {
-		return false, err
+	if outboxEvent != nil {
+		if err := uc.repo.WriteOutbox(ctx, tx, outboxEvent); err != nil {
+			return false, err
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -72,10 +74,19 @@ func (uc *ReserveSeatUseCase) reserveOrFail(ctx context.Context, tx pgx.Tx, ev d
 		}
 	}
 
-	if err := uc.repo.UpdateSeatsStatus(ctx, tx, ev.SeatIDs, domain.SeatReserved); err != nil {
+	created, err := uc.repo.CreateSeatReservation(ctx, tx, domain.SeatReservation{
+		BookingID: ev.BookingID,
+		EventID:   ev.TicketedEventID,
+		SeatIDs:   ev.SeatIDs,
+		Status:    domain.ReservationHeld,
+	})
+	if err != nil {
 		return nil, err
 	}
-	if err := uc.repo.CreateSeatReservation(ctx, tx, ev.BookingID, ev.TicketedEventID, ev.SeatIDs); err != nil {
+	if !created {
+		return nil, nil
+	}
+	if err := uc.repo.UpdateSeatsStatus(ctx, tx, ev.SeatIDs, domain.SeatReserved); err != nil {
 		return nil, err
 	}
 

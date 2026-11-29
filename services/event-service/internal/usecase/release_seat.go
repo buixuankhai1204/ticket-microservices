@@ -37,10 +37,22 @@ func (uc *ReleaseSeatUseCase) Execute(ctx context.Context, ev domain.BookingCanc
 
 	res, err := uc.repo.LockSeatReservation(ctx, tx, ev.BookingID)
 	if errors.Is(err, domain.ErrNotFound) {
-		if err := tx.Commit(ctx); err != nil {
-			return false, &domain.RepositoryError{Err: err}
+		recorded, createErr := uc.repo.CreateSeatReservation(ctx, tx, domain.SeatReservation{
+			BookingID: ev.BookingID,
+			EventID:   ev.TicketedEventID,
+			SeatIDs:   ev.SeatIDs,
+			Status:    domain.ReservationReleased,
+		})
+		if createErr != nil {
+			return false, createErr
 		}
-		return false, nil
+		if recorded {
+			if err := tx.Commit(ctx); err != nil {
+				return false, &domain.RepositoryError{Err: err}
+			}
+			return false, nil
+		}
+		res, err = uc.repo.LockSeatReservation(ctx, tx, ev.BookingID)
 	}
 	if err != nil {
 		return false, err

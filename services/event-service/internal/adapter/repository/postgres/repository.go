@@ -211,14 +211,16 @@ func (r *Repository) UpdateSeatsStatus(ctx context.Context, tx pgx.Tx, seatIDs [
 	return nil
 }
 
-func (r *Repository) CreateSeatReservation(ctx context.Context, tx pgx.Tx, bookingID, eventID uuid.UUID, seatIDs []uuid.UUID) error {
-	if _, err := tx.Exec(ctx,
-		`INSERT INTO seat_reservations (booking_id, event_id, seat_ids) VALUES ($1, $2, $3)`,
-		bookingID, eventID, seatIDs,
-	); err != nil {
-		return &domain.RepositoryError{Err: fmt.Errorf("insert seat_reservation: %w", err)}
+func (r *Repository) CreateSeatReservation(ctx context.Context, tx pgx.Tx, reservation domain.SeatReservation) (bool, error) {
+	tag, err := tx.Exec(ctx,
+		`INSERT INTO seat_reservations (booking_id, event_id, seat_ids, status) VALUES ($1, $2, $3, $4)
+		 ON CONFLICT (booking_id) DO NOTHING`,
+		reservation.BookingID, reservation.EventID, reservation.SeatIDs, reservation.Status,
+	)
+	if err != nil {
+		return false, &domain.RepositoryError{Err: fmt.Errorf("insert seat_reservation: %w", err)}
 	}
-	return nil
+	return tag.RowsAffected() == 1, nil
 }
 
 func (r *Repository) LockSeatReservation(ctx context.Context, tx pgx.Tx, bookingID uuid.UUID) (domain.SeatReservation, error) {
