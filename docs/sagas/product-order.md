@@ -232,8 +232,8 @@ Classification (all consumers, per CLAUDE.md): success or idempotent no-op → c
 (`40001`, `40P01`, `55P03`, `55006`, `53300`, `08xxx`, `57P01/02/03`) or no database code at all →
 retry with 250 ms doubling backoff capped at 30 s, up to `KAFKA_CONSUMER_MAX_ATTEMPTS` (default 20, about six minutes), then
 DLQ with reason `max-retries after N attempts: …`; constraint/data/schema errors, undeserializable
-payloads and permanent domain rejections → DLQ at once. DLQ records keep the original key and value plus
-`x-dlq-reason`, `x-dlq-source-topic`, `x-dlq-source-partition`, `x-dlq-source-offset`. Consumers start
+payloads, a missing `event_type` header and permanent domain rejections → DLQ at once. DLQ records keep the
+original key, value and headers, plus `x-dlq-reason`, `x-dlq-source-topic`, `x-dlq-source-partition`, `x-dlq-source-offset`. Consumers start
 from `earliest` with auto-commit off and commit `offset + 1` only after the message is fully resolved.
 
 ## 9. Infra delta

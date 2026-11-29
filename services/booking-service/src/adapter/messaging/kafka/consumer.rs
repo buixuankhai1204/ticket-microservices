@@ -192,14 +192,17 @@ impl<H: SagaHandler> SagaConsumer<H> {
         msg: &BorrowedMessage<'_>,
         shutdown: &CancellationToken,
     ) -> Result<(), String> {
-        if let Some(event_type) = header_str(msg, "event_type") {
-            if event_type != self.handler.event_type() {
-                tracing::info!(
-                    event_type,
-                    "event_type not handled by this consumer, skipping"
-                );
-                return Ok(());
-            }
+        let Some(event_type) = header_str(msg, "event_type").filter(|value| !value.is_empty())
+        else {
+            tracing::error!("message without an event_type header -> dlq");
+            return self.to_dlq(msg, "parse: missing event_type header").await;
+        };
+        if event_type != self.handler.event_type() {
+            tracing::info!(
+                event_type,
+                "event_type not handled by this consumer, skipping"
+            );
+            return Ok(());
         }
 
         let Some(payload) = msg.payload() else {
@@ -252,7 +255,15 @@ impl<H: SagaHandler> SagaConsumer<H> {
     async fn to_dlq(&self, msg: &BorrowedMessage<'_>, reason: &str) -> Result<(), String> {
         let partition = msg.partition().to_string();
         let offset = msg.offset().to_string();
-        let headers = OwnedHeaders::new()
+        let mut original = OwnedHeaders::new();
+        if let Some(headers) = msg.headers() {
+            for header in headers.iter() {
+                if !header.key.starts_with("x-dlq-") {
+                    original = original.insert(header);
+                }
+            }
+        }
+        let headers = original
             .insert(Header {
                 key: "x-dlq-reason",
                 value: Some(reason),
