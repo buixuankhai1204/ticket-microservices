@@ -210,9 +210,6 @@ pub trait RenewalAttemptRepository: Send + Sync {
 
     // ---- Job B (docs/sagas/renewal-subscriptions.md §2) --------------------
 
-    /// TX1: claim the single oldest due attempt whose subscription is still
-    /// `active`, `FOR UPDATE SKIP LOCKED` so parallel Job B workers never grab
-    /// the same row. `None` = nothing due.
     async fn claim_one_due(&self, tx: &mut Tx) -> Result<Option<RenewalAttempt>, UserError>;
 
     /// TX1: persist the `charging` transition (`status`, `attempt_count`,

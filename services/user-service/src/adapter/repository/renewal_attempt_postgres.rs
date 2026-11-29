@@ -19,8 +19,8 @@ fn repo_err(e: sqlx::Error) -> UserError {
 }
 
 const RENEWAL_COLS: &str = "id, subscription_id, period_end, idempotency_key, status, \
-     attempt_count, dunning_attempt_count, next_attempt_at, provider_charge_id, last_error, \
-     created_at, updated_at";
+     attempt_count, dunning_attempt_count, transient_failure_count, next_attempt_at, \
+     dunning_due_at, manual_retry_used, provider_charge_id, last_error, created_at, updated_at";
 
 /// Statuses Job B's claim considers due (docs/sagas/renewal-subscriptions.md §2).
 const CLAIMABLE_STATUSES: &str = "('pending', 'failed_retryable', 'failed_permanent')";
@@ -34,7 +34,10 @@ struct RenewalAttemptRow {
     status: String,
     attempt_count: i32,
     dunning_attempt_count: i32,
+    transient_failure_count: i32,
     next_attempt_at: DateTime<Utc>,
+    dunning_due_at: Option<DateTime<Utc>>,
+    manual_retry_used: bool,
     provider_charge_id: Option<String>,
     last_error: Option<String>,
     created_at: DateTime<Utc>,
@@ -53,7 +56,10 @@ impl TryFrom<RenewalAttemptRow> for RenewalAttempt {
             status: RenewalAttemptStatus::parse(&row.status)?,
             attempt_count: row.attempt_count,
             dunning_attempt_count: row.dunning_attempt_count,
+            transient_failure_count: row.transient_failure_count,
             next_attempt_at: row.next_attempt_at,
+            dunning_due_at: row.dunning_due_at,
+            manual_retry_used: row.manual_retry_used,
             provider_charge_id: row.provider_charge_id,
             last_error: row.last_error,
             created_at: row.created_at,
@@ -90,8 +96,9 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
             "INSERT INTO renewal_attempts \
              (id, subscription_id, period_end, idempotency_key, status, attempt_count, \
               dunning_attempt_count, next_attempt_at, provider_charge_id, last_error, \
-              created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+              created_at, updated_at, transient_failure_count, dunning_due_at, \
+              manual_retry_used) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
         )
         .bind(attempt.id)
         .bind(attempt.subscription_id)
@@ -105,6 +112,9 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
         .bind(&attempt.last_error)
         .bind(attempt.created_at)
         .bind(attempt.updated_at)
+        .bind(attempt.transient_failure_count)
+        .bind(attempt.dunning_due_at)
+        .bind(attempt.manual_retry_used)
         .execute(&mut *conn)
         .await
         .map_err(repo_err)?;
@@ -120,13 +130,16 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
         let conn = tx.conn();
         sqlx::query(
             "UPDATE renewal_attempts \
-             SET status = $2, next_attempt_at = $3, updated_at = $4 \
+             SET status = $2, next_attempt_at = $3, updated_at = $4, \
+                 transient_failure_count = $5, manual_retry_used = $6 \
              WHERE id = $1",
         )
         .bind(attempt.id)
         .bind(attempt.status.as_str())
         .bind(attempt.next_attempt_at)
         .bind(attempt.updated_at)
+        .bind(attempt.transient_failure_count)
+        .bind(attempt.manual_retry_used)
         .execute(&mut *conn)
         .await
         .map_err(repo_err)?;
@@ -142,7 +155,10 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
                AND r.next_attempt_at <= now() \
                AND EXISTS ( \
                  SELECT 1 FROM subscriptions s \
-                 WHERE s.id = r.subscription_id AND s.status = 'active' \
+                 WHERE s.id = r.subscription_id \
+                   AND s.status IN ('active', 'past_due') \
+                   AND s.current_period_end = r.period_end \
+                   AND s.current_period_end <= CURRENT_DATE \
                ) \
              ORDER BY r.next_attempt_at \
              FOR UPDATE OF r SKIP LOCKED \
@@ -195,7 +211,9 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
         sqlx::query(
             "UPDATE renewal_attempts SET \
                status = $2, attempt_count = $3, dunning_attempt_count = $4, \
-               next_attempt_at = $5, provider_charge_id = $6, last_error = $7, updated_at = $8 \
+               next_attempt_at = $5, provider_charge_id = $6, last_error = $7, updated_at = $8, \
+               idempotency_key = $9, transient_failure_count = $10, dunning_due_at = $11, \
+               manual_retry_used = $12 \
              WHERE id = $1",
         )
         .bind(attempt.id)
@@ -206,6 +224,10 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
         .bind(&attempt.provider_charge_id)
         .bind(&attempt.last_error)
         .bind(attempt.updated_at)
+        .bind(&attempt.idempotency_key)
+        .bind(attempt.transient_failure_count)
+        .bind(attempt.dunning_due_at)
+        .bind(attempt.manual_retry_used)
         .execute(&mut *conn)
         .await
         .map_err(repo_err)?;

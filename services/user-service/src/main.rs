@@ -179,6 +179,12 @@ async fn main() {
         None => Arc::new(StubEmailGateway::from_env("EMAIL_STUB_FAIL")),
     };
 
+    let renewal_policy = renewal_policy_from_env();
+    assert!(
+        renewal_policy.has_valid_dunning_schedule(),
+        "RENEWAL_DUNNING_SCHEDULE_DAYS must be positive days in strictly increasing order"
+    );
+
     let admin_user_ids = admin_user_ids_from_env("USER_ADMIN_USER_IDS");
     if admin_user_ids.is_empty() {
         tracing::warn!("USER_ADMIN_USER_IDS is empty, nobody can list users");
@@ -189,7 +195,7 @@ async fn main() {
         AppConfig {
             jwt_secret: env::var("JWT_SECRET").expect("JWT_SECRET must be set"),
             jwt_issuer: env::var("JWT_ISSUER").unwrap_or_else(|_| "user-service".to_string()),
-            renewal_policy: renewal_policy_from_env(),
+            renewal_policy,
             admin_user_ids,
         },
         Gateways {

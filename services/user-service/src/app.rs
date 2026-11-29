@@ -162,6 +162,9 @@ pub async fn run_renewal_batch(
             Ok(ProcessOutcome::GaveUp { subscription_id }) => {
                 tracing::warn!(%subscription_id, "renewal gave up — provider outage")
             }
+            Ok(ProcessOutcome::EarlyRetryDeclined { subscription_id }) => {
+                tracing::info!(%subscription_id, "manual renewal retry declined")
+            }
             Ok(ProcessOutcome::Canceled { subscription_id }) => {
                 tracing::warn!(%subscription_id, "subscription canceled — dunning exhausted")
             }

@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 const PACT_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/pacts");
 const API_KEY: &str = "test-key";
-const IDEMPOTENCY_KEY_PATTERN: &str = "^renew:[0-9a-f-]{36}:[0-9]{4}-[0-9]{2}-[0-9]{2}$";
+const IDEMPOTENCY_KEY_PATTERN: &str = "^renew:[0-9a-f-]{36}:[0-9]{4}-[0-9]{2}-[0-9]{2}(:[0-9]+)?$";
 const EXAMPLE_IDEMPOTENCY_KEY: &str = "renew:3f2b8c1e-5a47-4d0e-9a52-1c6f0e7d2b90:2031-03-31";
 
 fn charge(payment_method_id: &str) -> ChargeRequest {

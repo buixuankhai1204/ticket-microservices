@@ -21,10 +21,6 @@ pub struct ChargeRequest {
     pub amount_minor: i64,
     pub currency: String,
     pub payment_method_id: String,
-    /// Deterministic per `(subscription, period)` —
-    /// `renew:{subscription_id}:{period_end}`. The provider must dedupe on it so
-    /// a retried call after a crash returns the original charge, never a second
-    /// one (docs/sagas/renewal-subscriptions.md §5.4).
     pub idempotency_key: String,
 }
 

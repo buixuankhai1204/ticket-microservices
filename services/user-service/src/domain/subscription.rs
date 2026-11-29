@@ -152,8 +152,16 @@ impl Subscription {
     /// Whether a renewal for this subscription's current period can be retried.
     /// A `canceled` or `paused` subscription has no live billing period to
     /// charge, so a retry is a conflict with its state.
-    pub fn ensure_renewal_retryable(&self) -> Result<(), UserError> {
+    pub fn ensure_renewal_retryable(&self, today: NaiveDate) -> Result<(), UserError> {
         match self.status {
+            SubscriptionStatus::Active | SubscriptionStatus::PastDue
+                if self.current_period_end > today =>
+            {
+                Err(UserError::RenewalNotRetryable(format!(
+                    "the current period does not end until {}",
+                    self.current_period_end
+                )))
+            }
             SubscriptionStatus::Active | SubscriptionStatus::PastDue => Ok(()),
             SubscriptionStatus::Canceled => Err(UserError::RenewalNotRetryable(
                 "subscription is canceled".to_string(),
@@ -228,6 +236,35 @@ mod tests {
                 matches!(err, UserError::InvalidSubscription(_)),
                 "{plan}/{price}/{currency}/{method}"
             );
+        }
+    }
+
+    #[test]
+    fn a_retry_is_allowed_only_once_the_period_has_ended() {
+        let today = date(2031, 3, 31);
+        let mut sub = Subscription::new(
+            Uuid::new_v4(),
+            "pro".to_string(),
+            BillingInterval::Month,
+            999,
+            "USD".to_string(),
+            "pm_1".to_string(),
+        )
+        .unwrap();
+        for (period_end, allowed) in [
+            (date(2031, 3, 30), true),
+            (today, true),
+            (date(2031, 4, 1), false),
+        ] {
+            sub.current_period_end = period_end;
+            for status in [SubscriptionStatus::Active, SubscriptionStatus::PastDue] {
+                sub.status = status;
+                assert_eq!(
+                    sub.ensure_renewal_retryable(today).is_ok(),
+                    allowed,
+                    "{period_end}"
+                );
+            }
         }
     }
 }

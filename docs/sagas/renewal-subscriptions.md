@@ -38,29 +38,33 @@ existing `user-service` Kong service, JWT required) is CRUD + a manual
   cannot both sweep.
 - **Job B — process attempts** (every 5–15 min). Claims a batch of due attempts
   (`status IN ('pending','failed_retryable','failed_permanent') AND
-  next_attempt_at <= now()`) with `FOR UPDATE SKIP LOCKED`, and per row runs the
+  next_attempt_at <= now()`, on a subscription that is `active` or `past_due`, is
+  still on the attempt's `period_end`, and whose period has ended) with
+  `FOR UPDATE SKIP LOCKED`, and per row runs the
   **ProcessRenewalAttempt** flow: a short transaction marks the row `charging` and
   increments `attempt_count`; then — *outside any transaction* — it calls the
-  payment provider with `Idempotency-Key = renew:{subscription_id}:{period_end}`;
-  then a second transaction records the outcome:
+  payment provider with the row's `idempotency_key` as `Idempotency-Key`
+  ([§8](#8-idempotency-and-dlq-requirements)); then a second transaction records
+  the outcome:
   - **charge succeeded** → `renewal_attempts.status='succeeded'`,
     `subscriptions.current_period_end += 1 interval`,
     `subscriptions.status='active'`, write+delete `outbox_events`
     (`SubscriptionRenewed`).
   - **transient failure** (provider 5xx / timeout / 429) →
-    `status='failed_retryable'`, `next_attempt_at = now() + backoff(attempt_count)`,
-    capped at `RENEWAL_MAX_TRANSIENT_ATTEMPTS`, then `given_up` +
+    `status='failed_retryable'`,
+    `next_attempt_at = now() + backoff(transient_failure_count)`; after
+    `RENEWAL_MAX_TRANSIENT_ATTEMPTS` consecutive transient failures `given_up` +
     `subscriptions.status='past_due'` + alert (the provider is down, not the card —
     no customer-facing event).
   - **permanent decline** (`card_declined` / `expired_card` /
     `insufficient_funds`) → `status='failed_permanent'`,
-    `subscriptions.status='past_due'`, `dunning_attempt_count = 1`,
-    `next_attempt_at` set to the first dunning slot, write+delete `outbox_events`
-    (`SubscriptionPaymentFailed`). After TX2 commits, Job B calls
-    `EmailGateway.Send` (dunning email, best-effort). Subsequent Job B passes walk
-    the dunning schedule; on the last slot still declined →
-    `subscriptions.status='canceled'`, write+delete `outbox_events`
-    (`SubscriptionCanceled`).
+    `subscriptions.status='past_due'`, `next_attempt_at` set to the next dunning
+    slot, write+delete `outbox_events` (`SubscriptionPaymentFailed`). After TX2
+    commits, Job B calls `EmailGateway.Send` (dunning email, best-effort).
+    Subsequent Job B passes walk the dunning schedule; a decline after the last
+    slot → `subscriptions.status='canceled'`, write+delete `outbox_events`
+    (`SubscriptionCanceled`). A manual retry declined before the scheduled slot
+    uses no slot and emits nothing ([§5.2](#52-provider-returns-a-permanent-decline-card_declined--expired_card--insufficient_funds)).
 - **Reaper** (every ~5 min) — resets rows wedged in `charging` past
   `RENEWAL_CHARGING_TIMEOUT` back to `failed_retryable, next_attempt_at=now()`
   (safe: the provider idempotency key makes the re-charge a no-op), and exposes
@@ -97,11 +101,11 @@ are the `analytics-service` fan-out.
 | # | Service | Role | Local transaction(s) — the use case owns every `Begin`/`Commit` | Emits |
 |---|---|---|---|---|
 | 1 | **user-service** | **Job A — enqueue** (scheduled, advisory-locked) | one read-write txn: `INSERT INTO renewal_attempts (…) SELECT s.id, s.current_period_end, 'renew:'||s.id||':'||s.current_period_end, 'pending', now() FROM subscriptions s WHERE s.status='active' AND s.current_period_end <= CURRENT_DATE ON CONFLICT (subscription_id, period_end) DO NOTHING` | — |
-| 2 | **user-service** | **Job B — mark charging** (scheduled) | **TX1**: `SELECT … FROM renewal_attempts r JOIN subscriptions s ON s.id = r.subscription_id WHERE r.status IN ('pending','failed_retryable','failed_permanent') AND r.next_attempt_at <= now() AND s.status='active' ORDER BY r.next_attempt_at FOR UPDATE OF r SKIP LOCKED LIMIT $BATCH` → per row `UPDATE renewal_attempts SET status='charging', attempt_count = attempt_count + 1, updated_at = now()` → **commit** | — |
-| — | *(no txn)* | **Job B — provider call** | `PaymentGateway.Charge(amount_minor, currency, payment_method_id, idempotency_key = 'renew:'||subscription_id||':'||period_end)` — outbound HTTP, wrapped per `/add-resilience` (timeout + capped retry + circuit breaker + bulkhead), **fail-closed**. No DB connection held. | — |
+| 2 | **user-service** | **Job B — mark charging** (scheduled) | **TX1**: `SELECT … FROM renewal_attempts r JOIN subscriptions s ON s.id = r.subscription_id WHERE r.status IN ('pending','failed_retryable','failed_permanent') AND r.next_attempt_at <= now() AND s.status IN ('active','past_due') AND s.current_period_end = r.period_end AND s.current_period_end <= CURRENT_DATE ORDER BY r.next_attempt_at FOR UPDATE OF r SKIP LOCKED LIMIT $BATCH` → per row `UPDATE renewal_attempts SET status='charging', attempt_count = attempt_count + 1, updated_at = now()` → **commit** | — |
+| — | *(no txn)* | **Job B — provider call** | `PaymentGateway.Charge(amount_minor, currency, payment_method_id, idempotency_key = renewal_attempts.idempotency_key)` — outbound HTTP, wrapped per `/add-resilience` (timeout + capped retry + circuit breaker + bulkhead), **fail-closed**. No DB connection held. | — |
 | 3a | **user-service** | **Job B — success** | **TX2**: re-`SELECT … FOR UPDATE` the row → if `status='charging'`: `UPDATE renewal_attempts SET status='succeeded', provider_charge_id=$id, last_error=NULL` + `UPDATE subscriptions SET current_period_end = current_period_end + interval, status='active', updated_at=now()` + write/delete `outbox_events` (`SubscriptionRenewed`) → **commit** | `SubscriptionRenewed` |
-| 3b | **user-service** | **Job B — transient give-up** | **TX2**: if `attempt_count < RENEWAL_MAX_TRANSIENT_ATTEMPTS`: `UPDATE renewal_attempts SET status='failed_retryable', next_attempt_at = now() + backoff(attempt_count), last_error=$err`; else: `UPDATE renewal_attempts SET status='given_up', last_error=$err` + `UPDATE subscriptions SET status='past_due'` → **commit**. **No outbox row** on this arm. | — (alert only) |
-| 3c | **user-service** | **Job B — permanent decline / dunning** | **TX2**: if `dunning_attempt_count < len(DUNNING_SCHEDULE)`: `UPDATE renewal_attempts SET status='failed_permanent', dunning_attempt_count = dunning_attempt_count + 1, next_attempt_at = period_end_anchor + DUNNING_SCHEDULE[n], last_error=$code` + `UPDATE subscriptions SET status='past_due'` + write/delete `outbox_events` (`SubscriptionPaymentFailed`); else (schedule exhausted): keep `status='failed_permanent'` + `UPDATE subscriptions SET status='canceled'` + write/delete `outbox_events` (`SubscriptionCanceled`) → **commit** | `SubscriptionPaymentFailed` **or** `SubscriptionCanceled` |
+| 3b | **user-service** | **Job B — transient give-up** | **TX2**: `transient_failure_count++`; if `transient_failure_count < RENEWAL_MAX_TRANSIENT_ATTEMPTS`: `UPDATE renewal_attempts SET status='failed_retryable', next_attempt_at = now() + backoff(transient_failure_count), last_error=$err` (key unchanged); else: `UPDATE renewal_attempts SET status='given_up', last_error=$err` + `UPDATE subscriptions SET status='past_due'` → **commit**. **No outbox row** on this arm. | — (alert only) |
+| 3c | **user-service** | **Job B — permanent decline / dunning** | **TX2**: always `UPDATE renewal_attempts SET status='failed_permanent', last_error=$code, transient_failure_count = 0, idempotency_key = 'renew:'||subscription_id||':'||period_end||':'||attempt_count`, then one of: **early retry** (`next_attempt_at < dunning_due_at` and `now() < dunning_due_at`): `next_attempt_at = dunning_due_at` + `past_due`, no outbox row; **slot left** (`n = dunning_attempt_count < len(DUNNING_SCHEDULE)`): `next_attempt_at = dunning_due_at = now() + (DUNNING_SCHEDULE[n] - DUNNING_SCHEDULE[n-1])` (`DUNNING_SCHEDULE[0]` when `n = 0`), `dunning_attempt_count = n + 1`, `manual_retry_used = false` + `past_due` + write/delete `outbox_events` (`SubscriptionPaymentFailed`); **schedule exhausted**: `subscriptions.status='canceled'` + write/delete `outbox_events` (`SubscriptionCanceled`) → **commit** | `SubscriptionPaymentFailed`, `SubscriptionCanceled` **or** none (early retry) |
 | 4 | **user-service** | **Job B — dunning email** (after 3c commits, *no txn*) | `sent_emails` unique-insert (own short txn) → `EmailGateway.Send(dunning_template, user_id, …)` — outbound, `/add-resilience`, **best-effort**. Failure is logged; the next dunning pass emits a fresh `SubscriptionPaymentFailed` and re-sends. | — (terminal) |
 | 5a | **analytics-service** | reactor (`consume:SubscriptionRenewed`) — read model | `processed_events` check (keyed by `event_id`) → `INSERT INTO subscription_renewals (…) ON CONFLICT (event_id) DO NOTHING` | — (terminal) |
 | 5b | **analytics-service** | reactor (`consume:SubscriptionCanceled`) — read model | `processed_events` check → `INSERT INTO subscription_cancellations (…) ON CONFLICT (event_id) DO NOTHING` | — (terminal) |
@@ -188,19 +192,25 @@ one `subscription_renewals` read-model row.
 - **Fails at:** the provider call between TX1 and TX2 (step 2 → 3b). The
   `/add-resilience` wrapper's in-call retries are already exhausted, or the
   circuit breaker is open.
-- **Handling (TX2, arm 3b):** if `attempt_count < RENEWAL_MAX_TRANSIENT_ATTEMPTS`
-  (default 3) → `status='failed_retryable'`,
-  `next_attempt_at = now() + backoff(attempt_count)` where
-  `backoff = min(RENEWAL_BASE_BACKOFF * 2^(attempt_count-1), RENEWAL_MAX_BACKOFF)`
+- **Handling (TX2, arm 3b):** `transient_failure_count` counts consecutive
+  transient failures; `attempt_count` stays the total number of charges. While it
+  is below `RENEWAL_MAX_TRANSIENT_ATTEMPTS` (default 3) →
+  `status='failed_retryable'`,
+  `next_attempt_at = now() + backoff(transient_failure_count)` where
+  `backoff = min(RENEWAL_BASE_BACKOFF * 2^(transient_failure_count-1), RENEWAL_MAX_BACKOFF)`
   + jitter (defaults `6h` base, `48h` cap). The next Job B tick after
-  `next_attempt_at` re-picks the row. **No event, no `subscriptions` change** —
-  the card is fine, the provider is not.
+  `next_attempt_at` re-picks the row. The idempotency key does not change, because
+  the outcome of the call is unknown. A recorded decline or a manual retry resets
+  the count. **No event, no `subscriptions` change** — the card is fine, the
+  provider is not.
 - **Retries exhausted:** `status='given_up'`, `subscriptions.status='past_due'`,
   `last_error` set, `renewal_given_up_total` counter + page. **No customer-facing
-  event** — this is an ops problem, not a dunning situation. An operator re-drives
-  once the provider is healthy by resetting the row to
-  `failed_retryable, next_attempt_at=now()` (or via
-  `POST /api/v1/subscriptions/{id}/retry-renewal`, [§7](#7-stuck-saga-policy)).
+  event** — this is an ops problem, not a dunning situation. A `given_up` row is
+  never claimed, also in the middle of dunning. An operator re-drives it once the
+  provider is healthy by setting
+  `status='failed_retryable', transient_failure_count=0, next_attempt_at=now()`,
+  or the owner calls `POST /api/v1/subscriptions/{id}/retry-renewal`
+  ([§7](#7-stuck-saga-policy)).
 - **Compensation:** none — nothing downstream ran, no upstream step to undo.
 - **Terminal state:** `renewal_attempts.status='given_up'`,
   `subscriptions.status='past_due'`.
@@ -211,22 +221,36 @@ one `subscription_renewals` read-model row.
   *permanent* bucket (same transient-vs-permanent split as `isRetryable` in the
   Kafka consumers, keyed on decline codes instead of SQLSTATE).
 - **Handling (TX2, arm 3c), first occurrence:** `status='failed_permanent'`,
-  `dunning_attempt_count = 1`, `next_attempt_at = period_end + DUNNING_SCHEDULE[0]`,
+  `dunning_attempt_count = 1`,
+  `next_attempt_at = dunning_due_at = now() + DUNNING_SCHEDULE[0]` days,
   `subscriptions.status='past_due'`, write/delete `outbox_events`
   (`SubscriptionPaymentFailed`, `dunning_attempt=1`). After commit, step 4 sends
   the "update your card" email (best-effort; `sent_emails` unique-insert dedupes).
-- **Subsequent Job B passes** (row picked because `failed_permanent` is in the
-  claim `WHERE` and `next_attempt_at <= now()`):
-  - card now works → arm 3a: `status='succeeded'`,
+- **Subsequent Job B passes** (the claim accepts `failed_permanent` rows of a
+  `past_due` subscription once `next_attempt_at <= now()`):
+  - the charge now succeeds → arm 3a: `status='succeeded'`,
     `subscriptions.status='active'`, `current_period_end` advanced,
     `SubscriptionRenewed` emitted. Dunning ends.
-  - still declined and `dunning_attempt_count < len(DUNNING_SCHEDULE)` (default
-    `[1d, 3d, 5d, 7d]`) → advance `dunning_attempt_count`, set next
-    `next_attempt_at`, emit another `SubscriptionPaymentFailed`
-    (`dunning_attempt = n`), send the next dunning email.
+  - still declined and a slot is left (default schedule `[1,3,5,7]`) → advance
+    `dunning_attempt_count`, schedule the next charge, emit another
+    `SubscriptionPaymentFailed` (`dunning_attempt = n`), send the next dunning
+    email.
   - still declined and schedule exhausted → keep `status='failed_permanent'`,
     `subscriptions.status='canceled'`, emit `SubscriptionCanceled`
     (`reason='dunning_exhausted'`).
+- **Schedule:** the entries are days since the first decline, and each wait is the
+  difference to the previous entry, counted from the decline that was just
+  recorded. The default gives waits of 1, 2, 2 and 2 days, and a late Job B never
+  shortens a wait. `user-service` refuses to start unless the entries are positive
+  and strictly increasing.
+- **Idempotency key:** every recorded decline changes the key, so the next charge
+  is evaluated again by the provider instead of replaying the cached decline.
+- **Manual retry during dunning:** it charges on the next Job B tick. A success
+  follows arm 3a. A decline before `dunning_due_at` uses no slot, restores the
+  scheduled time and emits no event or email; `GET` does not show it. One such
+  early retry is allowed per dunning step (a second one is `409`) until the next
+  scheduled decline. With the default schedule a period has at most 9 declined
+  charges: 5 scheduled and 4 early.
 - **Compensation:** the dunning sequence itself **is** the compensation — a
   forward correction driving the subscription to a consistent terminal state
   (`active` on recovery, `canceled` on exhaustion).
@@ -255,10 +279,11 @@ one `subscription_renewals` read-model row.
   no event emitted. This is the dangerous one.
 - **Resolution — this is what the provider `Idempotency-Key` buys:** the reaper
   resets the row to `failed_retryable, next_attempt_at=now()`. The next Job B tick
-  calls `PaymentGateway.Charge` again **with the same
-  `Idempotency-Key = renew:{subscription_id}:{period_end}`**; the provider returns
-  the *original* successful charge instead of charging again. TX2 arm 3a then runs
-  normally. Net effect: correct, just delayed by one reaper + one Job B interval.
+  calls `PaymentGateway.Charge` again **with the same `Idempotency-Key`** (the
+  key changes only when TX2 records a decline, so a crash, timeout or failed
+  commit leaves it as it was); the provider returns the *original* successful
+  charge instead of charging again. TX2 arm 3a then runs normally. Net effect:
+  correct, just delayed by one reaper + one Job B interval.
 - **You retry the call, never the charge.** Committing `charging` *before* the
   provider call (TX1) is what makes this state visible to the reaper at all.
 - **Backstop:** daily reconciliation (5.8).
@@ -269,11 +294,12 @@ one `subscription_renewals` read-model row.
 - **State:** `pending` / `failed_retryable` / `failed_permanent` rows accumulate
   with `next_attempt_at` in the past; nothing charges.
 - **Detection:** the reaper (a separate ticker) exposes
-  `renewal_oldest_due_attempt_age_seconds =
-  now() - min(next_attempt_at) WHERE status IN
-  ('pending','failed_retryable','failed_permanent') AND next_attempt_at <= now()`
-  and `renewal_job_b_last_run_timestamp`. **Alert** when Job B is silent
-  `> 2 ×` its interval, or the oldest-due age exceeds a threshold.
+  `renewal_oldest_due_attempt_age_seconds = now() - min(r.next_attempt_at)` over
+  the rows Job B could claim right now (the claim `WHERE` of
+  [§2](#2-participants-and-ordered-steps) step 2, subscription conditions
+  included: a canceled subscription keeps its `failed_permanent` row, which must
+  not count), and `renewal_job_b_last_run_timestamp`. **Alert** when Job B is
+  silent `> 2 ×` its interval, or the oldest-due age exceeds a threshold.
 - **Resolution:** operational — fix the deploy. No data lost; Job B drains the
   backlog on return (`FOR UPDATE SKIP LOCKED` + `next_attempt_at` ordering).
 
@@ -307,11 +333,12 @@ one `subscription_renewals` read-model row.
 - **Daily job in user-service** pulls the provider's charge list for the last 48h
   and matches each on `provider_charge_id`.
   - **Provider charge with no matching `succeeded` `renewal_attempts` row** →
-    money taken, subscription not extended. Find the row by the deterministic
-    `idempotency_key` and re-run TX2 arm 3a (idempotent: re-`SELECT … FOR UPDATE`,
-    check the row is not already `succeeded`, record `provider_charge_id`, advance
-    the period, emit `SubscriptionRenewed`). Increment
-    `renewal_reconciliation_repaired_total`.
+    money taken, subscription not extended. Find the row from the
+    `renew:{subscription_id}:{period_end}` prefix of the charge's idempotency key
+    (`UNIQUE (subscription_id, period_end)`) and re-run TX2 arm 3a (idempotent:
+    re-`SELECT … FOR UPDATE`, check the row is not already `succeeded`, record
+    `provider_charge_id`, advance the period, emit `SubscriptionRenewed`).
+    Increment `renewal_reconciliation_repaired_total`.
   - **`succeeded` row whose `provider_charge_id` is absent from the provider
     ledger** → data bug. **Alert**, do **not** auto-mutate. Increment
     `renewal_reconciliation_mismatch_total`.
@@ -347,11 +374,11 @@ projection").
 
 | Forward step | Committed change | Failure trigger | Compensating / corrective step | Owner | Terminal state |
 |---|---|---|---|---|---|
-| 1. Job A enqueue | `renewal_attempts` row `status='pending'` | Job A crash → gap; **or** subscription canceled before Job B picks it | re-run Job A (idempotent); Job B's claim `JOIN subscriptions … WHERE s.status='active'` skips a row whose subscription is no longer active | user-service | stray `pending` row inert; gap refilled |
+| 1. Job A enqueue | `renewal_attempts` row `status='pending'` | Job A crash → gap; **or** subscription canceled before Job B picks it | re-run Job A (idempotent); Job B's claim skips a row whose subscription is `canceled` or `paused`, or has moved past the row's period | user-service | stray `pending` row inert; gap refilled |
 | 2. Job B mark `charging` (TX1) | `status='charging'`, `attempt_count++` | Job B crash before **or** after the provider call | **reaper**: `charging` older than `RENEWAL_CHARGING_TIMEOUT` → `failed_retryable, next_attempt_at=now()`; provider `Idempotency-Key` makes the re-charge a no-op (§5.3, §5.4) | user-service | row re-processed next Job B tick |
 | 3a. Job B success (TX2) | `status='succeeded'` + `current_period_end += interval`, `status='active'` + `SubscriptionRenewed` | *none* — success terminal. A refund would be a **new** flow, never a rollback of this one. | n/a | — | `succeeded` / `active` |
-| 3b. Job B transient give-up (TX2) | `status='given_up'` + `subscriptions.status='past_due'` | *none* — terminal handling of a provider outage; ops re-drives by resetting to `failed_retryable`. | (manual / retry endpoint) | user-service | `given_up` / `past_due` until re-driven |
-| 3c. Job B dunning (TX2) | `status='failed_permanent'`, `dunning_attempt_count++` + `past_due` + `SubscriptionPaymentFailed` | dunning schedule exhausted, still declined | keep `failed_permanent`, `subscriptions.status='canceled'`, emit `SubscriptionCanceled` — a forward transition | user-service | `canceled` |
+| 3b. Job B transient give-up (TX2) | `status='given_up'` + `subscriptions.status='past_due'` | *none* — terminal handling of a provider outage; ops re-drives by resetting to `failed_retryable` with `transient_failure_count=0`. | (manual / retry endpoint) | user-service | `given_up` / `past_due` until re-driven |
+| 3c. Job B dunning (TX2) | `status='failed_permanent'`, new idempotency key, `dunning_attempt_count++` + `past_due` + `SubscriptionPaymentFailed` (an early manual retry's decline changes neither count nor schedule and emits nothing) | dunning schedule exhausted, still declined | keep `failed_permanent`, `subscriptions.status='canceled'`, emit `SubscriptionCanceled` — a forward transition | user-service | `canceled` |
 | 4. Job B dunning email | `sent_emails` row + provider email sent | send error | *none inline* — next dunning pass re-emits `SubscriptionPaymentFailed` + re-sends (§5.9); `sent_emails` only written on success | user-service | email sent, or retried next pass |
 | 5a/5b. analytics projections | `subscription_renewals` / `subscription_cancellations` row | *none* — pure projection, idempotent under `UNIQUE(event_id)`, no downstream | n/a | — | read-model row present |
 
@@ -394,8 +421,8 @@ ticker (see `seat-reservation.md` §7).
 | State | Cap | Then |
 |---|---|---|
 | `charging` | `RENEWAL_CHARGING_TIMEOUT` (default `15m`) | reaper → `failed_retryable, next_attempt_at=now()` |
-| `failed_retryable` | `RENEWAL_MAX_TRANSIENT_ATTEMPTS` attempts (default 3), ≈ 3 days of backoff | `given_up` + `past_due` + page |
-| `failed_permanent` (dunning) | `len(DUNNING_SCHEDULE)` slots (default `[1d,3d,5d,7d]` → 7 days) | `subscriptions.status='canceled'` + `SubscriptionCanceled` |
+| `failed_retryable` | `RENEWAL_MAX_TRANSIENT_ATTEMPTS` consecutive transient failures (default 3), ≈ 18 hours of backoff | `given_up` + `past_due` + page |
+| `failed_permanent` (dunning) | `len(DUNNING_SCHEDULE)` slots (default `[1,3,5,7]` → 7 days from the first decline when Job B is on time) | `subscriptions.status='canceled'` + `SubscriptionCanceled` |
 | `pending` | one Job B interval | reaper's Job-B-health alert if not picked |
 
 ### What a client sees
@@ -403,13 +430,17 @@ ticker (see `seat-reservation.md` §7).
 Renewal is entirely asynchronous — no request blocks on it.
 
 - `GET /api/v1/subscriptions/{id}` (JWT, owner-scoped by `sub` = `user_id`) →
-  `{ id, plan_id, status ('active'|'past_due'|'canceled'|'paused'),
-  current_period_end, latest_renewal: { status, attempt_count, dunning_attempt,
-  next_attempt_at, last_error } }`.
+  `{ id, user_id, plan_id, status ('active'|'past_due'|'canceled'|'paused'),
+  current_period_end, billing_interval, price_minor, currency }`. It does not show
+  the renewal attempt.
 - `POST /api/v1/subscriptions/{id}/retry-renewal` (JWT, owner-scoped) → **`202
   Accepted`**; sets the current-period `renewal_attempts` row to
-  `status='failed_retryable', next_attempt_at=now()` (or inserts it if Job A
-  hasn't run), so the next Job B tick picks it up. Never charges inline.
+  `status='failed_retryable', transient_failure_count=0, next_attempt_at=now()`
+  (or inserts it if Job A hasn't run), so the next Job B tick picks it up. Never
+  charges inline. **`409`** when the subscription is `canceled` or `paused`, the
+  period has not ended (`current_period_end > today`), the attempt is `charging`
+  or `succeeded`, or the early retry before the next dunning charge was already
+  used.
 
 ## 8. Idempotency and DLQ requirements
 
@@ -419,8 +450,8 @@ so no `processed_events` on the write path):**
 | Layer | Guarantees |
 |---|---|
 | `renewal_attempts` `UNIQUE (subscription_id, period_end)` + Job A `ON CONFLICT DO NOTHING` | Job A can never create a second attempt for a period; re-running the job is a no-op. |
-| `status` guard in Job B's claim `WHERE` + `FOR UPDATE OF r SKIP LOCKED` | Two Job B workers/replicas cannot process the same row; a row already `succeeded`/`given_up` is not re-claimed. TX2 re-checks `status='charging'` before mutating. |
-| Provider `Idempotency-Key = renew:{subscription_id}:{period_end}` | A retried `Charge` call (crash between TX1 and TX2, or a reaper reset) returns the original charge instead of charging again. |
+| `status` guard in Job B's claim `WHERE` + `FOR UPDATE OF r SKIP LOCKED` | Two Job B workers/replicas cannot process the same row; a row already `succeeded`/`given_up` is not re-claimed, nor is one whose subscription is canceled, paused or on another period. TX2 re-checks `status='charging'` before mutating. |
+| Provider `Idempotency-Key`: `renew:{subscription_id}:{period_end}` for the first charge, with `:{attempt_count}` appended after each recorded decline | A retried `Charge` call after an unknown outcome (crash between TX1 and TX2, timeout, reaper reset, failed commit) reuses the key and returns the original charge instead of charging again. A charge after a recorded decline uses a new key. |
 | `sent_emails` `UNIQUE (event_id)` | A dunning email is sent at most once per `SubscriptionPaymentFailed` even if Job B is re-run. |
 | Reconciliation on `provider_charge_id` (§5.8) | Daily catch-all for anything the loops above missed. |
 
@@ -496,7 +527,7 @@ Parameterize like `user.events`: `KAFKA_SUBSCRIPTION_EVENTS_TOPIC` (default
   `/add-resilience` (timeout + capped retry-with-jitter + circuit breaker +
   bulkhead). **Fail-closed:** a provider timeout / breaker-open is a *transient*
   renewal failure (arm 3b) — the period is **never** advanced on an unconfirmed
-  charge. Every call carries `Idempotency-Key = renew:{subscription_id}:{period_end}`.
+  charge. Every call carries the attempt's `Idempotency-Key` ([§8](#8-idempotency-and-dlq-requirements)).
 - **`EmailGateway` domain port** — the dunning email. Wrap with `/add-resilience`.
   Best-effort at the call site: a failure is logged and superseded by the next
   dunning pass (§5.9); `sent_emails` is written only on success.
@@ -512,7 +543,7 @@ table. `user-service` uses `HttpPaymentGateway` / `HttpEmailGateway` when
 `PAYMENT_PROVIDER_BASE_URL` / `EMAIL_PROVIDER_BASE_URL` is set, and the stubs otherwise.
 
 `POST {PAYMENT_PROVIDER_BASE_URL}/v1/charges`, headers `Idempotency-Key`
-(`renew:{subscription_id}:{period_end}`, identical on every attempt) and
+(the attempt's key, [§8](#8-idempotency-and-dlq-requirements)) and
 `Authorization: Bearer`, JSON body `{amount_minor, currency, payment_method_id}`. The card
 token travels only in the body, never in the URL or a log line. Redirects are not followed.
 
@@ -578,6 +609,44 @@ dunning_max}`. Any non-`2xx` response or transport error is `Err(EmailError)`, s
 `dunning_attempt_count` is an addition to the sketch in the prompt — it makes the
 dunning position durable across Job B passes.
 
+- `20261129000002_add_renewal_dunning_state.sql` — adds to `renewal_attempts`
+  `transient_failure_count INT NOT NULL DEFAULT 0`, `dunning_due_at TIMESTAMPTZ`
+  and `manual_retry_used BOOLEAN NOT NULL DEFAULT false`, and appends
+  `:{attempt_count}` once to the key of rows left behind by an earlier decline.
+  Additive, so instances of the previous version keep working.
+
+**Check before deploying that migration.** Rows stranded on a `past_due`
+subscription become chargeable on the first Job B tick and start a new dunning
+cycle. One that succeeds months late is then billed for each missed period, one per
+daily enqueue run. Count them first:
+
+```sql
+SELECT count(*) FROM renewal_attempts r
+JOIN subscriptions s ON s.id = r.subscription_id
+WHERE s.status = 'past_due' AND r.status IN ('failed_retryable', 'failed_permanent');
+```
+
+During the rolling deploy a first decline handled by an old instance keeps the old
+key, so that subscription can lose one dunning slot to the cached decline.
+
+**Rolling that migration back.** Remove its record so the previous version can
+start:
+
+```sql
+DELETE FROM _sqlx_migrations WHERE version = 20261129000002;
+```
+
+Deploy the previous version, and once no instance of the new one is running:
+
+```sql
+ALTER TABLE renewal_attempts
+    DROP COLUMN transient_failure_count,
+    DROP COLUMN dunning_due_at,
+    DROP COLUMN manual_retry_used;
+```
+
+The rewritten keys stay; the previous version sends whatever key a row holds.
+
 **analytics-service** (Go embedded runner):
 
 - `…_create_subscription_renewals.sql` — `event_id UUID PRIMARY KEY,
@@ -609,7 +678,7 @@ reaper pattern (`tokio::spawn` + `tokio::time::interval`).
 
 Env knobs: `RENEWAL_MAX_TRANSIENT_ATTEMPTS` (3), `RENEWAL_BASE_BACKOFF` (`6h`),
 `RENEWAL_MAX_BACKOFF` (`48h`), `RENEWAL_CHARGING_TIMEOUT` (`15m`),
-`RENEWAL_DUNNING_SCHEDULE` (`1d,3d,5d,7d`), `RENEWAL_BATCH_SIZE` (`100`).
+`RENEWAL_DUNNING_SCHEDULE_DAYS` (`1,3,5,7`, days since the first decline), `RENEWAL_BATCH_SIZE` (`100`).
 
 ### Observability
 

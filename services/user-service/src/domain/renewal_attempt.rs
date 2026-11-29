@@ -3,10 +3,6 @@ use uuid::Uuid;
 
 use super::errors::UserError;
 
-/// State of one `(subscription, billing period)` renewal attempt. Mirrors the
-/// `renewal_attempts.status` CHECK constraint. The full state machine is driven
-/// by the renewal Job B (docs/sagas/renewal-subscriptions.md §2); this module
-/// only covers what `RetryRenewalNow` needs — queue an attempt to run now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenewalAttemptStatus {
     Pending,
@@ -53,7 +49,10 @@ pub struct RenewalAttempt {
     pub status: RenewalAttemptStatus,
     pub attempt_count: i32,
     pub dunning_attempt_count: i32,
+    pub transient_failure_count: i32,
     pub next_attempt_at: DateTime<Utc>,
+    pub dunning_due_at: Option<DateTime<Utc>>,
+    pub manual_retry_used: bool,
     pub provider_charge_id: Option<String>,
     pub last_error: Option<String>,
     pub created_at: DateTime<Utc>,
@@ -61,18 +60,11 @@ pub struct RenewalAttempt {
 }
 
 impl RenewalAttempt {
-    /// Deterministic per `(subscription, period)`. Also the key passed to the
-    /// payment provider's `Idempotency-Key` header by Job B.
     pub fn idempotency_key_for(subscription_id: Uuid, period_end: NaiveDate) -> String {
         format!("renew:{subscription_id}:{period_end}")
     }
 
-    /// A fresh attempt queued to run immediately — used when a client asks to
-    /// retry a period that Job A has not enqueued yet. Per
-    /// docs/sagas/renewal-subscriptions.md §7 the status is `failed_retryable`
-    /// so Job B's claim picks it up on its next tick.
-    pub fn queued_now(subscription_id: Uuid, period_end: NaiveDate) -> Self {
-        let now = Utc::now();
+    pub fn queued_now(subscription_id: Uuid, period_end: NaiveDate, now: DateTime<Utc>) -> Self {
         Self {
             id: Uuid::new_v4(),
             subscription_id,
@@ -81,7 +73,10 @@ impl RenewalAttempt {
             status: RenewalAttemptStatus::FailedRetryable,
             attempt_count: 0,
             dunning_attempt_count: 0,
+            transient_failure_count: 0,
             next_attempt_at: now,
+            dunning_due_at: None,
+            manual_retry_used: false,
             provider_charge_id: None,
             last_error: None,
             created_at: now,
@@ -89,25 +84,33 @@ impl RenewalAttempt {
         }
     }
 
-    /// Move an existing attempt to the front of the run queue. Rejected if the
-    /// renewal already succeeded (nothing to retry) or a charge is in flight
-    /// (`charging` — Job B is mid-attempt; let it finish).
-    pub fn requeue_now(&mut self) -> Result<(), UserError> {
+    pub fn requeue_now(&mut self, now: DateTime<Utc>) -> Result<(), UserError> {
         match self.status {
-            RenewalAttemptStatus::Succeeded => Err(UserError::RenewalNotRetryable(
-                "renewal for the current period already succeeded".to_string(),
-            )),
-            RenewalAttemptStatus::Charging => Err(UserError::RenewalNotRetryable(
-                "a renewal attempt is already in progress".to_string(),
-            )),
-            _ => {
-                let now = Utc::now();
-                self.status = RenewalAttemptStatus::FailedRetryable;
-                self.next_attempt_at = now;
-                self.updated_at = now;
-                Ok(())
+            RenewalAttemptStatus::Succeeded => {
+                return Err(UserError::RenewalNotRetryable(
+                    "renewal for the current period already succeeded".to_string(),
+                ))
             }
+            RenewalAttemptStatus::Charging => {
+                return Err(UserError::RenewalNotRetryable(
+                    "a renewal attempt is already in progress".to_string(),
+                ))
+            }
+            _ => {}
         }
+        if self.dunning_due_at.is_some_and(|due| now < due) {
+            if self.manual_retry_used {
+                return Err(UserError::RenewalNotRetryable(
+                    "a manual retry was already used before the next scheduled charge".to_string(),
+                ));
+            }
+            self.manual_retry_used = true;
+        }
+        self.status = RenewalAttemptStatus::FailedRetryable;
+        self.transient_failure_count = 0;
+        self.next_attempt_at = now;
+        self.updated_at = now;
+        Ok(())
     }
 
     // ---- Job B state machine (docs/sagas/renewal-subscriptions.md §2) --------
@@ -128,8 +131,6 @@ impl RenewalAttempt {
         self.updated_at = Utc::now();
     }
 
-    /// TX2 arm 3b: a transient provider failure. Reschedules with capped
-    /// exponential backoff while attempts remain, otherwise gives up.
     pub fn mark_transient_failure(
         &mut self,
         error: String,
@@ -138,10 +139,11 @@ impl RenewalAttempt {
     ) -> TransientOutcome {
         self.last_error = Some(error);
         self.updated_at = now;
-        if self.attempt_count < policy.max_transient_attempts {
+        self.transient_failure_count += 1;
+        if self.transient_failure_count < policy.max_transient_attempts {
             self.status = RenewalAttemptStatus::FailedRetryable;
             let jitter = Duration::milliseconds(i64::from(now.timestamp_subsec_millis()));
-            self.next_attempt_at = now + policy.backoff(self.attempt_count) + jitter;
+            self.next_attempt_at = now + policy.backoff(self.transient_failure_count) + jitter;
             TransientOutcome::WillRetry
         } else {
             self.status = RenewalAttemptStatus::GivenUp;
@@ -149,34 +151,46 @@ impl RenewalAttempt {
         }
     }
 
-    /// TX2 arm 3c: a permanent card decline. Advances the dunning schedule while
-    /// slots remain, otherwise the schedule is exhausted and the caller cancels.
     pub fn mark_permanent_decline(
         &mut self,
         decline_code: String,
         policy: &RenewalPolicy,
+        now: DateTime<Utc>,
     ) -> DunningOutcome {
+        let retried_before_slot = self
+            .dunning_due_at
+            .filter(|due| self.next_attempt_at < *due && now < *due);
         self.status = RenewalAttemptStatus::FailedPermanent;
         self.last_error = Some(decline_code);
-        self.updated_at = Utc::now();
+        self.updated_at = now;
+        self.transient_failure_count = 0;
+        self.idempotency_key = format!(
+            "{}:{}",
+            Self::idempotency_key_for(self.subscription_id, self.period_end),
+            self.attempt_count
+        );
+        if let Some(due) = retried_before_slot {
+            self.next_attempt_at = due;
+            return DunningOutcome::EarlyRetryDeclined;
+        }
         let slots = policy.dunning_schedule_days.len() as i32;
-        if self.dunning_attempt_count < slots {
-            self.dunning_attempt_count += 1;
-            let days = policy.dunning_schedule_days[(self.dunning_attempt_count - 1) as usize];
-            self.next_attempt_at = self
-                .period_end
-                .and_hms_opt(0, 0, 0)
-                .expect("midnight is valid")
-                .and_utc()
-                + Duration::days(days);
-            DunningOutcome::Continue {
-                dunning_attempt: self.dunning_attempt_count,
-                dunning_max: slots,
-            }
-        } else {
-            DunningOutcome::Exhausted {
+        if self.dunning_attempt_count >= slots {
+            return DunningOutcome::Exhausted {
                 dunning_attempts: self.dunning_attempt_count,
-            }
+            };
+        }
+        let next = self.dunning_attempt_count as usize;
+        let already_waited = next
+            .checked_sub(1)
+            .map_or(0, |previous| policy.dunning_schedule_days[previous]);
+        self.next_attempt_at =
+            now + Duration::days(policy.dunning_schedule_days[next] - already_waited);
+        self.dunning_due_at = Some(self.next_attempt_at);
+        self.manual_retry_used = false;
+        self.dunning_attempt_count += 1;
+        DunningOutcome::Continue {
+            dunning_attempt: self.dunning_attempt_count,
+            dunning_max: slots,
         }
     }
 }
@@ -198,20 +212,24 @@ pub enum DunningOutcome {
     Exhausted {
         dunning_attempts: i32,
     },
+    EarlyRetryDeclined,
 }
 
 /// Job B tuning, parsed from env at the composition root.
 #[derive(Debug, Clone)]
 pub struct RenewalPolicy {
-    /// Total provider attempts before a transient failure becomes `given_up`.
     pub max_transient_attempts: i32,
     pub backoff_base: Duration,
     pub backoff_cap: Duration,
-    /// Days after `period_end` for each dunning retry, e.g. `[1, 3, 5, 7]`.
     pub dunning_schedule_days: Vec<i64>,
 }
 
 impl RenewalPolicy {
+    pub fn has_valid_dunning_schedule(&self) -> bool {
+        let days = &self.dunning_schedule_days;
+        days.first().is_some_and(|first| *first > 0) && days.windows(2).all(|w| w[0] < w[1])
+    }
+
     /// `min(base * 2^(attempt-1), cap)`.
     pub fn backoff(&self, attempt_count: i32) -> Duration {
         let exp = attempt_count.saturating_sub(1).clamp(0, 20) as u32;
@@ -252,7 +270,10 @@ mod tests {
             status: RenewalAttemptStatus::Charging,
             attempt_count,
             dunning_attempt_count: 0,
+            transient_failure_count: 0,
             next_attempt_at: at(2031, 1, 1),
+            dunning_due_at: None,
+            manual_retry_used: false,
             provider_charge_id: None,
             last_error: None,
             created_at: at(2031, 1, 1),
@@ -276,7 +297,7 @@ mod tests {
     fn transient_failure_below_the_max_reschedules_with_backoff_and_jitter() {
         let policy = RenewalPolicy::default();
         let now = Utc.with_ymd_and_hms(2031, 3, 4, 5, 6, 7).unwrap() + Duration::milliseconds(250);
-        let mut a = attempt(1, NaiveDate::from_ymd_opt(2031, 3, 31).unwrap());
+        let mut a = attempt(7, NaiveDate::from_ymd_opt(2031, 3, 31).unwrap());
 
         let outcome = a.mark_transient_failure("timeout".to_string(), &policy, now);
 
@@ -293,10 +314,8 @@ mod tests {
     #[test]
     fn transient_failure_at_the_max_gives_up_and_keeps_the_schedule() {
         let policy = RenewalPolicy::default();
-        let mut a = attempt(
-            policy.max_transient_attempts,
-            NaiveDate::from_ymd_opt(2031, 3, 31).unwrap(),
-        );
+        let mut a = attempt(9, NaiveDate::from_ymd_opt(2031, 3, 31).unwrap());
+        a.transient_failure_count = policy.max_transient_attempts - 1;
         let scheduled = a.next_attempt_at;
 
         let outcome = a.mark_transient_failure("timeout".to_string(), &policy, at(2031, 3, 4));
@@ -307,14 +326,16 @@ mod tests {
     }
 
     #[test]
-    fn permanent_decline_walks_the_dunning_schedule_then_exhausts() {
+    fn each_decline_spaces_the_next_charge_from_now_under_a_new_key_then_exhausts() {
         let policy = RenewalPolicy {
             dunning_schedule_days: vec![1, 3],
             ..RenewalPolicy::default()
         };
         let mut a = attempt(1, NaiveDate::from_ymd_opt(2031, 3, 31).unwrap());
+        let key = RenewalAttempt::idempotency_key_for(a.subscription_id, a.period_end);
 
-        let first = a.mark_permanent_decline("card_declined".to_string(), &policy);
+        let late = at(2031, 6, 1);
+        let first = a.mark_permanent_decline("card_declined".to_string(), &policy, late);
         assert_eq!(
             first,
             DunningOutcome::Continue {
@@ -323,9 +344,11 @@ mod tests {
             }
         );
         assert_eq!(a.status, RenewalAttemptStatus::FailedPermanent);
-        assert_eq!(a.next_attempt_at, at(2031, 4, 1));
+        assert_eq!(a.next_attempt_at, at(2031, 6, 2));
+        assert_eq!(a.idempotency_key, format!("{key}:1"));
 
-        let second = a.mark_permanent_decline("card_declined".to_string(), &policy);
+        a.attempt_count = 2;
+        let second = a.mark_permanent_decline("card_declined".to_string(), &policy, at(2031, 6, 9));
         assert_eq!(
             second,
             DunningOutcome::Continue {
@@ -333,16 +356,62 @@ mod tests {
                 dunning_max: 2
             }
         );
-        assert_eq!(a.next_attempt_at, at(2031, 4, 3));
+        assert_eq!(a.next_attempt_at, at(2031, 6, 11));
+        assert_eq!(a.idempotency_key, format!("{key}:2"));
 
-        let third = a.mark_permanent_decline("card_declined".to_string(), &policy);
+        a.attempt_count = 3;
+        let third = a.mark_permanent_decline("card_declined".to_string(), &policy, at(2031, 6, 11));
         assert_eq!(
             third,
             DunningOutcome::Exhausted {
                 dunning_attempts: 2
             }
         );
-        assert_eq!(a.next_attempt_at, at(2031, 4, 3));
+    }
+
+    #[test]
+    fn one_manual_retry_fits_before_a_scheduled_charge_and_its_decline_uses_no_slot() {
+        let policy = RenewalPolicy::default();
+        let mut a = attempt(1, NaiveDate::from_ymd_opt(2031, 3, 31).unwrap());
+        a.mark_permanent_decline("card_declined".to_string(), &policy, at(2031, 4, 1));
+        let slot = a.next_attempt_at;
+
+        a.requeue_now(at(2031, 4, 1)).unwrap();
+        assert!(matches!(
+            a.requeue_now(at(2031, 4, 1)),
+            Err(UserError::RenewalNotRetryable(_))
+        ));
+        a.attempt_count = 2;
+        let outcome =
+            a.mark_permanent_decline("card_declined".to_string(), &policy, at(2031, 4, 1));
+
+        assert_eq!(outcome, DunningOutcome::EarlyRetryDeclined);
+        assert_eq!((a.next_attempt_at, a.dunning_attempt_count), (slot, 1));
+        assert!(a.requeue_now(at(2031, 4, 1)).is_err());
+
+        a.attempt_count = 3;
+        let scheduled = a.mark_permanent_decline("card_declined".to_string(), &policy, slot);
+        assert!(matches!(
+            scheduled,
+            DunningOutcome::Continue {
+                dunning_attempt: 2,
+                ..
+            }
+        ));
+        assert!(a.requeue_now(slot).is_ok());
+    }
+
+    #[test]
+    fn only_a_positive_strictly_increasing_dunning_schedule_is_valid() {
+        let with = |days: &[i64]| RenewalPolicy {
+            dunning_schedule_days: days.to_vec(),
+            ..RenewalPolicy::default()
+        };
+
+        assert!(with(&[1, 3, 5, 7]).has_valid_dunning_schedule());
+        for days in [&[][..], &[0, 1], &[3, 3], &[5, 2], &[-1]] {
+            assert!(!with(days).has_valid_dunning_schedule(), "{days:?}");
+        }
     }
 
     #[test]
@@ -355,7 +424,7 @@ mod tests {
             let mut a = attempt(1, period_end);
             a.status = status;
             assert!(matches!(
-                a.requeue_now().unwrap_err(),
+                a.requeue_now(at(2031, 4, 1)).unwrap_err(),
                 UserError::RenewalNotRetryable(_)
             ));
             assert_eq!(a.status, status);
@@ -363,7 +432,9 @@ mod tests {
 
         let mut a = attempt(1, period_end);
         a.status = RenewalAttemptStatus::GivenUp;
-        a.requeue_now().unwrap();
+        a.transient_failure_count = 3;
+        a.requeue_now(at(2031, 4, 1)).unwrap();
         assert_eq!(a.status, RenewalAttemptStatus::FailedRetryable);
+        assert_eq!(a.transient_failure_count, 0);
     }
 }

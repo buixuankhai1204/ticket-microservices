@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use chrono::Utc;
 use uuid::Uuid;
 
 use crate::domain::{RenewalAttempt, UserError};
@@ -24,21 +25,19 @@ impl RetryRenewalNowUseCase {
         }
     }
 
-    /// Queue the current-period renewal of `subscription_id` (owned by
-    /// `user_id`) to run on Job B's next tick. Never charges inline. Idempotent:
-    /// calling it twice just leaves one row at `failed_retryable, now()`.
     pub async fn execute(
         &self,
         subscription_id: Uuid,
         user_id: Uuid,
     ) -> Result<RenewalAttempt, UserError> {
+        let now = Utc::now();
         let mut tx = self.db.begin().await?;
 
         let subscription = self
             .subscription_repository
             .find_by_id_for_user(&mut tx, subscription_id, user_id)
             .await?;
-        subscription.ensure_renewal_retryable()?;
+        subscription.ensure_renewal_retryable(now.date_naive())?;
 
         let period_end = subscription.current_period_end;
         let attempt = match self
@@ -47,14 +46,14 @@ impl RetryRenewalNowUseCase {
             .await?
         {
             Some(mut existing) => {
-                existing.requeue_now()?;
+                existing.requeue_now(now)?;
                 self.renewal_attempt_repository
                     .update_schedule(&mut tx, &existing)
                     .await?;
                 existing
             }
             None => {
-                let fresh = RenewalAttempt::queued_now(subscription_id, period_end);
+                let fresh = RenewalAttempt::queued_now(subscription_id, period_end, now);
                 self.renewal_attempt_repository
                     .create(&mut tx, &fresh)
                     .await?;
@@ -147,7 +146,7 @@ mod tests {
     #[tokio::test]
     async fn queues_a_new_attempt_for_the_current_period_when_none_exists() {
         let subscription =
-            fixtures::subscription(SubscriptionStatus::PastDue, fixtures::date(2031, 3, 31));
+            fixtures::subscription(SubscriptionStatus::PastDue, fixtures::date(2020, 3, 31));
 
         let outcome = retry(Some(subscription.clone()), None).await;
 
@@ -165,19 +164,19 @@ mod tests {
         let stored = outcome.created.only();
         assert_eq!(stored.id, queued.id);
         assert_eq!(stored.subscription_id, subscription.id);
-        assert_eq!(stored.period_end, fixtures::date(2031, 3, 31));
+        assert_eq!(stored.period_end, fixtures::date(2020, 3, 31));
         assert_eq!(stored.status, RenewalAttemptStatus::FailedRetryable);
         assert_eq!(stored.attempt_count, 0);
         assert_eq!(
             stored.idempotency_key,
-            format!("renew:{}:2031-03-31", subscription.id)
+            format!("renew:{}:2020-03-31", subscription.id)
         );
     }
 
     #[tokio::test]
     async fn requeues_an_existing_attempt_instead_of_creating_a_second_row() {
         let subscription =
-            fixtures::subscription(SubscriptionStatus::PastDue, fixtures::date(2031, 3, 31));
+            fixtures::subscription(SubscriptionStatus::PastDue, fixtures::date(2020, 3, 31));
         let given_up = fixtures::attempt(&subscription, RenewalAttemptStatus::GivenUp, 3, 0);
 
         let outcome = retry(Some(subscription), Some(given_up.clone())).await;
@@ -193,5 +192,19 @@ mod tests {
         let stranger = retry(None, None).await;
         assert!(matches!(stranger.result, Err(UserError::NotFound)));
         assert_eq!(stranger.log.calls(), ["begin", "find_by_id_for_user"]);
+    }
+
+    #[tokio::test]
+    async fn a_period_that_has_not_ended_is_refused_without_queueing_anything() {
+        let subscription =
+            fixtures::subscription(SubscriptionStatus::Active, fixtures::date(2999, 3, 31));
+
+        let outcome = retry(Some(subscription), None).await;
+
+        assert!(matches!(
+            outcome.result,
+            Err(UserError::RenewalNotRetryable(_))
+        ));
+        assert_eq!(outcome.log.calls(), ["begin", "find_by_id_for_user"]);
     }
 }

@@ -123,17 +123,12 @@ async fn a_customer_subscribes_and_only_they_can_see_and_retry_the_subscription(
     assert_eq!(rejected, 400);
 
     let retry = format!("{path}/retry-renewal");
-    let (queued, body) = api
+    let (not_due, body) = api
         .send(Method::POST, &retry, Some(&owner.token), None)
         .await;
-    assert_eq!(queued, 202, "retry: {body}");
-    assert_eq!(body["subscription_id"], id);
-    assert_eq!(body["status"], "failed_retryable");
-    let (again, _) = api
-        .send(Method::POST, &retry, Some(&owner.token), None)
-        .await;
+    assert_eq!(not_due, 409, "retry: {body}");
     let (foreign, _) = api
         .send(Method::POST, &retry, Some(&stranger.token), None)
         .await;
-    assert_eq!((again, foreign), (202, 404));
+    assert_eq!(foreign, 404);
 }
