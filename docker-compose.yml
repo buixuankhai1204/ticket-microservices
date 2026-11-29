@@ -484,7 +484,7 @@ services:
   # /metrics endpoint -- see monitoring/prometheus/prometheus.yml for targets.
   # Kong doesn't front this: it's reached directly on its own host port.
   prometheus:
-    image: prom/prometheus:v2.55.1
+    image: prom/prometheus:v3.16.0
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
