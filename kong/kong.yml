@@ -234,5 +234,5 @@ plugins:
       exposed_headers:
         - Authorization
         - X-Request-Id
-      credentials: true
+      credentials: false
       max_age: 3600
