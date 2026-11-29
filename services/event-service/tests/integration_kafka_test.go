@@ -5,6 +5,7 @@ package tests
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -14,7 +15,10 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	kafka "github.com/buixuankhai1204/ticket-microservice-golang/services/event-service/internal/adapter/messaging/kafka"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/event-service/internal/adapter/repository/postgres"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/event-service/internal/domain"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/event-service/internal/platform/db"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/event-service/internal/usecase"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/event-service/tests/common"
 )
 
@@ -223,5 +227,66 @@ func TestNoMessageIsLostWhileTheDeadLetterTopicIsUnavailable(t *testing.T) {
 	}
 	if c.rec.calls() != 1 {
 		t.Fatalf("use case ran %d times, want only for the good message", c.rec.calls())
+	}
+}
+
+func TestAOneMinuteDatabaseOutageDeadLettersNothingAndTheMessageIsAppliedAfterwards(t *testing.T) {
+	t.Parallel()
+	databaseURL := common.EmptyDatabaseURL(t)
+	direct, err := db.NewPool(bg, databaseURL, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(direct.Close)
+	if err := db.Migrate(bg, direct); err != nil {
+		t.Fatal(err)
+	}
+	target, err := url.Parse(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := common.NewProxy(t, target.Host)
+	target.Host = proxy.Addr()
+	pool, err := db.NewPool(bg, target.String(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+
+	topic := common.UniqueName("it-booking-events")
+	common.CreateTopic(t, topic)
+	common.CreateTopic(t, topic+".dlq")
+	spec := kafka.BookingCancelledSpec(usecase.NewReleaseSeatUseCase(pool, postgres.New()))
+	spec.Group = common.UniqueName("it-group")
+	consumer := kafka.NewConsumer(kafka.Config{Brokers: common.Brokers(t), Topic: topic}, spec, common.SilentLogger{})
+	ctx, cancel := context.WithCancel(bg)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = consumer.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+		_ = consumer.Close()
+	})
+
+	proxy.Cut()
+	common.Produce(t, topic, "b1", cancelledPayload(), common.EventType("BookingCancelled"))
+	time.Sleep(time.Minute)
+
+	if dead := common.ReadAll(t, topic+".dlq"); len(dead) != 0 {
+		t.Fatalf("dlq = %v during the outage, want nothing dead-lettered", dead)
+	}
+	proxy.Restore()
+	common.Eventually(t, 2*time.Minute, "the message to be applied and committed", func() bool {
+		return common.CommittedOffset(t, spec.Group, topic) == 1
+	})
+	var processed int
+	if err := direct.QueryRow(bg, `SELECT COUNT(*) FROM processed_events`).Scan(&processed); err != nil {
+		t.Fatal(err)
+	}
+	if dead := common.ReadAll(t, topic+".dlq"); processed != 1 || len(dead) != 0 {
+		t.Fatalf("processed = %d, dlq = %v, want the event applied once and nothing dead-lettered", processed, dead)
 	}
 }

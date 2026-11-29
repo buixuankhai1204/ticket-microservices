@@ -73,6 +73,14 @@ pub trait SagaHandler: Send + Sync + 'static {
     async fn handle(&self, ev: &Self::Event) -> Result<bool, HandlerError>;
 }
 
+const MAX_BACKOFF: Duration = Duration::from_secs(30);
+
+fn max_poll_interval_ms(max_attempts: u32) -> u64 {
+    (u64::from(max_attempts) + 1)
+        .saturating_mul(60_000)
+        .clamp(300_000, 86_400_000)
+}
+
 pub struct SagaConsumer<H: SagaHandler> {
     consumer: StreamConsumer,
     dlq: FutureProducer,
@@ -93,6 +101,10 @@ impl<H: SagaHandler> SagaConsumer<H> {
             .set("group.id", handler.group_id())
             .set("enable.auto.commit", "false")
             .set("auto.offset.reset", "earliest")
+            .set(
+                "max.poll.interval.ms",
+                max_poll_interval_ms(max_attempts).to_string(),
+            )
             .create()?;
         consumer.subscribe(&[topic])?;
 
@@ -135,8 +147,12 @@ impl<H: SagaHandler> SagaConsumer<H> {
             let span = self.message_span(&msg);
 
             loop {
-                match self.process(&msg).instrument(span.clone()).await {
+                match self.process(&msg, &shutdown).instrument(span.clone()).await {
                     Ok(()) => break,
+                    Err(_) if shutdown.is_cancelled() => {
+                        tracing::info!(group = self.handler.group_id(), "kafka consumer stopping");
+                        return;
+                    }
                     Err(e) => {
                         tracing::error!(parent: &span, err = %e, "message not processed; retrying in place");
                         tokio::select! {
@@ -171,7 +187,11 @@ impl<H: SagaHandler> SagaConsumer<H> {
         )
     }
 
-    async fn process(&self, msg: &BorrowedMessage<'_>) -> Result<(), String> {
+    async fn process(
+        &self,
+        msg: &BorrowedMessage<'_>,
+        shutdown: &CancellationToken,
+    ) -> Result<(), String> {
         if let Some(event_type) = header_str(msg, "event_type") {
             if event_type != self.handler.event_type() {
                 tracing::info!(
@@ -213,8 +233,11 @@ impl<H: SagaHandler> SagaConsumer<H> {
                             .await;
                     }
                     tracing::warn!(attempt, backoff_ms = backoff.as_millis() as u64, err = %m, "transient error, backing off");
-                    tokio::time::sleep(backoff).await;
-                    backoff = (backoff * 2).min(Duration::from_secs(30));
+                    tokio::select! {
+                        _ = shutdown.cancelled() => return Err("shutting down".to_string()),
+                        _ = tokio::time::sleep(backoff) => {}
+                    }
+                    backoff = (backoff * 2).min(MAX_BACKOFF);
                 }
                 Err(HandlerError::Permanent(m)) => {
                     tracing::error!(err = %m, "permanent error -> dlq");

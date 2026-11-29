@@ -154,7 +154,7 @@ log-tailing CDC — you write the outbox row, no producer code.
   is a **forward correction** of this service's own earlier step, never a delete or a retry.
 - **Failure handling (mandatory — terminate every message)** — classify: success / idempotent
   no-op → commit; transient → do **not** commit, retry in-process with capped backoff +
-  jitter up to `KAFKA_CONSUMER_MAX_ATTEMPTS` (env, default 5); poison → `<topic>.dlq` (a
+  jitter up to `KAFKA_CONSUMER_MAX_ATTEMPTS` (env, default 20, backoff capped at 30 s and stopped on shutdown; set `max.poll.interval.ms` to cover the budget); poison → `<topic>.dlq` (a
   second `FutureProducer`) then commit, never retry; permanent domain rejection →
   `<topic>.dlq` then commit; retries exhausted → `<topic>.dlq` then commit. DLQ records keep
   the original key/payload + headers `x-dlq-reason`, source topic/partition/offset. If the

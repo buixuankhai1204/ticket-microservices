@@ -37,7 +37,7 @@ func Load() (Config, error) {
 		DBMaxConns:               20,
 		ShutdownGrace:            15 * time.Second,
 		KafkaBookingEventsTopic:  "booking.events",
-		KafkaConsumerMaxAttempts: 5,
+		KafkaConsumerMaxAttempts: 20,
 		SeatHoldTimeoutSecs:      1800,
 		SeatReaperIntervalSecs:   300,
 		JWTIssuer:                "user-service",

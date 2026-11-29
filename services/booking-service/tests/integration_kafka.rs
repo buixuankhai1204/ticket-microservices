@@ -204,3 +204,63 @@ async fn no_message_is_lost_while_the_dead_letter_write_keeps_failing() {
     assert_eq!(consumer.handled(), ["good"]);
     consumer.stop().await;
 }
+
+struct UnreachableDatabaseHandler {
+    group: String,
+    attempts: Arc<Mutex<u32>>,
+}
+
+#[async_trait]
+impl SagaHandler for UnreachableDatabaseHandler {
+    type Event = Probe;
+
+    fn group_id(&self) -> &str {
+        &self.group
+    }
+
+    fn event_type(&self) -> &str {
+        "Probe"
+    }
+
+    async fn handle(&self, _ev: &Probe) -> Result<bool, HandlerError> {
+        *self.attempts.lock().unwrap() += 1;
+        Err(HandlerError::Transient("connection refused".to_string()))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Docker (or TEST_KAFKA_BROKERS)"]
+async fn shutting_down_during_a_retry_backoff_stops_at_once_and_leaves_the_message_uncommitted() {
+    let brokers = kafka_brokers().await;
+    let topic = topics_with_dlq().await;
+    let group = unique("it-group");
+    let attempts = Arc::new(Mutex::new(0));
+    let handler = UnreachableDatabaseHandler {
+        group: group.clone(),
+        attempts: attempts.clone(),
+    };
+    let consumer = SagaConsumer::new(&brokers, &topic, 20, handler).expect("create consumer");
+    let shutdown = CancellationToken::new();
+    let join = tokio::spawn(consumer.run(shutdown.clone()));
+    produce(
+        &brokers,
+        &topic,
+        "k1",
+        Some(br#"{"id":"e1"}"#),
+        Some("Probe"),
+    )
+    .await;
+    eventually(Duration::from_secs(60), "the sixth attempt", || async {
+        (*attempts.lock().unwrap() >= 6).then_some(())
+    })
+    .await;
+
+    shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(3), join)
+        .await
+        .expect("the consumer should stop without waiting out its 8 s backoff")
+        .expect("consumer task");
+
+    assert!(committed_offset(&brokers, &group, &topic).await <= 0);
+    assert!(read_all(&brokers, &format!("{topic}.dlq")).await.is_empty());
+}

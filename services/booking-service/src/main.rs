@@ -39,7 +39,7 @@ async fn main() {
         seat_reservation_topic: env::var("KAFKA_SEAT_RESERVATION_EVENTS_TOPIC")
             .unwrap_or_else(|_| "seat_reservation.events".to_string()),
         consumer_group_suffix: env::var("KAFKA_GROUP_SUFFIX").unwrap_or_default(),
-        consumer_max_attempts: env_parse("KAFKA_CONSUMER_MAX_ATTEMPTS", 5),
+        consumer_max_attempts: env_parse("KAFKA_CONSUMER_MAX_ATTEMPTS", 20),
         pending_timeout_secs: env_parse("BOOKING_PENDING_TIMEOUT", 120),
         reaper_interval_secs: env_parse("BOOKING_REAPER_INTERVAL", 30),
     };

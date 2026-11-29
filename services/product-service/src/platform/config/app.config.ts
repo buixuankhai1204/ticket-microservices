@@ -48,8 +48,8 @@ const envSchema = z
       .number()
       .int()
       .min(1)
-      .max(20)
-      .default(5),
+      .max(100)
+      .default(20),
     KAFKA_GROUP_SUFFIX: z
       .string()
       .regex(/^[A-Za-z0-9._-]*$/)

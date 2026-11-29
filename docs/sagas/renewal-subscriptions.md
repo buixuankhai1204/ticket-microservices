@@ -429,7 +429,7 @@ contract (`internal/adapter/messaging/kafka/consumer.go` is the reference):
 `FetchMessage` → handle → commit the offset only after the side-effect txn
 commits; `event_type`-header guard for ack-and-skip;
 `retryable = errors.As(&domain.RepositoryError)`; capped jittered backoff to
-`KAFKA_CONSUMER_MAX_ATTEMPTS` (default 5); DLQ writer to `subscription.events.dlq`
+`KAFKA_CONSUMER_MAX_ATTEMPTS` (default 20); DLQ writer to `subscription.events.dlq`
 with `x-dlq-*` headers.
 
 | Consumer group | Topic | Owns `event_type` | `processed_events` check | DLQ classification |

@@ -29,7 +29,7 @@ func Load() (Config, error) {
 		KafkaUserEventsTopic:         "user.events",
 		KafkaBookingEventsTopic:      "booking.events",
 		KafkaProductOrderEventsTopic: "product_order.events",
-		KafkaConsumerMaxAttempts:     5,
+		KafkaConsumerMaxAttempts:     20,
 	}
 
 	if v := os.Getenv("PORT"); v != "" {
