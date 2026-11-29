@@ -6,6 +6,7 @@ import {
   bookingsConfirmed,
   bookingsCancelled,
   bookingRejected,
+  bookingsOverLimit,
   sagaUnresolved,
 } from './metrics.js';
 
@@ -41,6 +42,11 @@ function awaitOutcome(token, bookingId, startedAt) {
 export function bookAndAwait(token, eventId, seatIds) {
   const startedAt = Date.now();
   const created = createBooking(token, eventId, seatIds);
+  const overLimit = created.status === 409;
+  bookingsOverLimit.add(overLimit ? 1 : 0);
+  if (overLimit) {
+    return;
+  }
   const accepted = check(created, { 'booking accepted with 202': (r) => r.status === 202 });
   bookingRejected.add(accepted ? 0 : 1, { status: String(created.status) });
   if (!accepted) {

@@ -2,7 +2,9 @@
 
 Rust (axum) service on port **8083**, gateway prefix **`/api/v1/bookings`** (JWT). It creates a
 pending booking, then confirms or cancels it from the `SeatReserved` / `SeatReservationFailed`
-events event-service publishes (see `docs/sagas/seat-reservation.md`).
+events event-service publishes (see `docs/sagas/seat-reservation.md`). The owner can cancel a
+pending or confirmed booking with `POST /api/v1/bookings/{id}/cancel`. A user holds at most 10
+seats per event across pending and confirmed bookings; a request over that is a `409`.
 
 ## Testing
 

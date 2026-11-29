@@ -9,7 +9,7 @@ synchronous service-to-service calls.
 |---|---|---|---|
 | [`user-service`](services/user-service) | Rust / axum | 8081 | register, login, profile, list — publishes `UserCreated` / `UserLoggedIn` |
 | [`event-service`](services/event-service) | Go | 8082 | events, seat layouts, performers — paginated reads |
-| [`booking-service`](services/booking-service) | Rust / axum | 8083 | create/get booking — publishes `BookingRequested`, drives the seat-reservation saga |
+| [`booking-service`](services/booking-service) | Rust / axum | 8083 | create, list, get and cancel bookings (10 seats per user per event) — publishes `BookingRequested`, drives the seat-reservation saga |
 | [`analytics-service`](services/analytics-service) | Go | 8084 | consumes saga events into read models |
 
 Every cross-service route above is also declared in [`kong/kong.yml`](kong/kong.yml) —
@@ -164,6 +164,10 @@ curl -s -X POST http://localhost:8000/api/v1/events \
 curl -s -X POST http://localhost:8000/api/v1/bookings \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"seat_ids":["<a seat uuid from the events response>"]}'
+
+# Cancel your booking and free its seats
+curl -s -X POST http://localhost:8000/api/v1/bookings/<booking id>/cancel \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
 `/api/v1/users` and `/api/v1/bookings` require the `Authorization: Bearer <token>`

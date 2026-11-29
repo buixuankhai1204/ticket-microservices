@@ -194,6 +194,8 @@ func TestASeatCanOnlyBeReservedFromAvailableAndReleasedFromReserved(t *testing.T
 }
 
 func TestAReservationMovesForwardOnceAndRepeatsAreHarmless(t *testing.T) {
+	compensate := func(r *domain.SeatReservation) error { return r.Release("reservation_timeout") }
+	ownerCancel := func(r *domain.SeatReservation) error { return r.Release(domain.ReasonUserCancelled) }
 	tests := []struct {
 		name       string
 		start      string
@@ -203,10 +205,11 @@ func TestAReservationMovesForwardOnceAndRepeatsAreHarmless(t *testing.T) {
 	}{
 		{"finalize a held reservation", domain.ReservationHeld, (*domain.SeatReservation).Finalize, domain.ReservationFinalized, nil},
 		{"finalize twice", domain.ReservationFinalized, (*domain.SeatReservation).Finalize, domain.ReservationFinalized, nil},
-		{"finalize after release", domain.ReservationReleased, (*domain.SeatReservation).Finalize, domain.ReservationReleased, domain.ErrReservationNotHeld},
-		{"release a held reservation", domain.ReservationHeld, (*domain.SeatReservation).Release, domain.ReservationReleased, nil},
-		{"release twice", domain.ReservationReleased, (*domain.SeatReservation).Release, domain.ReservationReleased, nil},
-		{"release after finalize", domain.ReservationFinalized, (*domain.SeatReservation).Release, domain.ReservationFinalized, domain.ErrReservationNotHeld},
+		{"a confirmation overtaken by the owner's cancellation", domain.ReservationReleased, (*domain.SeatReservation).Finalize, domain.ReservationReleased, nil},
+		{"release a held reservation", domain.ReservationHeld, compensate, domain.ReservationReleased, nil},
+		{"release twice", domain.ReservationReleased, compensate, domain.ReservationReleased, nil},
+		{"a compensation cannot release a paid reservation", domain.ReservationFinalized, compensate, domain.ReservationFinalized, domain.ErrReservationNotHeld},
+		{"the owner releases a paid reservation", domain.ReservationFinalized, ownerCancel, domain.ReservationReleased, nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

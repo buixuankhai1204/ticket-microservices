@@ -273,19 +273,20 @@ func (r *SeatReservation) Finalize() error {
 	case ReservationHeld:
 		r.Status = ReservationFinalized
 		return nil
-	case ReservationFinalized:
+	case ReservationFinalized, ReservationReleased:
 		return nil
 	default:
 		return ErrReservationNotHeld
 	}
 }
 
-func (r *SeatReservation) Release() error {
-	switch r.Status {
-	case ReservationHeld:
+func (r *SeatReservation) Release(reason string) error {
+	switch {
+	case r.Status == ReservationHeld,
+		r.Status == ReservationFinalized && reason == ReasonUserCancelled:
 		r.Status = ReservationReleased
 		return nil
-	case ReservationReleased:
+	case r.Status == ReservationReleased:
 		return nil
 	default:
 		return ErrReservationNotHeld

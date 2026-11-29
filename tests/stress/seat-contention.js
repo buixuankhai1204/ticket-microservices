@@ -13,8 +13,8 @@ const hold = text('STRESS_HOLD', '1m');
 const rampDown = '10s';
 const totalSeconds = seconds(rampUp) + seconds(hold) + seconds(rampDown);
 
-if (seatsPerBooking < 1 || seatsPerBooking > 20 || seatsPerBooking > seatCount) {
-  throw new Error('STRESS_SEATS_PER_BOOKING must be between 1 and min(20, STRESS_SEATS)');
+if (seatsPerBooking < 1 || seatsPerBooking > 10 || seatsPerBooking > seatCount) {
+  throw new Error('STRESS_SEATS_PER_BOOKING must be between 1 and min(10, STRESS_SEATS)');
 }
 
 export const options = {
