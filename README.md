@@ -113,6 +113,21 @@ Prometheus and the service ports have no authentication and the databases and Gr
 use default passwords. The Kong admin API is not published at all; it listens inside the
 Kong container.
 
+> [!WARNING]
+> The default logins are only safe while nobody else can reach these ports. Widening
+> `HOST_BIND_IP` puts them on the network:
+>
+> - Each Postgres password defaults to its user name (`USER_DB_PASSWORD`,
+>   `ANALYTICS_DB_PASSWORD`, `EVENT_DB_PASSWORD`, `BOOKING_DB_PASSWORD`,
+>   `PRODUCT_DB_PASSWORD`) and Grafana is `admin` / `admin` (`GRAFANA_ADMIN_PASSWORD`).
+>   Change them before the first start. Both keep the password in their volume, so on an
+>   existing stack change it inside Postgres or Grafana, or recreate the volume.
+> - The Debezium connector files in `debezium/` repeat the database passwords. Change
+>   them too, or the events stop being published.
+> - Kafka, Kafka Connect, Prometheus and the service ports have no authentication, so no
+>   password protects them: whoever reaches them can read data, forge events or add
+>   connectors. Restrict them with a firewall.
+
 - `KONG_PROXY_BIND_IP=0.0.0.0` exposes the gateway to the network.
 - `HOST_BIND_IP` does the same for everything else. Leave it unset on any network you do
   not fully trust, and change the default passwords and `JWT_SECRET` first.
