@@ -58,8 +58,10 @@ func TestFreeSeatsAreHeldAndTheOutcomeIsPublishedInTheSameTransaction(t *testing
 		repo.EXPECT().MarkEventProcessed(ctx, inTx(db), r.request.ID).Return(false, nil),
 		repo.EXPECT().LockSeatsForReservation(ctx, inTx(db), r.request.TicketedEventID, r.seatIDs).
 			Return(r.seats(domain.SeatAvailable, domain.SeatAvailable), nil),
+		repo.EXPECT().CreateSeatReservation(ctx, inTx(db), domain.SeatReservation{
+			BookingID: r.request.BookingID, EventID: r.request.TicketedEventID, SeatIDs: r.seatIDs, Status: domain.ReservationHeld,
+		}).Return(true, nil),
 		repo.EXPECT().UpdateSeatsStatus(ctx, inTx(db), r.seatIDs, domain.SeatReserved).Return(nil),
-		repo.EXPECT().CreateSeatReservation(ctx, inTx(db), r.request.BookingID, r.request.TicketedEventID, r.seatIDs).Return(nil),
 		repo.EXPECT().WriteOutbox(ctx, inTx(db), outboxOf("SeatReserved", r.request.BookingID)).Return(nil),
 	)
 
@@ -101,7 +103,7 @@ func TestAReservationThatCannotBeHonouredIsAnsweredWithAFailureAndLeavesEverySea
 			seats, lockErr := tc.lock(r)
 			repo.EXPECT().LockSeatsForReservation(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(seats, lockErr)
 			repo.EXPECT().UpdateSeatsStatus(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
-			repo.EXPECT().CreateSeatReservation(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+			repo.EXPECT().CreateSeatReservation(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
 			repo.EXPECT().WriteOutbox(gomock.Any(), inTx(db), failureWith(tc.wantReason, r.request.BookingID)).Return(nil)
 
 			already, err := usecase.NewReserveSeatUseCase(db, repo).Execute(context.Background(), r.request)
@@ -142,25 +144,25 @@ func TestAnyFailureWhileHoldingSeatsRollsBackAndPublishesNothing(t *testing.T) {
 			repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 			repo.EXPECT().LockSeatsForReservation(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, boom)
 		},
-		"updating the seats": func(r reservation, repo *MockRepository) {
-			repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
-			repo.EXPECT().LockSeatsForReservation(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-				Return(r.seats(domain.SeatAvailable), nil)
-			repo.EXPECT().UpdateSeatsStatus(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(boom)
-		},
 		"recording the reservation": func(r reservation, repo *MockRepository) {
 			repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 			repo.EXPECT().LockSeatsForReservation(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 				Return(r.seats(domain.SeatAvailable), nil)
-			repo.EXPECT().UpdateSeatsStatus(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
-			repo.EXPECT().CreateSeatReservation(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(boom)
+			repo.EXPECT().CreateSeatReservation(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, boom)
+		},
+		"updating the seats": func(r reservation, repo *MockRepository) {
+			repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
+			repo.EXPECT().LockSeatsForReservation(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+				Return(r.seats(domain.SeatAvailable), nil)
+			repo.EXPECT().CreateSeatReservation(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
+			repo.EXPECT().UpdateSeatsStatus(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(boom)
 		},
 		"writing the outbox": func(r reservation, repo *MockRepository) {
 			repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 			repo.EXPECT().LockSeatsForReservation(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 				Return(r.seats(domain.SeatAvailable), nil)
+			repo.EXPECT().CreateSeatReservation(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
 			repo.EXPECT().UpdateSeatsStatus(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
-			repo.EXPECT().CreateSeatReservation(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 			repo.EXPECT().WriteOutbox(gomock.Any(), gomock.Any(), gomock.Any()).Return(boom)
 		},
 	}

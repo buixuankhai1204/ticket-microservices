@@ -455,6 +455,26 @@ func TestACancellationReleasesTheSeatsAndAnOlderRequestRedeliveredAfterwardsIsIg
 	}
 }
 
+func TestACancellationThatOvertakesItsRequestLeavesTheSeatsFreeAndNothingHeld(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	eventID := s.createEvent(1, 1)
+	seatID := s.seats(eventID)[0].ID
+	req := newBooking(eventID, seatID)
+
+	s.mustDeliver("BookingCancelled", req.withNewEventID().payload())
+	s.mustDeliver("BookingRequested", req.payload())
+
+	var held int
+	if err := s.pool.QueryRow(context.Background(),
+		`SELECT COUNT(*) FROM seat_reservations WHERE booking_id = $1 AND status = 'held'`, req.bookingID).Scan(&held); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.statusOf(eventID, seatID); got != "available" || held != 0 || len(s.tap.Events()) != 0 {
+		t.Fatalf("seat = %s, holds = %d, published = %v, want a free seat, no hold and nothing published", got, held, s.tap.Types())
+	}
+}
+
 func TestAPaidSeatIsFinalAndALateCancellationIsRefusedInsteadOfReleasingIt(t *testing.T) {
 	t.Parallel()
 	s := newService(t)

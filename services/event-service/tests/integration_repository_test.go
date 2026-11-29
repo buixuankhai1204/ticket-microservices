@@ -234,8 +234,9 @@ func TestOnlyHeldReservationsOlderThanTheTimeoutAreStaleEvenWhileAnotherTransact
 	oldHeld, freshHeld, oldFinalized, oldLocked := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	inTx(t, pool, func(tx pgx.Tx) {
 		for _, id := range []uuid.UUID{oldHeld, freshHeld, oldFinalized, oldLocked} {
-			if err := repo.CreateSeatReservation(bg, tx, id, uuid.New(), []uuid.UUID{uuid.New()}); err != nil {
-				t.Fatal(err)
+			held := domain.SeatReservation{BookingID: id, EventID: uuid.New(), SeatIDs: []uuid.UUID{uuid.New()}, Status: domain.ReservationHeld}
+			if created, err := repo.CreateSeatReservation(bg, tx, held); err != nil || !created {
+				t.Fatalf("create = (%v, %v), want a new row", created, err)
 			}
 		}
 		if err := repo.UpdateSeatReservationStatus(bg, tx, oldFinalized, domain.ReservationFinalized); err != nil {
@@ -267,6 +268,33 @@ func TestOnlyHeldReservationsOlderThanTheTimeoutAreStaleEvenWhileAnotherTransact
 			}
 		}
 	})
+}
+
+func TestABookingKeepsItsFirstReservationWhenASecondOneIsCreated(t *testing.T) {
+	t.Parallel()
+	pool := common.NewDatabase(t)
+	released := domain.SeatReservation{BookingID: uuid.New(), EventID: uuid.New(), SeatIDs: []uuid.UUID{uuid.New()}, Status: domain.ReservationReleased}
+	held := released
+	held.Status = domain.ReservationHeld
+
+	var first, second bool
+	var kept domain.SeatReservation
+	inTx(t, pool, func(tx pgx.Tx) {
+		var err error
+		if first, err = repo.CreateSeatReservation(bg, tx, released); err != nil {
+			t.Fatal(err)
+		}
+		if second, err = repo.CreateSeatReservation(bg, tx, held); err != nil {
+			t.Fatal(err)
+		}
+		if kept, err = repo.LockSeatReservation(bg, tx, released.BookingID); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	if !first || second || kept.Status != domain.ReservationReleased {
+		t.Fatalf("created = (%v, %v), status = %s, want the first row kept untouched", first, second, kept.Status)
+	}
 }
 
 func TestThePublishedEventLeavesTheOutboxEmptyYetReachesTheLogWithItsPayload(t *testing.T) {
