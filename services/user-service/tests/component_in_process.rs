@@ -638,3 +638,17 @@ async fn repeated_failed_logins_lock_the_account_until_the_window_has_passed() {
     let (after_window, _) = app.api.login(&account.email, PASSWORD).await;
     assert_eq!(after_window, 200);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_database_failure_is_answered_without_the_driver_message() {
+    let app = spawn_app().await;
+    app.db.pool.close().await;
+
+    let (register, registered) = app.api.register(&common::unique_email(), PASSWORD).await;
+    let (login, session) = app.api.login("ada@example.com", PASSWORD).await;
+
+    let hidden = json!({ "error": "internal server error" });
+    assert_eq!((register, registered), (500, hidden.clone()));
+    assert_eq!((login, session), (500, hidden));
+}

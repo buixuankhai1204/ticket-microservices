@@ -41,10 +41,9 @@ Check, in priority order:
    `traceparent` written into `outbox_events.tracecontext` is trace metadata only — confirm
    no PII was packed alongside it.
 7. **Gateway config footguns** — `kong/kong.yml`'s global `cors` plugin sets
-   `origins: ["*"]` with `credentials: true`. Flag this combination explicitly whenever
-   `kong.yml` changes: wildcard origin + credentials is a known misconfiguration browsers may
-   reject or that can leak credentialed responses cross-origin — recommend an explicit origin
-   allowlist once real client origins are known. Also flag a new route that should have the
+   `origins: ["*"]` with `credentials: false`. Flag any change that turns `credentials` on
+   while the origin list is `*`: Kong then echoes every `Origin` and lets that site send
+   credentialed requests. Credentials need an explicit origin allowlist. Also flag a new route that should have the
    `jwt` plugin but doesn't, and a new JWT-issuing service with no matching `consumers[].
    jwt_secrets` entry (its tokens will be rejected — or, worse, a stale entry with a shared
    dev secret left in place for prod).

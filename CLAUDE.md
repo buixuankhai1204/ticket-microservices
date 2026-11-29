@@ -46,7 +46,8 @@ Planned services, each expected to be its own deployable unit reachable at
 All routes use `strip_path: false`, so each service must handle the full `/api/v1/...` prefix
 itself rather than expecting it stripped.
 
-Global plugins applied gateway-wide: `cors` (all origins, credentials enabled) and per-route
+Global plugins applied gateway-wide: `cors` (all origins, credentials off: the APIs take bearer
+tokens, not cookies; turning credentials on requires an explicit origin list first) and per-route
 `rate-limiting` (local policy, per-service limits as above). Every `rate-limiting` plugin sets
 `limit_by: ip`: the `jwt` plugin maps all tokens to the one issuer consumer, so Kong's default
 (count per consumer) would give every logged-in user a single shared counter. Behind a proxy,
@@ -82,7 +83,9 @@ Every service (Go or Rust) follows Clean Architecture, dependencies pointing inw
   + `pgx`/`pgxpool` (or `sqlx`) for the handle; never imports `adapter`. Ports and the transactor are
   constructor-injected.
 - `adapter/http` — controllers/handlers and DTOs, translate transport at the edge, depend on
-  `usecase`'s public interface.
+  `usecase`'s public interface. A 5xx response carries a fixed message (`internal server
+  error`); the underlying error, which can name tables, constraints or connections, is only
+  logged.
 - `adapter/repository/postgres` — implements the `platform/port` `Repository` against Postgres;
   the only layer allowed to import the DB driver's query APIs. Every method runs on the
   transaction handle the `usecase` passes in and **never opens or commits its own transaction**;

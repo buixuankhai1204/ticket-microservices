@@ -53,12 +53,13 @@ fn map_error(err: UserError) -> (StatusCode, Json<ErrorResponse>) {
             StatusCode::INTERNAL_SERVER_ERROR
         }
     };
-    (
-        status,
-        Json(ErrorResponse {
-            error: err.to_string(),
-        }),
-    )
+    let error = if status.is_server_error() {
+        tracing::error!(error = %err, "request failed");
+        "internal server error".to_string()
+    } else {
+        err.to_string()
+    };
+    (status, Json(ErrorResponse { error }))
 }
 
 #[utoipa::path(
