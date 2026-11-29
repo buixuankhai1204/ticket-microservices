@@ -582,3 +582,59 @@ async fn a_profile_is_visible_only_to_its_owner_and_admins_and_only_admins_list_
     assert!(refused.get("data").is_none());
     assert_eq!(page["pagination"]["total"], 2);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn registration_refuses_weak_passwords_and_treats_addresses_case_insensitively() {
+    let app = spawn_app().await;
+
+    for password in ["", "short12"] {
+        let (status, body) = app.api.register(&common::unique_email(), password).await;
+        assert_eq!(status, 400, "{password:?}: {body}");
+    }
+    for email in [
+        "@",
+        "ada@",
+        "@example.com",
+        "a da@example.com",
+        "ada@@example.com",
+    ] {
+        let (status, body) = app.api.register(email, PASSWORD).await;
+        assert_eq!(status, 400, "{email:?}: {body}");
+    }
+    let (status, registered) = app
+        .api
+        .register("  Ada.Lovelace@Example.COM ", PASSWORD)
+        .await;
+    assert_eq!(
+        (status, registered["email"].clone()),
+        (201, json!("ada.lovelace@example.com"))
+    );
+    let (duplicate, _) = app.api.register("ADA.LOVELACE@example.com", PASSWORD).await;
+    let (login, session) = app.api.login("ada.LOVELACE@example.com", PASSWORD).await;
+    assert_eq!((duplicate, login), (400, 200), "{session}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn repeated_failed_logins_lock_the_account_until_the_window_has_passed() {
+    let app = spawn_app().await;
+    let account = app.api.signup().await;
+    let bystander = app.api.signup().await;
+
+    for attempt in 1..=10 {
+        let (status, _) = app.api.login(&account.email, "not-the-password").await;
+        assert_eq!(status, 401, "attempt {attempt}");
+    }
+    let (locked, _) = app.api.login(&account.email, PASSWORD).await;
+    let (relabelled, _) = app.api.login(&account.email.to_uppercase(), PASSWORD).await;
+    let (other, _) = app.api.login(&bystander.email, PASSWORD).await;
+    assert_eq!((locked, relabelled, other), (429, 429, 200));
+
+    sqlx::query("UPDATE login_attempts SET window_started_at = now() - interval '16 minutes'")
+        .execute(&app.db.pool)
+        .await
+        .unwrap();
+    let (after_window, _) = app.api.login(&account.email, PASSWORD).await;
+    assert_eq!(after_window, 200);
+}

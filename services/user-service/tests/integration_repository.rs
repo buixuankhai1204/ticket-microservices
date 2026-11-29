@@ -344,3 +344,31 @@ async fn claiming_takes_the_oldest_due_claimable_row_and_concurrent_claims_never
     );
     assert!(none.is_none());
 }
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn accounts_stored_before_addresses_were_normalised_can_still_be_found() {
+    let fx = fixture().await;
+    let (older, newer) = (Uuid::new_v4(), Uuid::new_v4());
+    for (id, email, age) in [(older, "Ada@Example.com", 2), (newer, "ada@example.com", 1)] {
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, created_at) \
+             VALUES ($1, $2, 'phc-hash', now() - make_interval(days => $3))",
+        )
+        .bind(id)
+        .bind(email)
+        .bind(age)
+        .execute(&fx.db.pool)
+        .await
+        .unwrap();
+    }
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let mut found = Vec::new();
+    for typed in ["Ada@Example.com", "ada@example.com", " ADA@EXAMPLE.COM "] {
+        let user = fx.users.find_by_email(&mut tx, typed).await.unwrap();
+        found.push(user.map(|u| u.id));
+    }
+
+    assert_eq!(found, [Some(older), Some(newer), Some(older)]);
+}

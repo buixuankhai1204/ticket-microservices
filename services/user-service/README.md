@@ -9,6 +9,14 @@ Rust (axum) service on port 8081: register, login, profile, subscriptions and th
 those admins only and answers `403` to others. The service verifies the token itself, so
 this also holds on port 8081.
 
+## Registration and login rules
+
+- Email addresses are trimmed and lower-cased, must look like `local@domain.tld`, and are
+  matched without regard to case.
+- Passwords are 8 to 128 characters.
+- After 10 attempts for one email within 15 minutes without a success, login answers `429`
+  until that window has passed. A successful login resets the count.
+
 ## Testing
 
 | Tier | Where | Real | Faked | Docker |

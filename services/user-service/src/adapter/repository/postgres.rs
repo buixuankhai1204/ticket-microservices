@@ -51,7 +51,9 @@ impl UserRepository for PostgresUserRepository {
     async fn find_by_email(&self, tx: &mut Tx, email: &str) -> Result<Option<User>, UserError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, UserRow>(
-            "SELECT id, email, password_hash, created_at FROM users WHERE email = $1",
+            "SELECT id, email, password_hash, created_at FROM users \
+             WHERE lower(btrim(email)) = lower(btrim($1)) \
+             ORDER BY (email = $1) DESC, created_at LIMIT 1",
         )
         .bind(email)
         .fetch_optional(&mut *conn)
@@ -101,6 +103,42 @@ impl UserRepository for PostgresUserRepository {
         for event in user.pending_events() {
             insert_outbox(&mut *conn, event).await?;
         }
+
+        Ok(())
+    }
+
+    async fn record_login_attempt(
+        &self,
+        tx: &mut Tx,
+        email: &str,
+        now: DateTime<Utc>,
+        window_start: DateTime<Utc>,
+    ) -> Result<i32, UserError> {
+        let conn = tx.conn();
+        sqlx::query("DELETE FROM login_attempts WHERE window_started_at <= $1")
+            .bind(window_start)
+            .execute(&mut *conn)
+            .await
+            .map_err(repo_err)?;
+
+        sqlx::query_scalar(
+            "INSERT INTO login_attempts (email, attempts, window_started_at) VALUES ($1, 1, $2) \
+             ON CONFLICT (email) DO UPDATE SET attempts = login_attempts.attempts + 1 \
+             RETURNING attempts",
+        )
+        .bind(email)
+        .bind(now)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(repo_err)
+    }
+
+    async fn clear_login_attempts(&self, tx: &mut Tx, email: &str) -> Result<(), UserError> {
+        sqlx::query("DELETE FROM login_attempts WHERE email = $1")
+            .bind(email)
+            .execute(tx.conn())
+            .await
+            .map_err(repo_err)?;
 
         Ok(())
     }

@@ -43,9 +43,11 @@ fn map_error(err: UserError) -> (StatusCode, Json<ErrorResponse>) {
         UserError::NotFound => StatusCode::NOT_FOUND,
         UserError::EmailAlreadyExists
         | UserError::InvalidEmail
+        | UserError::InvalidPassword
         | UserError::InvalidPagination
         | UserError::InvalidSubscription(_) => StatusCode::BAD_REQUEST,
         UserError::InvalidCredentials => StatusCode::UNAUTHORIZED,
+        UserError::TooManyLoginAttempts => StatusCode::TOO_MANY_REQUESTS,
         UserError::RenewalNotRetryable(_) => StatusCode::CONFLICT,
         UserError::Repository(_) | UserError::Hashing(_) | UserError::Token(_) => {
             StatusCode::INTERNAL_SERVER_ERROR
@@ -65,7 +67,7 @@ fn map_error(err: UserError) -> (StatusCode, Json<ErrorResponse>) {
     request_body = RegisterRequest,
     responses(
         (status = 201, description = "User registered", body = UserResponse),
-        (status = 400, description = "Email already registered or invalid", body = ErrorResponse),
+        (status = 400, description = "Email already registered or invalid, or password outside 8 to 128 characters", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse),
     )
 )]
@@ -89,6 +91,7 @@ pub async fn register(
     responses(
         (status = 200, description = "Login successful", body = LoginResponse),
         (status = 401, description = "Invalid email or password", body = ErrorResponse),
+        (status = 429, description = "Too many failed attempts for this email", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse),
     )
 )]

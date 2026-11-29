@@ -40,7 +40,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/UserResponse'
         '400':
-          description: Email already registered or invalid
+          description: Email already registered or invalid, or password outside 8 to 128 characters
           content:
             application/json:
               schema:
@@ -82,7 +82,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '429':
-          description: Rate limit exceeded (60 req/min)
+          description: >
+            Rate limit exceeded (60 req/min), or more than 10 attempts for this
+            email in 15 minutes without a successful login
         '500':
           description: Internal server error
           content:
@@ -150,6 +152,8 @@ components:
           type: string
         password:
           type: string
+          minLength: 8
+          maxLength: 128
 
     LoginRequest:
       type: object
