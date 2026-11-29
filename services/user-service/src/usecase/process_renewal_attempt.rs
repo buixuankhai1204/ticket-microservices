@@ -31,6 +31,9 @@ pub enum ProcessOutcome {
     Canceled {
         subscription_id: Uuid,
     },
+    EarlyRetryDeclined {
+        subscription_id: Uuid,
+    },
     /// TX2 found the row no longer `charging` (a reaper or manual retry raced) —
     /// nothing to record.
     Skipped,
@@ -187,7 +190,7 @@ impl ProcessRenewalAttemptUseCase {
                 }
             }
             Err(PaymentError::Declined { code }) => {
-                match fresh.mark_permanent_decline(code.clone(), &self.policy) {
+                match fresh.mark_permanent_decline(code.clone(), &self.policy, now) {
                     DunningOutcome::Continue {
                         dunning_attempt,
                         dunning_max,
@@ -230,6 +233,17 @@ impl ProcessRenewalAttemptUseCase {
                                 dunning_attempt,
                                 dunning_max,
                             },
+                        }
+                    }
+                    DunningOutcome::EarlyRetryDeclined => {
+                        self.renewal_attempt_repository
+                            .settle(&mut tx, &fresh)
+                            .await?;
+                        self.subscription_repository
+                            .set_status(&mut tx, subscription.id, SubscriptionStatus::PastDue)
+                            .await?;
+                        ProcessOutcome::EarlyRetryDeclined {
+                            subscription_id: subscription.id,
                         }
                     }
                     DunningOutcome::Exhausted { dunning_attempts } => {
@@ -536,12 +550,9 @@ mod tests {
         assert_eq!(settled.dunning_attempt_count, 1);
         assert_eq!(
             settled.next_attempt_at,
-            fixtures::date(2031, 1, 31)
-                .and_hms_opt(0, 0, 0)
-                .unwrap()
-                .and_utc()
-                + Duration::days(1)
+            settled.updated_at + Duration::days(1)
         );
+        assert_eq!(settled.dunning_due_at, Some(settled.next_attempt_at));
         assert_eq!(
             outcome.statuses.only(),
             (subscription.id, SubscriptionStatus::PastDue)
@@ -598,6 +609,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_declined_manual_retry_before_the_scheduled_charge_publishes_and_emails_nothing() {
+        let mut scenario = Scenario::new(Charge::Declined("card_declined"), 2, 1);
+        let slot = Utc::now() + Duration::days(2);
+        if let Some(claimed) = scenario.claimed.as_mut() {
+            claimed.next_attempt_at = Utc::now();
+            claimed.dunning_due_at = Some(slot);
+        }
+
+        let outcome = run(scenario).await;
+
+        assert!(matches!(
+            outcome.result,
+            Ok(ProcessOutcome::EarlyRetryDeclined { .. })
+        ));
+        let settled = outcome.settled.only();
+        assert_eq!(
+            (settled.next_attempt_at, settled.dunning_attempt_count),
+            (slot, 1)
+        );
+        assert!(outcome.events.all().is_empty());
+    }
+
+    #[tokio::test]
     async fn transient_failures_back_off_then_give_up_without_publishing() {
         let before = Utc::now();
         let retry = run(Scenario::new(
@@ -620,7 +654,10 @@ mod tests {
         assert!(retry.statuses.all().is_empty());
         assert!(retry.events.all().is_empty());
 
-        let scenario = Scenario::new(Charge::Transient("timeout"), 2, 0);
+        let mut scenario = Scenario::new(Charge::Transient("timeout"), 2, 0);
+        if let Some(claimed) = scenario.claimed.as_mut() {
+            claimed.transient_failure_count = 2;
+        }
         let subscription_id = scenario.subscription.id;
         let gave_up = run(scenario).await;
 

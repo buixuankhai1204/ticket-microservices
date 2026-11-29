@@ -148,12 +148,25 @@ impl TestApp {
     async fn make_attempt_due(&self, subscription_id: &Value) {
         let id: Uuid = subscription_id.as_str().unwrap().parse().unwrap();
         sqlx::query(
-            "UPDATE renewal_attempts SET next_attempt_at = now() WHERE subscription_id = $1",
+            "UPDATE renewal_attempts SET next_attempt_at = now(), \
+             dunning_due_at = CASE WHEN dunning_due_at IS NULL THEN NULL ELSE now() END \
+             WHERE subscription_id = $1",
         )
         .bind(id)
         .execute(&self.db.pool)
         .await
         .unwrap();
+    }
+
+    async fn retry(&self, account: &Account, subscription: &Value) -> u16 {
+        let path = format!(
+            "/api/v1/subscriptions/{}/retry-renewal",
+            subscription["id"].as_str().unwrap()
+        );
+        self.api
+            .send(reqwest::Method::POST, &path, Some(&account.token), None)
+            .await
+            .0
     }
 }
 
@@ -306,6 +319,14 @@ async fn a_renewal_retry_is_queued_once_and_refused_for_strangers_and_canceled_s
     let id = subscription["id"].as_str().unwrap();
     let retry = format!("/api/v1/subscriptions/{id}/retry-renewal");
 
+    let not_due = app.retry(&owner, &subscription).await;
+    assert_eq!(not_due, 409);
+    sqlx::query("UPDATE subscriptions SET current_period_end = CURRENT_DATE - 1")
+        .execute(&app.db.pool)
+        .await
+        .unwrap();
+    let subscription = app.subscription(&owner, &subscription["id"]).await;
+
     let (first, queued) = app
         .api
         .send(reqwest::Method::POST, &retry, Some(&owner.token), None)
@@ -433,13 +454,10 @@ async fn a_declined_card_starts_dunning_with_one_event_and_one_email_per_decline
         .unwrap()
         .parse()
         .unwrap();
-    assert_eq!(
-        next_attempt,
-        date(&due["current_period_end"])
-            .and_hms_opt(0, 0, 0)
-            .unwrap()
-            .and_utc()
-            + chrono::Duration::days(1)
+    let wait = next_attempt - Utc::now();
+    assert!(
+        wait > chrono::Duration::hours(23) && wait <= chrono::Duration::days(1),
+        "the next charge is a day after this decline, got {wait}"
     );
     assert!(published_of(&app.db.pool, "SubscriptionRenewed")
         .await
@@ -651,4 +669,97 @@ async fn a_database_failure_is_answered_without_the_driver_message() {
     let hidden = json!({ "error": "internal server error" });
     assert_eq!((register, registered), (500, hidden.clone()));
     assert_eq!((login, session), (500, hidden));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_declining_card_is_charged_once_per_dunning_step_and_then_canceled() {
+    let app = spawn_app().await;
+    app.payment
+        .always(Charge::Declined("insufficient_funds".to_string()));
+    let owner = app.api.signup().await;
+    let due = app.due_subscription(&owner).await;
+    sqlx::query("UPDATE subscriptions SET current_period_end = CURRENT_DATE - 30")
+        .execute(&app.db.pool)
+        .await
+        .unwrap();
+    app.job_a().await;
+
+    for step in 1..=5 {
+        app.job_b().await;
+        app.job_b().await;
+        assert_eq!(app.payment.requests().len(), step, "one charge per step");
+        app.make_attempt_due(&due["id"]).await;
+    }
+    app.job_b().await;
+
+    let keys: HashSet<String> = app
+        .payment
+        .requests()
+        .into_iter()
+        .map(|charge| charge.idempotency_key)
+        .collect();
+    assert_eq!((app.payment.requests().len(), keys.len()), (5, 5));
+    assert_eq!(
+        app.subscription(&owner, &due["id"]).await["status"],
+        "canceled"
+    );
+    let failed = published_of(&app.db.pool, "SubscriptionPaymentFailed").await;
+    assert_eq!(failed.len(), 4);
+    assert_eq!(app.email.sent().len(), 4);
+    assert_eq!(
+        published_of(&app.db.pool, "SubscriptionCanceled")
+            .await
+            .len(),
+        1
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_past_due_subscription_survives_an_outage_and_a_manual_retry_recovers_it() {
+    let app = spawn_app().await;
+    app.payment
+        .then(Charge::Declined("insufficient_funds".to_string()));
+    app.payment
+        .then(Charge::Declined("insufficient_funds".to_string()));
+    app.payment
+        .then(Charge::Transient("provider returned 503".to_string()));
+    let owner = app.api.signup().await;
+    let due = app.due_subscription(&owner).await;
+    let period_end = date(&due["current_period_end"]);
+    app.job_a().await;
+    app.job_b().await;
+
+    let early = app.retry(&owner, &due).await;
+    app.job_b().await;
+    let again = app.retry(&owner, &due).await;
+    assert_eq!((early, again), (202, 409));
+    let (status, charges, steps, _) = app.attempt(&due["id"]).await;
+    assert_eq!(
+        (status.as_str(), charges, steps),
+        ("failed_permanent", 2, 1),
+        "a declined manual retry must not use up a dunning step"
+    );
+    assert_eq!(app.email.sent().len(), 1);
+
+    app.make_attempt_due(&due["id"]).await;
+    app.job_b().await;
+    assert_eq!(app.attempt(&due["id"]).await.0, "failed_retryable");
+    assert_eq!(
+        app.subscription(&owner, &due["id"]).await["status"],
+        "past_due"
+    );
+
+    assert_eq!(app.retry(&owner, &due).await, 202);
+    app.job_b().await;
+
+    let recovered = app.subscription(&owner, &due["id"]).await;
+    assert_eq!(recovered["status"], "active");
+    assert_eq!(
+        date(&recovered["current_period_end"]),
+        period_end.checked_add_months(Months::new(1)).unwrap()
+    );
+    assert_eq!(app.payment.requests().len(), 4);
+    assert_eq!(app.retry(&owner, &due).await, 409);
 }

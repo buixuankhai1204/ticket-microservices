@@ -104,8 +104,11 @@ impl Fixture {
         status: RenewalAttemptStatus,
         next_attempt_at: chrono::DateTime<Utc>,
     ) -> RenewalAttempt {
-        let mut attempt =
-            RenewalAttempt::queued_now(subscription.id, subscription.current_period_end);
+        let mut attempt = RenewalAttempt::queued_now(
+            subscription.id,
+            subscription.current_period_end,
+            Utc::now(),
+        );
         attempt.status = status;
         attempt.next_attempt_at = next_attempt_at;
         let mut tx = self.transactor.begin().await.unwrap();
@@ -280,8 +283,13 @@ async fn claiming_takes_the_oldest_due_claimable_row_and_concurrent_claims_never
         (50, RenewalAttemptStatus::Pending),
         (10, RenewalAttemptStatus::FailedPermanent),
     ] {
+        let subscription_status = if status == RenewalAttemptStatus::FailedPermanent {
+            SubscriptionStatus::PastDue
+        } else {
+            SubscriptionStatus::Active
+        };
         let subscription = fx
-            .subscription(owner.id, SubscriptionStatus::Active, date(2031, 3, 31))
+            .subscription(owner.id, subscription_status, date(2020, 3, 31))
             .await;
         let attempt = fx
             .attempt(
@@ -299,13 +307,13 @@ async fn claiming_takes_the_oldest_due_claimable_row_and_concurrent_claims_never
         (RenewalAttemptStatus::Pending, 90),
     ] {
         let subscription = fx
-            .subscription(owner.id, SubscriptionStatus::Active, date(2031, 3, 31))
+            .subscription(owner.id, SubscriptionStatus::Active, date(2020, 3, 31))
             .await;
         fx.attempt(&subscription, status, now + Duration::minutes(offset))
             .await;
     }
     let canceled = fx
-        .subscription(owner.id, SubscriptionStatus::Canceled, date(2031, 3, 31))
+        .subscription(owner.id, SubscriptionStatus::Canceled, date(2020, 3, 31))
         .await;
     fx.attempt(
         &canceled,
@@ -313,6 +321,26 @@ async fn claiming_takes_the_oldest_due_claimable_row_and_concurrent_claims_never
         now - Duration::minutes(120),
     )
     .await;
+
+    let not_ended = fx
+        .subscription(owner.id, SubscriptionStatus::PastDue, date(2999, 3, 31))
+        .await;
+    let moved_on = fx
+        .subscription(owner.id, SubscriptionStatus::Active, date(2020, 3, 31))
+        .await;
+    for subscription in [&not_ended, &moved_on] {
+        fx.attempt(
+            subscription,
+            RenewalAttemptStatus::Pending,
+            now - Duration::minutes(120),
+        )
+        .await;
+    }
+    sqlx::query("UPDATE subscriptions SET current_period_end = '2020-04-30' WHERE id = $1")
+        .bind(moved_on.id)
+        .execute(&fx.db.pool)
+        .await
+        .unwrap();
 
     let mut first_worker = fx.transactor.begin().await.unwrap();
     let mut second_worker = fx.transactor.begin().await.unwrap();
