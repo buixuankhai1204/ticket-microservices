@@ -99,6 +99,3 @@ require (
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
-
-// Run `go mod tidy` in this directory to populate go.sum and refresh the
-// indirect requirements. It needs network access the first time.

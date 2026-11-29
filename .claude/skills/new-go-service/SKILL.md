@@ -101,7 +101,9 @@ only — enforce by import discipline, not just folder names:
   a breaker/retry.
 
 ### 4. Dockerfile
-Multi-stage build, distroless or alpine final stage. Non-root user.
+Multi-stage build, distroless or alpine final stage. Non-root user. Commit `go.sum` and
+`COPY go.mod go.sum ./` before `go mod download`, so a build fails rather than resolving
+unpinned modules.
 
 ### 5. Verify and hand off
 - `go build ./...` and `go vet ./...` from the service dir; `gofmt -l .` clean.

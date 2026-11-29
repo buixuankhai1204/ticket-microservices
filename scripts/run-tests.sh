@@ -46,7 +46,7 @@ run_rust() {
 
 run_node() {
   cd "$root/services/$1"
-  [[ -d node_modules ]] || npm install --no-audit --no-fund
+  [[ -d node_modules ]] || npm ci --no-audit --no-fund
   case "$tier" in
     unit) npm test ;;
     integration) npm run test:integration ;;

@@ -102,8 +102,8 @@ declares itself.
   breaker/retry later.
 
 ### 4. Dockerfile
-Multi-stage: `cargo build --release` builder, slim `debian` or `distroless/cc` runtime.
-Non-root user.
+Multi-stage: `cargo build --release --locked` builder, slim `debian` or `distroless/cc` runtime.
+Non-root user. Commit `Cargo.lock` and `COPY Cargo.toml Cargo.lock ./`.
 
 ### 5. Verify and hand off
 - `cargo build`, `cargo clippy -- -D warnings`, `cargo fmt --check` from the service dir.

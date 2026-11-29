@@ -82,7 +82,7 @@ if [ -n "$TS_FILES" ]; then
     done | sort -u)
     for node_dir in $NODE_DIRS; do
       if [ ! -d "$node_dir/node_modules" ]; then
-        echo "note: $node_dir/node_modules missing, skipping lint/format/typecheck (run: npm install --prefix $node_dir)" >&2
+        echo "note: $node_dir/node_modules missing, skipping lint/format/typecheck (run: npm ci --prefix $node_dir)" >&2
         continue
       fi
       LINT_OUT=$(cd "$node_dir" && npm run --silent lint 2>&1) || fail "lint failed in $node_dir:\n$LINT_OUT"
