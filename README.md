@@ -21,7 +21,7 @@ Check it before adding or renaming a route.
 ```mermaid
 flowchart TB
     client([Client])
-    client -->|"http://localhost:8000"| kong["Kong Gateway<br/>proxy :8000 · admin :8001"]
+    client -->|"http://localhost:8000"| kong["Kong Gateway<br/>proxy :8000"]
 
     kong -->|"/api/v1/auth<br/>/api/v1/users<br/>JWT on /users"| us["user-service<br/>Rust · axum · :8081"]
     kong -->|"/api/v1/events<br/>GET public · POST admin JWT"| es["event-service<br/>Go · :8082"]
@@ -105,6 +105,17 @@ compensation map.
 - Docker and Docker Compose
 - For running a service outside its container: Go 1.22+ (`event-service`,
   `analytics-service`) or Rust 1.75+ (`user-service`, `booking-service`)
+
+## Network exposure
+
+Compose publishes every port on `127.0.0.1` only, because Kafka, Kafka Connect,
+Prometheus and the service ports have no authentication and the databases and Grafana
+use default passwords. The Kong admin API is not published at all; it listens inside the
+Kong container.
+
+- `KONG_PROXY_BIND_IP=0.0.0.0` exposes the gateway to the network.
+- `HOST_BIND_IP` does the same for everything else. Leave it unset on any network you do
+  not fully trust, and change the default passwords and `JWT_SECRET` first.
 
 ## Quick start
 

@@ -111,7 +111,8 @@ Multi-stage build, distroless or alpine final stage. Non-root user.
   but never `adapter`; `adapter/http` and `adapter/repository/*` don't import each other. Grep
   if unsure — the `clean-architecture-check.sh` hook checks this on every write.
 - Add the service (and its `postgres-<name>`, plus an `otel-collector` if not already present)
-  to `docker-compose.yml` on `ticket-network`.
+  to `docker-compose.yml` on `ticket-network`. Publish any port as
+  `"${HOST_BIND_IP:-127.0.0.1}:${<NAME>_HOST_PORT:-<port>}:<port>"`, never on all interfaces.
 - Tell the user what was scaffolded and what they still fill in (real entities, use cases, DB
   schema via `/new-migration`, endpoints via `/new-go-api-endpoint`).
 

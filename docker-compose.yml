@@ -16,7 +16,7 @@ services:
       POSTGRES_PASSWORD: ${USER_DB_PASSWORD:-user_service}
       POSTGRES_DB: ${USER_DB_NAME:-user_service}
     ports:
-      - "${USER_DB_HOST_PORT:-5433}:5432"
+      - "${HOST_BIND_IP:-127.0.0.1}:${USER_DB_HOST_PORT:-5433}:5432"
     volumes:
       - postgres_user_data:/var/lib/postgresql/data
     healthcheck:
@@ -46,7 +46,7 @@ services:
       KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE: "false"
       ALLOW_PLAINTEXT_LISTENER: "yes"
     ports:
-      - "${KAFKA_EXTERNAL_HOST_PORT:-9094}:9094"
+      - "${HOST_BIND_IP:-127.0.0.1}:${KAFKA_EXTERNAL_HOST_PORT:-9094}:9094"
     healthcheck:
       test: ["CMD-SHELL", "kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
       interval: 10s
@@ -125,7 +125,7 @@ services:
       CONNECT_KEY_CONVERTER_SCHEMAS_ENABLE: "false"
       CONNECT_VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
     ports:
-      - "${KAFKA_CONNECT_HOST_PORT:-8083}:8083"
+      - "${HOST_BIND_IP:-127.0.0.1}:${KAFKA_CONNECT_HOST_PORT:-8083}:8083"
     healthcheck:
       # The debezium/connect image may ship curl or only wget — try both.
       test: ["CMD-SHELL", "curl -sf http://localhost:8083/connectors >/dev/null 2>&1 || wget -qO- http://localhost:8083/connectors >/dev/null 2>&1 || exit 1"]
@@ -201,7 +201,7 @@ services:
       DB_MAX_CONNECTIONS: ${USER_DB_MAX_CONNECTIONS:-10}
       USER_ADMIN_USER_IDS: ${USER_ADMIN_USER_IDS:-}
     ports:
-        - "${USER_SERVICE_HOST_PORT:-8081}:8081"
+        - "${HOST_BIND_IP:-127.0.0.1}:${USER_SERVICE_HOST_PORT:-8081}:8081"
     # No Kafka dependency any more: user-service publishes UserCreated purely by
     # writing outbox_events; the Debezium connector (kafka-connect) does the rest.
     depends_on:
@@ -217,7 +217,7 @@ services:
       POSTGRES_PASSWORD: ${ANALYTICS_DB_PASSWORD:-analytics_service}
       POSTGRES_DB: ${ANALYTICS_DB_NAME:-analytics_service}
     ports:
-      - "${ANALYTICS_DB_HOST_PORT:-5434}:5432"
+      - "${HOST_BIND_IP:-127.0.0.1}:${ANALYTICS_DB_HOST_PORT:-5434}:5432"
     volumes:
       - postgres_analytics_data:/var/lib/postgresql/data
     healthcheck:
@@ -245,7 +245,7 @@ services:
       KAFKA_PRODUCT_ORDER_EVENTS_TOPIC: ${KAFKA_PRODUCT_ORDER_EVENTS_TOPIC:-product_order.events}
       KAFKA_CONSUMER_MAX_ATTEMPTS: ${KAFKA_CONSUMER_MAX_ATTEMPTS:-20}
     ports:
-      - "${ANALYTICS_SERVICE_HOST_PORT:-8084}:8084"
+      - "${HOST_BIND_IP:-127.0.0.1}:${ANALYTICS_SERVICE_HOST_PORT:-8084}:8084"
     depends_on:
       postgres-analytics:
         condition: service_healthy
@@ -276,7 +276,7 @@ services:
       POSTGRES_PASSWORD: ${EVENT_DB_PASSWORD:-event_service}
       POSTGRES_DB: ${EVENT_DB_NAME:-event_service}
     ports:
-      - "${EVENT_DB_HOST_PORT:-5435}:5432"
+      - "${HOST_BIND_IP:-127.0.0.1}:${EVENT_DB_HOST_PORT:-5435}:5432"
     volumes:
       - postgres_event_data:/var/lib/postgresql/data
     healthcheck:
@@ -303,7 +303,7 @@ services:
       JWT_ISSUER: ${JWT_ISSUER:-user-service}
       EVENT_ADMIN_USER_IDS: ${EVENT_ADMIN_USER_IDS:-}
     ports:
-      - "${EVENT_SERVICE_HOST_PORT:-8082}:8082"
+      - "${HOST_BIND_IP:-127.0.0.1}:${EVENT_SERVICE_HOST_PORT:-8082}:8082"
     depends_on:
       postgres-event:
         condition: service_healthy
@@ -333,7 +333,7 @@ services:
       POSTGRES_PASSWORD: ${BOOKING_DB_PASSWORD:-booking_service}
       POSTGRES_DB: ${BOOKING_DB_NAME:-booking_service}
     ports:
-      - "${BOOKING_DB_HOST_PORT:-5436}:5432"
+      - "${HOST_BIND_IP:-127.0.0.1}:${BOOKING_DB_HOST_PORT:-5436}:5432"
     volumes:
       - postgres_booking_data:/var/lib/postgresql/data
     healthcheck:
@@ -359,7 +359,7 @@ services:
       BOOKING_PENDING_TIMEOUT: ${BOOKING_PENDING_TIMEOUT:-120}
       BOOKING_REAPER_INTERVAL: ${BOOKING_REAPER_INTERVAL:-30}
     ports:
-      - "${BOOKING_SERVICE_HOST_PORT:-8085}:8083"
+      - "${HOST_BIND_IP:-127.0.0.1}:${BOOKING_SERVICE_HOST_PORT:-8085}:8083"
     depends_on:
       postgres-booking:
         condition: service_healthy
@@ -385,7 +385,7 @@ services:
       POSTGRES_PASSWORD: ${PRODUCT_DB_PASSWORD:-product_service}
       POSTGRES_DB: ${PRODUCT_DB_NAME:-product_service}
     ports:
-      - "${PRODUCT_DB_HOST_PORT:-5437}:5432"
+      - "${HOST_BIND_IP:-127.0.0.1}:${PRODUCT_DB_HOST_PORT:-5437}:5432"
     volumes:
       - postgres_product_data:/var/lib/postgresql/data
     healthcheck:
@@ -413,7 +413,7 @@ services:
       KAFKA_BOOKING_EVENTS_TOPIC: ${KAFKA_BOOKING_EVENTS_TOPIC:-booking.events}
       KAFKA_CONSUMER_MAX_ATTEMPTS: ${KAFKA_CONSUMER_MAX_ATTEMPTS:-20}
     ports:
-      - "${PRODUCT_SERVICE_HOST_PORT:-8086}:8086"
+      - "${HOST_BIND_IP:-127.0.0.1}:${PRODUCT_SERVICE_HOST_PORT:-8086}:8086"
     depends_on:
       postgres-product:
         condition: service_healthy
@@ -430,7 +430,7 @@ services:
       KONG_DATABASE: "off"
       KONG_DECLARATIVE_CONFIG: /kong/kong.yml
       KONG_PROXY_LISTEN: "0.0.0.0:8000"
-      KONG_ADMIN_LISTEN: "0.0.0.0:8001"
+      KONG_ADMIN_LISTEN: "127.0.0.1:8001"
       KONG_PROXY_ACCESS_LOG: /dev/stdout
       KONG_ADMIN_ACCESS_LOG: /dev/stdout
       KONG_PROXY_ERROR_LOG: /dev/stderr
@@ -440,8 +440,7 @@ services:
     volumes:
       - ./kong/kong.yml:/kong/kong.yml:ro
     ports:
-      - "${KONG_PROXY_HOST_PORT:-8000}:8000"
-      - "${KONG_ADMIN_HOST_PORT:-8001}:8001"
+      - "${KONG_PROXY_BIND_IP:-127.0.0.1}:${KONG_PROXY_HOST_PORT:-8000}:8000"
     depends_on:
       - user-service
       - analytics-service
@@ -489,7 +488,7 @@ services:
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
-      - "${PROMETHEUS_HOST_PORT:-9090}:9090"
+      - "${HOST_BIND_IP:-127.0.0.1}:${PROMETHEUS_HOST_PORT:-9090}:9090"
     depends_on:
       - user-service
       - event-service
@@ -511,7 +510,7 @@ services:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - grafana_data:/var/lib/grafana
     ports:
-      - "${GRAFANA_HOST_PORT:-3000}:3000"
+      - "${HOST_BIND_IP:-127.0.0.1}:${GRAFANA_HOST_PORT:-3000}:3000"
     depends_on:
       - prometheus
     networks:
