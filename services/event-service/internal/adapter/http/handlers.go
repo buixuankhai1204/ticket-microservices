@@ -12,6 +12,8 @@ import (
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/event-service/internal/usecase"
 )
 
+const maxCreateEventBodyBytes = 1 << 20
+
 type Handler struct {
 	listEvents     *usecase.ListEventsUseCase
 	getEvent       *usecase.GetEventUseCase
@@ -68,14 +70,24 @@ func (h *Handler) ListEvents(w http.ResponseWriter, r *http.Request) {
 // @Tags			events
 // @Accept			json
 // @Produce		json
+// @Security		BearerAuth
 // @Param			request	body		CreateEventRequest	true	"event fields plus the seat layout to expand"
 // @Success		201		{object}	CreateEventResponse
-// @Failure		400		{object}	ErrorResponse	"malformed body, invalid event, invalid or too-large layout, or no seats"
+// @Failure		400		{object}	ErrorResponse	"malformed body, invalid event or over-long text, invalid or too-large layout, or no seats"
+// @Failure		401		{object}	ErrorResponse	"invalid or missing bearer token"
+// @Failure		403		{object}	ErrorResponse	"caller is not listed in EVENT_ADMIN_USER_IDS"
+// @Failure		413		{object}	ErrorResponse	"request body is larger than 1 MiB"
 // @Failure		500		{object}	ErrorResponse	"internal server error"
 // @Router			/events [post]
 func (h *Handler) CreateEvent(w http.ResponseWriter, r *http.Request) {
 	var req CreateEventRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxCreateEventBodyBytes)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request body is too large")
+			return
+		}
 		writeError(w, http.StatusBadRequest, "request body must be valid JSON")
 		return
 	}

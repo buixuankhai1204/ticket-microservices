@@ -189,14 +189,28 @@ paths:
           schema:
             $ref: '#/definitions/http.CreateEventResponse'
         "400":
-          description: malformed body, invalid event, invalid or too-large layout,
-            or no seats
+          description: malformed body, invalid event or over-long text, invalid
+            or too-large layout, or no seats
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: invalid or missing bearer token
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: caller is not listed in EVENT_ADMIN_USER_IDS
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "413":
+          description: request body is larger than 1 MiB
           schema:
             $ref: '#/definitions/http.ErrorResponse'
         "500":
           description: internal server error
           schema:
             $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
       summary: Create an event with its seat map
       tags:
       - events
@@ -271,4 +285,9 @@ paths:
       summary: List an event's seats
       tags:
       - events
+securityDefinitions:
+  BearerAuth:
+    in: header
+    name: Authorization
+    type: apiKey
 swagger: "2.0"

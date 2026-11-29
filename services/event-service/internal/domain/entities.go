@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -12,6 +13,13 @@ const (
 	SeatAvailable = "available"
 	SeatReserved  = "reserved"
 	SeatBooked    = "booked"
+)
+
+const (
+	MaxEventNameLength        = 200
+	MaxVenueLength            = 200
+	MaxEventDescriptionLength = 5000
+	MaxSectionNameLength      = 50
 )
 
 type Event struct {
@@ -25,10 +33,13 @@ type Event struct {
 }
 
 func NewEvent(name, description, venue string, startsAt, endsAt time.Time) (*Event, error) {
-	if strings.TrimSpace(name) == "" {
+	if strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > MaxEventNameLength {
 		return nil, ErrInvalidEvent
 	}
-	if strings.TrimSpace(venue) == "" {
+	if strings.TrimSpace(venue) == "" || utf8.RuneCountInString(venue) > MaxVenueLength {
+		return nil, ErrInvalidEvent
+	}
+	if utf8.RuneCountInString(description) > MaxEventDescriptionLength {
 		return nil, ErrInvalidEvent
 	}
 	if !endsAt.After(startsAt) {
@@ -112,6 +123,9 @@ func validateSections(specs []SectionSpec) (map[string]SectionSpec, error) {
 	for _, s := range specs {
 		s.Name = strings.TrimSpace(s.Name)
 		if s.Name == "" || s.Rows < 1 || s.SeatsPerRow < 1 || s.PriceMinor < 0 {
+			return nil, ErrInvalidLayout
+		}
+		if utf8.RuneCountInString(s.Name) > MaxSectionNameLength {
 			return nil, ErrInvalidLayout
 		}
 		if _, dup := byName[s.Name]; dup {

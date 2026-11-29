@@ -13,6 +13,24 @@ fn gateway() -> String {
         .to_string()
 }
 
+fn admin_token() -> String {
+    let admin = std::env::var("E2E_EVENT_ADMIN_USER_ID").expect(
+        "set E2E_EVENT_ADMIN_USER_ID to a user id listed in the running stack's EVENT_ADMIN_USER_IDS",
+    );
+    let secret =
+        std::env::var("E2E_JWT_SECRET").unwrap_or_else(|_| "dev-secret-change-me".to_string());
+    jsonwebtoken::encode(
+        &jsonwebtoken::Header::default(),
+        &json!({
+            "iss": "user-service",
+            "sub": admin,
+            "exp": (chrono::Utc::now() + chrono::Duration::hours(1)).timestamp(),
+        }),
+        &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()),
+    )
+    .expect("sign an admin token")
+}
+
 async fn eventually<T, F, Fut>(what: &str, mut check: F) -> T
 where
     F: FnMut() -> Fut,
@@ -103,7 +121,7 @@ impl Stack {
             .call(
                 reqwest::Method::POST,
                 "/api/v1/events",
-                None,
+                Some(&admin_token()),
                 Some(json!({
                     "name": format!("e2e concert {}", Uuid::new_v4()),
                     "description": "booking-service end-to-end journey",
