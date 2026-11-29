@@ -10,7 +10,7 @@ metrics-exporter-prometheus = { version = "0.18", default-features = false }
 tokio = { version = "1", features = ["full"] }
 tokio-util = "0.7"
 sqlx = { version = "0.8", features = ["postgres", "runtime-tokio-rustls", "uuid", "chrono", "json", "macros", "migrate"] }
-rdkafka = { version = "0.36", default-features = false, features = ["tokio"] }
+rdkafka = { version = "0.40", default-features = false, features = ["tokio"] }
 async-trait = "0.1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
