@@ -1,6 +1,8 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use chrono::Duration;
+use uuid::Uuid;
 
 use crate::adapter::http::AppState;
 use crate::adapter::repository::postgres::PostgresUserRepository;
@@ -23,6 +25,7 @@ pub struct AppConfig {
     pub jwt_secret: String,
     pub jwt_issuer: String,
     pub renewal_policy: RenewalPolicy,
+    pub admin_user_ids: HashSet<Uuid>,
 }
 
 pub struct Gateways {
@@ -113,6 +116,7 @@ impl App {
             db_pool: pool,
             jwt_decoding_key,
             jwt_validation,
+            admin_user_ids: config.admin_user_ids,
         });
 
         Self {

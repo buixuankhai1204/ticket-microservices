@@ -52,6 +52,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
+                    "401": {
+                        "description": "invalid or missing bearer token",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "caller is not listed in ANALYTICS_ADMIN_USER_IDS",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
                     "404": {
                         "description": "no stats for this event",
                         "schema": {
@@ -100,6 +112,18 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "userID is not a UUID",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "invalid or missing bearer token",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "caller is not listed in ANALYTICS_ADMIN_USER_IDS",
                         "schema": {
                             "$ref": "#/definitions/http.ErrorResponse"
                         }

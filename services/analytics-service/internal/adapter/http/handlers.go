@@ -34,6 +34,8 @@ func NewHandler(
 // @Param			eventID	path		string	true	"event UUID"
 // @Success		200		{object}	EventStatsResponse
 // @Failure		400		{object}	ErrorResponse	"eventID is not a UUID"
+// @Failure		401		{object}	ErrorResponse	"invalid or missing bearer token"
+// @Failure		403		{object}	ErrorResponse	"caller is not listed in ANALYTICS_ADMIN_USER_IDS"
 // @Failure		404		{object}	ErrorResponse	"no stats for this event"
 // @Failure		500		{object}	ErrorResponse	"internal server error"
 // @Router			/analytics/events/{eventID} [get]
@@ -61,6 +63,8 @@ func (h *Handler) GetEventStats(w http.ResponseWriter, r *http.Request) {
 // @Param			userID	path		string	true	"user UUID"
 // @Success		200		{object}	UserRegistrationResponse
 // @Failure		400		{object}	ErrorResponse	"userID is not a UUID"
+// @Failure		401		{object}	ErrorResponse	"invalid or missing bearer token"
+// @Failure		403		{object}	ErrorResponse	"caller is not listed in ANALYTICS_ADMIN_USER_IDS"
 // @Failure		404		{object}	ErrorResponse	"no registration for this user"
 // @Failure		500		{object}	ErrorResponse	"internal server error"
 // @Router			/analytics/users/{userID} [get]

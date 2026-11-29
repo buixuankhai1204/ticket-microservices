@@ -6,7 +6,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
+
+const minJWTSecretLength = 16
 
 type Config struct {
 	Port          int
@@ -19,6 +23,10 @@ type Config struct {
 	KafkaBookingEventsTopic      string
 	KafkaProductOrderEventsTopic string
 	KafkaConsumerMaxAttempts     int
+
+	JWTSecret    string
+	JWTIssuer    string
+	AdminUserIDs []uuid.UUID
 }
 
 func Load() (Config, error) {
@@ -30,6 +38,7 @@ func Load() (Config, error) {
 		KafkaBookingEventsTopic:      "booking.events",
 		KafkaProductOrderEventsTopic: "product_order.events",
 		KafkaConsumerMaxAttempts:     20,
+		JWTIssuer:                    "user-service",
 	}
 
 	if v := os.Getenv("PORT"); v != "" {
@@ -84,6 +93,26 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("invalid KAFKA_CONSUMER_MAX_ATTEMPTS %q", v)
 		}
 		cfg.KafkaConsumerMaxAttempts = n
+	}
+
+	cfg.JWTSecret = os.Getenv("JWT_SECRET")
+	if len(cfg.JWTSecret) < minJWTSecretLength {
+		return Config{}, fmt.Errorf("JWT_SECRET must be set to at least %d characters", minJWTSecretLength)
+	}
+
+	if v := os.Getenv("JWT_ISSUER"); v != "" {
+		cfg.JWTIssuer = v
+	}
+
+	for _, raw := range strings.Split(os.Getenv("ANALYTICS_ADMIN_USER_IDS"), ",") {
+		if raw = strings.TrimSpace(raw); raw == "" {
+			continue
+		}
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid ANALYTICS_ADMIN_USER_IDS entry %q: %w", raw, err)
+		}
+		cfg.AdminUserIDs = append(cfg.AdminUserIDs, id)
 	}
 
 	return cfg, nil

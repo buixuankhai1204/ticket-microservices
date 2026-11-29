@@ -57,3 +57,26 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
         Ok(AuthUser { user_id })
     }
 }
+
+pub struct AdminUser;
+
+#[axum::async_trait]
+impl FromRequestParts<Arc<AppState>> for AdminUser {
+    type Rejection = (StatusCode, Json<ErrorResponse>);
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        let caller = AuthUser::from_request_parts(parts, state).await?;
+        if !state.admin_user_ids.contains(&caller.user_id) {
+            return Err((
+                StatusCode::FORBIDDEN,
+                Json(ErrorResponse {
+                    error: "admin access required".to_string(),
+                }),
+            ));
+        }
+        Ok(AdminUser)
+    }
+}

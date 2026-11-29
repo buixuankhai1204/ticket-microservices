@@ -4,6 +4,24 @@ use common::{unique_email, Api, PASSWORD};
 use reqwest::Method;
 use serde_json::{json, Value};
 
+fn admin_token() -> String {
+    let admin = std::env::var("E2E_USER_ADMIN_USER_ID").expect(
+        "set E2E_USER_ADMIN_USER_ID to a user id listed in the running stack's USER_ADMIN_USER_IDS",
+    );
+    let secret =
+        std::env::var("E2E_JWT_SECRET").unwrap_or_else(|_| "dev-secret-change-me".to_string());
+    jsonwebtoken::encode(
+        &jsonwebtoken::Header::default(),
+        &json!({
+            "iss": "user-service",
+            "sub": admin,
+            "exp": chrono::Utc::now().timestamp() + 3600,
+        }),
+        &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()),
+    )
+    .expect("sign an admin token")
+}
+
 fn gateway() -> Api {
     let base = std::env::var("E2E_BASE_URL").expect(
         "set E2E_BASE_URL to the Kong gateway of a running stack, e.g. http://localhost:8000",
@@ -43,13 +61,18 @@ async fn a_customer_signs_up_logs_in_reads_their_profile_and_lists_users_through
 
     let (anonymous_list, _) = api.get("/api/v1/users", None).await;
     assert_eq!(anonymous_list, 401);
-    let (status, page) = api.get("/api/v1/users?limit=1&offset=0", Some(token)).await;
+    let (customer_list, _) = api.get("/api/v1/users", Some(token)).await;
+    assert_eq!(customer_list, 403);
+    let admin = admin_token();
+    let (status, page) = api
+        .get("/api/v1/users?limit=1&offset=0", Some(&admin))
+        .await;
     assert_eq!(status, 200, "list: {page}");
     assert_eq!(page["data"].as_array().unwrap().len(), 1);
     assert_eq!(page["pagination"]["limit"], 1);
     assert_eq!(page["pagination"]["offset"], 0);
     assert!(page["pagination"]["total"].as_i64().unwrap() >= 1);
-    let (bad_limit, _) = api.get("/api/v1/users?limit=0", Some(token)).await;
+    let (bad_limit, _) = api.get("/api/v1/users?limit=0", Some(&admin)).await;
     assert_eq!(bad_limit, 400);
 }
 

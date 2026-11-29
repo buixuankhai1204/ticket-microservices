@@ -46,6 +46,9 @@ func run(log logger.Logger) error {
 	if err != nil {
 		return err
 	}
+	if len(cfg.AdminUserIDs) == 0 {
+		log.Info("ANALYTICS_ADMIN_USER_IDS is empty, nobody can read analytics")
+	}
 
 	pool, err := db.NewPool(ctx, cfg.DatabaseURL, cfg.DBMaxConns)
 	if err != nil {
@@ -70,7 +73,8 @@ func run(log logger.Logger) error {
 
 	handler := httpadapter.NewHandler(getEventStats, getUserRegistration)
 	health := httpadapter.NewHealthHandler(pool)
-	router := httpadapter.NewRouter(handler, health,
+	adminAuth := httpadapter.NewAdminAuth(cfg.JWTSecret, cfg.JWTIssuer, cfg.AdminUserIDs)
+	router := httpadapter.NewRouter(handler, health, adminAuth,
 		httpadapter.RequestID(),
 		httpadapter.AccessLog(log),
 		httpadapter.Metrics(),

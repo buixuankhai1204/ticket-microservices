@@ -2,6 +2,13 @@
 
 Rust (axum) service on port 8081: register, login, profile, subscriptions and the renewal jobs.
 
+## Who can read users
+
+`GET /api/v1/users/{id}` answers the user themself and the ids in `USER_ADMIN_USER_IDS`
+(comma-separated, empty by default); anyone else gets `404`. `GET /api/v1/users` is for
+those admins only and answers `403` to others. The service verifies the token itself, so
+this also holds on port 8081.
+
 ## Testing
 
 | Tier | Where | Real | Faked | Docker |

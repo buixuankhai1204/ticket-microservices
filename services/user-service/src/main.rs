@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::env;
 use std::sync::Arc;
 
@@ -6,6 +7,7 @@ use axum::routing::get;
 use chrono::Duration;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
+use uuid::Uuid;
 
 use user_service::adapter::email::{HttpEmailGateway, StubEmailGateway};
 use user_service::adapter::http::{build_router, metrics, request_log, ApiDoc};
@@ -23,6 +25,19 @@ fn env_parse<T: std::str::FromStr>(key: &str, default: T) -> T {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
+}
+
+fn admin_user_ids_from_env(key: &str) -> HashSet<Uuid> {
+    env::var(key)
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|raw| !raw.is_empty())
+        .map(|raw| {
+            Uuid::parse_str(raw)
+                .unwrap_or_else(|_| panic!("{key} contains {raw:?}, which is not a user id"))
+        })
+        .collect()
 }
 
 fn provider_base_url(key: &str) -> Option<String> {
@@ -164,12 +179,18 @@ async fn main() {
         None => Arc::new(StubEmailGateway::from_env("EMAIL_STUB_FAIL")),
     };
 
+    let admin_user_ids = admin_user_ids_from_env("USER_ADMIN_USER_IDS");
+    if admin_user_ids.is_empty() {
+        tracing::warn!("USER_ADMIN_USER_IDS is empty, nobody can list users");
+    }
+
     let application = App::new(
         pool.clone(),
         AppConfig {
             jwt_secret: env::var("JWT_SECRET").expect("JWT_SECRET must be set"),
             jwt_issuer: env::var("JWT_ISSUER").unwrap_or_else(|_| "user-service".to_string()),
             renewal_policy: renewal_policy_from_env(),
+            admin_user_ids,
         },
         Gateways {
             payment: payment_gateway,

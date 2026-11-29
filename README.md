@@ -157,7 +157,8 @@ curl -s -X POST http://localhost:8000/api/v1/bookings \
 
 `/api/v1/users` and `/api/v1/bookings` require the `Authorization: Bearer <token>`
 header — Kong's `jwt` plugin verifies the `exp` claim before the request ever
-reaches the service.
+reaches the service. A user can read only their own record under `/api/v1/users`;
+the user list and all of `/api/v1/analytics` are limited to admins.
 
 Creating an event is limited to admins. Print your user id (the token's `sub`), put
 it in `EVENT_ADMIN_USER_IDS` in `.env` (comma-separated for more than one), and
@@ -203,9 +204,10 @@ settings that must stay in sync:
   with must match the matching consumer entry in `kong/kong.yml`, or Kong rejects
   every token on JWT-protected routes.
 
-`EVENT_ADMIN_USER_IDS` and `PRODUCT_ADMIN_USER_IDS` list the user ids allowed to
-create events and to manage the product catalog. Both are empty by default, so
-nobody can until you set them.
+`EVENT_ADMIN_USER_IDS`, `PRODUCT_ADMIN_USER_IDS`, `USER_ADMIN_USER_IDS` and
+`ANALYTICS_ADMIN_USER_IDS` list the user ids allowed to create events, to manage the
+product catalog, to list and read other users, and to read analytics. All are empty
+by default, so nobody can until you set them.
 
 Gateway rate limits are counted per client address. If a proxy or load balancer sits in
 front of Kong, set `KONG_TRUSTED_IPS` to its addresses, and `KONG_REAL_IP_HEADER` to the
