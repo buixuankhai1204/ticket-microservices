@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/event-service/internal/adapter/metrics"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/event-service/internal/app"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/event-service/internal/platform/config"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/event-service/internal/platform/db"
@@ -60,7 +61,7 @@ func run(log logger.Logger) error {
 	}
 
 	application := app.New(pool, cfg, log)
-	reapHeldReservations := application.ReapHeldReservations
+	reportStaleHolds := application.ReportStaleHolds
 
 	srv := &http.Server{
 		Addr:              ":" + strconv.Itoa(cfg.Port),
@@ -84,12 +85,12 @@ func run(log logger.Logger) error {
 		}(c)
 	}
 
-	var reaperWG sync.WaitGroup
-	reaperWG.Add(1)
+	var monitorWG sync.WaitGroup
+	monitorWG.Add(1)
 	go func() {
-		defer reaperWG.Done()
+		defer monitorWG.Done()
 		interval := time.Duration(cfg.SeatReaperIntervalSecs) * time.Second
-		log.Info("seat reaper started", "interval_secs", cfg.SeatReaperIntervalSecs, "hold_timeout_secs", cfg.SeatHoldTimeoutSecs)
+		log.Info("stale seat hold monitor started", "interval_secs", cfg.SeatReaperIntervalSecs, "hold_timeout_secs", cfg.SeatHoldTimeoutSecs)
 		t := time.NewTicker(interval)
 		defer t.Stop()
 		for {
@@ -97,11 +98,14 @@ func run(log logger.Logger) error {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				n, err := reapHeldReservations.Execute(ctx)
+				bookingIDs, total, err := reportStaleHolds.Execute(ctx)
 				if err != nil {
-					log.Error("seat reaper tick failed", "err", err.Error())
-				} else if n > 0 {
-					log.Warn("seat reaper released stale held reservations", "count", n)
+					log.Error("stale seat hold check failed", "err", err.Error())
+					continue
+				}
+				metrics.SetStuckHeldReservations(total)
+				if total > 0 {
+					log.Warn("seat holds are past the hold timeout and stay held", "count", total, "booking_ids", bookingIDs)
 				}
 			}
 		}
@@ -129,6 +133,6 @@ func run(log logger.Logger) error {
 	}
 
 	consumersWG.Wait()
-	reaperWG.Wait()
+	monitorWG.Wait()
 	return nil
 }

@@ -208,14 +208,15 @@ running stack. What is implemented today:
   labels on every stack (Go: `prometheus/client_golang`; Rust: `metrics` +
   `metrics-exporter-prometheus`, hand-rolled rather than `axum-prometheus`, which pins axum 0.8
   and would conflict with the axum 0.7 these services are on; Node: the Prometheus client) —
-  plus `db_pool_*` gauges and, in `booking-service`, the invariant gauges
-  `bookings_oversold_seats` and `bookings_stuck_pending`.
+  plus `db_pool_*` gauges and the invariant gauges `bookings_oversold_seats` and
+  `bookings_stuck_pending` (`booking-service`) and `seat_reservations_stuck_held`
+  (`event-service`).
 - **`kafka-exporter` and `blackbox-exporter`** report consumer-group lag, DLQ depth and each
   Debezium connector's status. Prometheus + Grafana OSS run in the dev `docker-compose.yml`
-  (config under `monitoring/`) with the provisioned "Service RED Metrics" dashboard and eight
+  (config under `monitoring/`) with the provisioned "Service RED Metrics" dashboard and nine
   Grafana alert rules (`monitoring/grafana/provisioning/alerting/`: 5xx and p95 on the booking
   and login routes, DB pool saturation, DLQ depth, consumer lag, oversold seats, stuck pending
-  bookings, Debezium connector down). Kong doesn't front either; they're reached directly on
+  bookings, stuck seat holds, Debezium connector down). Kong doesn't front either; they're reached directly on
   their own host ports (`${PROMETHEUS_HOST_PORT:-9090}`, `${GRAFANA_HOST_PORT:-3000}`).
 
 **Not implemented — do not describe these as done:**

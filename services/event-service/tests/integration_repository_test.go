@@ -228,31 +228,7 @@ func TestLockingSeatsReturnsOnlyThoseOfThatEventAndMakesRivalsWait(t *testing.T)
 	}
 }
 
-func TestOnlyReservedSeatsAreReleasedAndBookedOnesStayBooked(t *testing.T) {
-	t.Parallel()
-	pool := common.NewDatabase(t)
-	start, end := upcoming()
-	_, seats := seedEvent(t, pool, "Gala", start, end, 1, 3)
-	reserved, booked, free := seats[0].ID, seats[1].ID, seats[2].ID
-
-	inTx(t, pool, func(tx pgx.Tx) {
-		if err := repo.UpdateSeatsStatus(bg, tx, []uuid.UUID{reserved}, domain.SeatReserved); err != nil {
-			t.Fatal(err)
-		}
-		if err := repo.UpdateSeatsStatus(bg, tx, []uuid.UUID{booked}, domain.SeatBooked); err != nil {
-			t.Fatal(err)
-		}
-		if err := repo.ReleaseReservedSeats(bg, tx, []uuid.UUID{reserved, booked, free}); err != nil {
-			t.Fatal(err)
-		}
-	})
-
-	if got := []string{statusOf(t, pool, reserved), statusOf(t, pool, booked), statusOf(t, pool, free)}; got[0] != "available" || got[1] != "booked" || got[2] != "available" {
-		t.Fatalf("statuses = %v, want [available booked available]", got)
-	}
-}
-
-func TestOnlyHeldReservationsOlderThanTheTimeoutAreStaleAndLockedOnesAreSkipped(t *testing.T) {
+func TestOnlyHeldReservationsOlderThanTheTimeoutAreStaleEvenWhileAnotherTransactionHoldsThem(t *testing.T) {
 	t.Parallel()
 	pool := common.NewDatabase(t)
 	oldHeld, freshHeld, oldFinalized, oldLocked := uuid.New(), uuid.New(), uuid.New(), uuid.New()
@@ -281,9 +257,14 @@ func TestOnlyHeldReservationsOlderThanTheTimeoutAreStaleAndLockedOnesAreSkipped(
 	}
 
 	inTx(t, pool, func(tx pgx.Tx) {
-		stale, err := repo.ListStaleHeldReservations(bg, tx, 3600)
-		if err != nil || len(stale) != 1 || stale[0].BookingID != oldHeld {
-			t.Fatalf("stale = (%+v, %v), want only the old held reservation nobody is working on", stale, err)
+		stale, total, err := repo.ListStaleHeldReservations(bg, tx, 3600)
+		if err != nil || total != 2 || len(stale) != 2 {
+			t.Fatalf("stale = (%+v, %d, %v), want both old held reservations", stale, total, err)
+		}
+		for _, reservation := range stale {
+			if reservation.BookingID != oldHeld && reservation.BookingID != oldLocked {
+				t.Fatalf("booking %s is not an old held reservation", reservation.BookingID)
+			}
 		}
 	})
 }

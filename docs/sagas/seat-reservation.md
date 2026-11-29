@@ -178,8 +178,9 @@ Terminal: `bookings.status='confirmed'`, all `seat_ids` at `status='booked'`,
   → `event-service-BookingCancelled` finds the `held` `seat_reservations` row and
   runs **ReleaseSeat** (`seats: reserved→available`, `status='released'`).
 - **If `ReleaseSeat` fails:** transient → the `BookingCancelled` consumer retries
-  with backoff; exhausted → `booking.events.dlq` + commit + alert. The held seats
-  are then recovered by the event-service backstop reaper (§7).
+  with backoff; exhausted → `booking.events.dlq` + commit + alert. The seats stay
+  `reserved`; the stale-hold monitor (§7) reports the `held` row and an operator
+  replays the dead-lettered message.
 - **Terminal state:** `bookings.status='cancelled'`, seats `available`,
   `booking_outcomes` `status='cancelled'`.
 
@@ -211,8 +212,9 @@ Terminal: `bookings.status='confirmed'`, all `seat_ids` at `status='booked'`,
   inconsistent by design** — a `confirmed` booking whose seats are still
   `reserved`, not `booked`. It is surfaced by the DLQ (a non-zero
   `booking.events.dlq` depth alerts) and resolved by an operator (fix the seat
-  row, replay the DLQ message). The event-service backstop reaper will *not*
-  touch it (the `seat_reservations` row is not `held`).
+  row, replay the DLQ message). The `seat_reservations` row stays `held`, and the
+  stale-hold monitor (§7) reports it without releasing it, so the seats cannot be
+  sold again.
 - **Terminal state:** `bookings.status='confirmed'`; seats `reserved` pending
   operator action; `booking_outcomes` `status='confirmed'` (analytics' 4c
   consumer is independent and succeeds).
@@ -239,7 +241,7 @@ Terminal: `bookings.status='confirmed'`, all `seat_ids` at `status='booked'`,
 | Forward step | Committed change | Failure trigger event | Compensating step | Owning service | Terminal state |
 |---|---|---|---|---|---|
 | 1. CreateBooking | `bookings.status='pending'` + `BookingRequested` | `SeatReservationFailed`, **or** `PENDING_TIMEOUT` reaper | **CancelBooking** — `pending→cancelled`, set `failure_reason`, emit `BookingCancelled` | booking-service | `bookings.status='cancelled'` |
-| 2. ReserveSeat | `seats: available→reserved` + `seat_reservations.status='held'` + `SeatReserved` | `BookingCancelled` (confirm never happened / reaper) | **ReleaseSeat** — `seats: reserved→available`, `seat_reservations: held→released`; no-op if no `held` row | event-service | seats `available`, reservation `released` |
+| 2. ReserveSeat | `seats: available→reserved` + `seat_reservations.status='held'` + `SeatReserved` | `BookingCancelled` (booking never confirmed) | **ReleaseSeat** — `seats: reserved→available`, `seat_reservations: held→released`; no-op if no `held` row | event-service | seats `available`, reservation `released` |
 | 3a. ConfirmBooking | `bookings.status='pending'→'confirmed'` + `BookingConfirmed` | *none* — success terminal for the booking. If step 4a fails it is retried / DLQ'd, the booking is **not** un-confirmed (see §5.5). | n/a | — | `bookings.status='confirmed'` |
 | 3b. CancelBooking | `bookings.status='pending'→'cancelled'` + `BookingCancelled` | *none* — this **is** the compensation; it is a terminal forward transaction. | n/a | — | `bookings.status='cancelled'` |
 | 4a. FinalizeSeat | `seats: reserved→booked` + `seat_reservations: held→finalized` | *none* — last seat step; failure goes to DLQ + operator, never auto-reversed. | n/a | — | seats `booked` |
@@ -281,36 +283,36 @@ runs its own reaper on its own DB.
   concurrent `ConfirmBooking` on the same row (whichever commits first wins; the
   loser sees a non-`pending` status and skips).
 
-### event-service — backstop reaper
+### event-service — stale-hold monitor
 
 - **Non-terminal state:** `seat_reservations.status='held'`.
-- **Max wall-clock in `held`:** `HOLD_TIMEOUT` = **30 minutes**
-  (`SEAT_HOLD_TIMEOUT` env, default `30m`). **Must be ≫ booking-service's
-  `PENDING_TIMEOUT`** so that in normal operation booking-service always resolves
-  the booking (emitting `BookingConfirmed` or `BookingCancelled`) long before
-  this reaper would act. This reaper is a safety valve for the catastrophic case
-  only — booking-service's DB lost the booking, or `booking.events` never
-  redelivered.
-- **Reaper:** ticker (`SEAT_REAPER_INTERVAL`, default `5m`):
+- **Expected wall-clock in `held`:** under `HOLD_TIMEOUT` = **30 minutes**
+  (`SEAT_HOLD_TIMEOUT` env, default `30m`), which is far longer than
+  booking-service's `PENDING_TIMEOUT`.
+- **It never releases a seat.** A row is still `held` both when the booking was
+  never resolved and when it was confirmed but `FinalizeSeat` did not commit
+  (§5.5), and event-service cannot tell the two apart from its own data.
+  Releasing on age would put confirmed seats back on sale. The only release path
+  is `BookingCancelled` (`ReleaseSeat`).
+- **Monitor:** ticker (`SEAT_REAPER_INTERVAL`, default `5m`), one read-only txn:
 
   ```sql
   SELECT booking_id, event_id, seat_ids
   FROM seat_reservations
   WHERE status = 'held' AND created_at < now() - $1::interval        -- $1 = HOLD_TIMEOUT
   ORDER BY created_at
-  FOR UPDATE SKIP LOCKED
   LIMIT 100;
   ```
 
-  per row, one txn: `UPDATE seats SET status='available' WHERE id = ANY($seat_ids)
-  AND status='reserved'`, `UPDATE seat_reservations SET status='released'`,
-  commit, and log at **WARN** with `booking_id` (this should never fire in a
-  healthy system). It emits **no event** — it is an operational recovery, not a
-  saga step. Residual risk: if a booking somehow reached `confirmed` without
-  `BookingConfirmed` reaching event-service within 30 minutes, this would release
-  seats out from under a confirmed booking; that is judged far less likely than a
-  permanently locked seat and is alerted on (WARN log + `seat_hold_reaped`
-  counter).
+  plus a `COUNT(*)` with the same filter. It sets the gauge
+  `seat_reservations_stuck_held`, logs the oldest `booking_id`s at **WARN**, and
+  the `Seat holds stuck` alert pages while the gauge is above zero.
+- **Operator action:** read the booking's status in booking-service and replay the
+  matching `BookingConfirmed` or `BookingCancelled`
+  (`docs/observability-runbook.md`).
+- **Residual risk:** a hold whose event is never replayed keeps its seats
+  unsellable. That is the chosen trade: a locked seat can be recovered, a seat
+  sold twice cannot.
 
 ### What a polling client sees
 
@@ -429,7 +431,7 @@ already passed them on write.
   DEFAULT 'held' CHECK (status IN ('held','finalized','released'))`, `created_at
   TIMESTAMPTZ NOT NULL DEFAULT now()`, `updated_at TIMESTAMPTZ NOT NULL DEFAULT
   now()`. Index `seat_reservations_status_created_at_idx ON seat_reservations
-  (status, created_at)` for the backstop reaper.
+  (status, created_at)` for the stale-hold monitor.
 - The `seats` table already has the `available/reserved/booked` `CHECK` and the
   `seats_unique_position` constraint — no change needed; `seats (id)` PK covers
   the `WHERE id = ANY($seat_ids) FOR UPDATE` lock.
@@ -493,11 +495,10 @@ stack is up.
 #         + update_status + write_outbox(BookingCancelled{reason:reservation_timeout}) + commit.
 #         tokio::spawn'd ticker. Env: BOOKING_PENDING_TIMEOUT (secs, default 120),
 #         BOOKING_REAPER_INTERVAL (secs, default 30).
-# DONE  event-service   : ReapHeldReservationsUseCase — one txn per tick:
-#         SELECT ... WHERE status='held' AND created_at < now() - make_interval(secs => $1)
-#         ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 100  -> per row:
-#         ReleaseReservedSeats (UPDATE seats SET status='available' ... AND status='reserved')
-#         + seat_reservations held->released. Emits NO event, logs at WARN. Env:
+# DONE  event-service   : ReportStaleHoldsUseCase — one read-only txn per tick:
+#         COUNT(*) + SELECT ... WHERE status='held' AND created_at < now() -
+#         make_interval(secs => $1) ORDER BY created_at LIMIT 100. Releases nothing;
+#         sets seat_reservations_stuck_held and logs at WARN. Env:
 #         SEAT_HOLD_TIMEOUT (secs, default 1800), SEAT_REAPER_INTERVAL (secs, default 300).
 ```
 
@@ -561,15 +562,11 @@ Consumer-scaffolding status per step:
   **missing** row is a legitimate idempotent no-op (§5.1 fail-before-reserve —
   the opposite of FinalizeSeat), a `finalized` row is `ErrReservationNotHeld` →
   permanent → DLQ (§5.3 tail). Emits nothing (terminal, step 4b). No infra change.
-  **The backstop reaper is wired** — `ReapHeldReservationsUseCase` is a ticker
-  goroutine (`SEAT_REAPER_INTERVAL`, default 5m) that, one txn per tick,
-  `ListStaleHeldReservations` (`… WHERE status='held' AND created_at < now() -
-  make_interval(secs => $1) … FOR UPDATE SKIP LOCKED LIMIT 100` on
-  `seat_reservations_status_created_at_idx`) → per row `ReleaseReservedSeats`
-  (`UPDATE seats SET status='available' … AND status='reserved'`) +
-  `seat_reservations held→released`. Emits **no** event; logs at **WARN** (should
-  never fire in a healthy system — `SEAT_HOLD_TIMEOUT` default 1800s ≫
-  `BOOKING_PENDING_TIMEOUT`).
+  **The stale-hold monitor is wired** — `ReportStaleHoldsUseCase` runs on a ticker
+  (`SEAT_REAPER_INTERVAL`, default 5m): one read-only txn that counts and lists
+  `held` rows older than `SEAT_HOLD_TIMEOUT` (on
+  `seat_reservations_status_created_at_idx`). It changes nothing and emits **no**
+  event; it sets `seat_reservations_stuck_held` and logs at **WARN**.
 - **analytics-service** — runs the generic engine on `user.events` (2 groups) and,
   with `RecordBookingOutcome`, on `booking.events` (2 more groups —
   `analytics-service-BookingConfirmed` / `-BookingCancelled`, `cmd/main.go` now

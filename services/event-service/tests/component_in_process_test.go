@@ -537,7 +537,7 @@ func TestMessagesTheServiceCannotParseNeverTouchSeats(t *testing.T) {
 	}
 }
 
-func TestTheReaperReleasesHoldsThatOutlivedTheTimeoutAndLeavesFreshOnesAlone(t *testing.T) {
+func TestAHoldPastTheTimeoutIsReportedAndKeptSoALateConfirmationStillBooksTheSeat(t *testing.T) {
 	t.Parallel()
 	s := newService(t)
 	eventID := s.createEvent(1, 2)
@@ -551,16 +551,17 @@ func TestTheReaperReleasesHoldsThatOutlivedTheTimeoutAndLeavesFreshOnesAlone(t *
 		t.Fatal(err)
 	}
 
-	released, err := s.app.ReapHeldReservations.Execute(context.Background())
+	oldest, total, err := s.app.ReportStaleHolds.Execute(context.Background())
 
-	if err != nil || released != 1 {
-		t.Fatalf("reaper released %d (err %v), want 1", released, err)
+	if err != nil || total != 1 || len(oldest) != 1 || oldest[0] != stale.bookingID {
+		t.Fatalf("report = (%v, %d, %v), want only the stale booking", oldest, total, err)
 	}
-	if s.statusOf(eventID, seats[0].ID) != "available" || s.statusOf(eventID, seats[1].ID) != "reserved" {
-		t.Fatalf("the stale hold must be released and the fresh one kept")
+	if got := s.statusOf(eventID, seats[0].ID); got != "reserved" {
+		t.Fatalf("seat = %s, want it still reserved for the confirmed booking", got)
 	}
-	if again, _ := s.app.ReapHeldReservations.Execute(context.Background()); again != 0 {
-		t.Fatalf("a second sweep released %d, want 0", again)
+	s.mustDeliver("BookingConfirmed", stale.withNewEventID().payload())
+	if got := s.statusOf(eventID, seats[0].ID); got != "booked" {
+		t.Fatalf("seat = %s after the late confirmation, want booked", got)
 	}
 }
 

@@ -34,7 +34,7 @@ flowchart TB
     as --> pga[("postgres-analytics")]
 
     bs -.-> breaper[["booking reaper<br/>ticker · cancels stale pending"]]
-    es -.-> sreaper[["seat reaper<br/>ticker · releases stale held"]]
+    es -.-> sreaper[["seat hold monitor<br/>ticker · reports stale holds"]]
     breaper --> pgb
     breaper -->|outbox| connect
     sreaper --> pge
@@ -58,11 +58,12 @@ flowchart TB
     class breaper,sreaper reaper
 ```
 
-Two per-service **reapers** run as timed background loops inside their own
-service process (not OS cron) and recover a saga stuck non-terminal:
-`booking-service` cancels a booking left `pending` past
-`BOOKING_PENDING_TIMEOUT` (emitting `BookingCancelled`), and `event-service`
-releases a seat hold left `held` past `SEAT_HOLD_TIMEOUT` (no event, WARN log).
+Two timed background loops run inside their own service process (not OS cron) and
+watch for a saga stuck non-terminal: `booking-service` cancels a booking left
+`pending` past `BOOKING_PENDING_TIMEOUT` (emitting `BookingCancelled`), and
+`event-service` reports a seat hold left `held` past `SEAT_HOLD_TIMEOUT` on
+`/metrics` and in a WARN log. It never releases the seats itself, because the
+booking may already be confirmed.
 
 **Two independent transport layers, on purpose:**
 
@@ -292,8 +293,8 @@ one.
   `SeatReserved` / `SeatReservationFailed` → `booking-service` confirms or
   compensates (`BookingConfirmed` / `BookingCancelled`) → `event-service` finalizes
   or releases the seats, and `analytics-service` projects the outcome into
-  `booking_outcomes`. Two stuck-saga reapers back it up — `booking-service` cancels
+  `booking_outcomes`. Two stuck-saga checks back it up — `booking-service` cancels
   a booking stranded in `pending` past `BOOKING_PENDING_TIMEOUT`, `event-service`
-  releases a seat hold stranded past `SEAT_HOLD_TIMEOUT`. Full event catalog,
+  reports a seat hold stranded past `SEAT_HOLD_TIMEOUT`. Full event catalog,
   failure sequences, and compensation map:
   [`docs/sagas/seat-reservation.md`](docs/sagas/seat-reservation.md).
