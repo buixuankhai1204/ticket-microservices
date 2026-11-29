@@ -220,7 +220,9 @@ running stack. What is implemented today:
   Grafana alert rules (`monitoring/grafana/provisioning/alerting/`: 5xx and p95 on the booking
   and login routes, DB pool saturation, DLQ depth, consumer lag, oversold seats, stuck pending
   bookings, stuck seat holds, Debezium connector down). Kong doesn't front either; they're reached directly on
-  their own host ports (`${PROMETHEUS_HOST_PORT:-9090}`, `${GRAFANA_HOST_PORT:-3000}`).
+  their own host ports (`${PROMETHEUS_HOST_PORT:-9090}`, `${GRAFANA_HOST_PORT:-3000}`). Compose
+  publishes every port on `127.0.0.1` (`HOST_BIND_IP`, and `KONG_PROXY_BIND_IP` for the proxy)
+  and does not publish the Kong admin API; keep both rules for any new service.
 
 **Not implemented — do not describe these as done:**
 

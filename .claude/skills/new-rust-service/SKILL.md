@@ -115,7 +115,8 @@ Non-root user.
   this on every write.
 - Add the service (and its `postgres-<name>`, plus an `otel-collector` if not present) to
   `docker-compose.yml` on `ticket-network`. If it publishes events, its Postgres needs
-  `wal_level=logical` in its `command:`.
+  `wal_level=logical` in its `command:`. Publish any port as
+  `"${HOST_BIND_IP:-127.0.0.1}:${<NAME>_HOST_PORT:-<port>}:<port>"`, never on all interfaces.
 - Tell the user what was scaffolded and what they still fill in (entities, use cases, schema
   via `/new-migration`, endpoints via `/new-rust-api-endpoint`).
 

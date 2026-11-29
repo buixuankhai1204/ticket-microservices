@@ -28,6 +28,9 @@ Without `k6` installed the wrapper falls back to `docker run grafana/k6` (overri
 `STRESS_K6_IMAGE`). Arguments after `--` go to `k6 run`, for example
 `scripts/run-stress.sh contention -- --out json=result.json`.
 
+Compose publishes ports on `127.0.0.1`. Docker Desktop lets the container reach them through
+`host.docker.internal`; on Linux the container cannot, so install `k6` there.
+
 ### Kong rate limits
 
 Kong's per-route limits (60 to 1000 requests per minute) would answer almost every request with
