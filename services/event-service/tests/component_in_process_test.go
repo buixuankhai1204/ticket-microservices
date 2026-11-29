@@ -40,7 +40,13 @@ type service struct {
 func newService(t *testing.T) *service {
 	t.Helper()
 	pool := common.NewDatabase(t)
-	cfg := config.Config{KafkaBookingEventsTopic: "booking.events", SeatHoldTimeoutSecs: 3600}
+	cfg := config.Config{
+		KafkaBookingEventsTopic: "booking.events",
+		SeatHoldTimeoutSecs:     3600,
+		JWTSecret:               common.JWTSecret,
+		JWTIssuer:               common.JWTIssuer,
+		EventAdminUserIDs:       []uuid.UUID{common.AdminID},
+	}
 	application := app.New(pool, cfg, common.SilentLogger{})
 	server := httptest.NewServer(application.Router)
 	t.Cleanup(server.Close)
@@ -121,7 +127,7 @@ type seatPage struct {
 
 func (s *service) createEvent(rows, seatsPerRow int) uuid.UUID {
 	s.t.Helper()
-	status, _, body := s.call(http.MethodPost, "/api/v1/events", layout(rows, seatsPerRow))
+	status, _, body := s.call(http.MethodPost, "/api/v1/events", layout(rows, seatsPerRow), "Authorization", common.AdminBearer())
 	if status != http.StatusCreated {
 		s.t.Fatalf("create event = %d %s, want 201", status, body)
 	}
@@ -226,7 +232,7 @@ func TestACreatedEventCanBeFetchedWithItsSeatsPaginated(t *testing.T) {
 	t.Parallel()
 	s := newService(t)
 
-	status, _, body := s.call(http.MethodPost, "/api/v1/events", layout(2, 3))
+	status, _, body := s.call(http.MethodPost, "/api/v1/events", layout(2, 3), "Authorization", common.AdminBearer())
 	if status != http.StatusCreated {
 		t.Fatalf("create = %d %s, want 201", status, body)
 	}
@@ -285,6 +291,26 @@ func TestEventsComeBackNewestFirstInAPaginatedEnvelope(t *testing.T) {
 	}
 }
 
+func TestCreatingAnEventWithoutAnAdminTokenIsRefusedAndPersistsNothing(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+
+	anonymous, _, _ := s.call(http.MethodPost, "/api/v1/events", layout(1, 1))
+	outsider, _, _ := s.call(http.MethodPost, "/api/v1/events", layout(1, 1),
+		"Authorization", common.Bearer(common.JWTSecret, uuid.New()))
+
+	if anonymous != http.StatusUnauthorized || outsider != http.StatusForbidden {
+		t.Fatalf("anonymous = %d, non-admin = %d, want 401 and 403", anonymous, outsider)
+	}
+	status, _, body := s.call(http.MethodGet, "/api/v1/events", nil)
+	page := decode[struct {
+		Pagination struct{ Total int } `json:"pagination"`
+	}](t, body)
+	if status != http.StatusOK || page.Pagination.Total != 0 {
+		t.Fatalf("list = %d %s, want no events stored", status, body)
+	}
+}
+
 func TestBadRequestsAreRejectedWithTheRightStatusAndPersistNothing(t *testing.T) {
 	t.Parallel()
 	s := newService(t)
@@ -299,6 +325,13 @@ func TestBadRequestsAreRejectedWithTheRightStatusAndPersistNothing(t *testing.T)
 		{"malformed json", http.MethodPost, "/api/v1/events", []byte("{not json"), http.StatusBadRequest},
 		{"empty layout", http.MethodPost, "/api/v1/events", layout(0, 0), http.StatusBadRequest},
 		{"layout whose seat count overflows", http.MethodPost, "/api/v1/events", layout(1<<32, 1<<32), http.StatusBadRequest},
+		{"section name that is too long", http.MethodPost, "/api/v1/events", map[string]any{
+			"name": "x", "venue": "y", "starts_at": "2030-06-01T19:00:00Z", "ends_at": "2030-06-01T22:00:00Z",
+			"layout": map[string]any{"sections": []map[string]any{
+				{"name": strings.Repeat("A", domain.MaxSectionNameLength+1), "rows": 1, "seats_per_row": 1},
+			}},
+		}, http.StatusBadRequest},
+		{"body over the size limit", http.MethodPost, "/api/v1/events", []byte(`{"name":"` + strings.Repeat("a", 2<<20) + `"}`), http.StatusRequestEntityTooLarge},
 		{"event that ends before it starts", http.MethodPost, "/api/v1/events", map[string]any{
 			"name": "x", "venue": "y", "starts_at": "2030-06-01T22:00:00Z", "ends_at": "2030-06-01T19:00:00Z",
 			"layout": map[string]any{"sections": []map[string]any{{"name": "A", "rows": 1, "seats_per_row": 1}}},
@@ -313,7 +346,7 @@ func TestBadRequestsAreRejectedWithTheRightStatusAndPersistNothing(t *testing.T)
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if status, _, body := s.call(tc.method, tc.path, tc.body); status != tc.want {
+			if status, _, body := s.call(tc.method, tc.path, tc.body, "Authorization", common.AdminBearer()); status != tc.want {
 				t.Fatalf("%s %s = %d %s, want %d", tc.method, tc.path, status, body, tc.want)
 			}
 		})

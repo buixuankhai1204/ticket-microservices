@@ -6,7 +6,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
+
+const minJWTSecretLength = 16
 
 type Config struct {
 	Port          int
@@ -21,6 +25,10 @@ type Config struct {
 
 	SeatHoldTimeoutSecs    int
 	SeatReaperIntervalSecs int
+
+	JWTSecret         string
+	JWTIssuer         string
+	EventAdminUserIDs []uuid.UUID
 }
 
 func Load() (Config, error) {
@@ -32,6 +40,7 @@ func Load() (Config, error) {
 		KafkaConsumerMaxAttempts: 5,
 		SeatHoldTimeoutSecs:      1800,
 		SeatReaperIntervalSecs:   300,
+		JWTIssuer:                "user-service",
 	}
 
 	if v := os.Getenv("PORT"); v != "" {
@@ -96,6 +105,26 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("invalid SEAT_REAPER_INTERVAL %q", v)
 		}
 		cfg.SeatReaperIntervalSecs = n
+	}
+
+	cfg.JWTSecret = os.Getenv("JWT_SECRET")
+	if len(cfg.JWTSecret) < minJWTSecretLength {
+		return Config{}, fmt.Errorf("JWT_SECRET must be set to at least %d characters", minJWTSecretLength)
+	}
+
+	if v := os.Getenv("JWT_ISSUER"); v != "" {
+		cfg.JWTIssuer = v
+	}
+
+	for _, raw := range strings.Split(os.Getenv("EVENT_ADMIN_USER_IDS"), ",") {
+		if raw = strings.TrimSpace(raw); raw == "" {
+			continue
+		}
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid EVENT_ADMIN_USER_IDS entry %q: %w", raw, err)
+		}
+		cfg.EventAdminUserIDs = append(cfg.EventAdminUserIDs, id)
 	}
 
 	return cfg, nil

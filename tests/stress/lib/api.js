@@ -1,6 +1,8 @@
 import http from 'k6/http';
+import crypto from 'k6/crypto';
+import encoding from 'k6/encoding';
 import { check, fail } from 'k6';
-import { urls, password, jsonHeaders, num } from './config.js';
+import { urls, password, jsonHeaders, adminUserId, jwtSecret, num } from './config.js';
 
 const SETUP_BATCH = num('STRESS_SETUP_BATCH', 10);
 const TOKEN_MAX_AGE_MS = 45 * 60 * 1000;
@@ -69,6 +71,20 @@ export function tokenFor(user) {
   return sessions[user.email].token;
 }
 
+function adminToken() {
+  if (!adminUserId) {
+    fail("set STRESS_ADMIN_USER_ID to a user id listed in the stack's EVENT_ADMIN_USER_IDS");
+  }
+  const segment = (value) => encoding.b64encode(JSON.stringify(value), 'rawurl');
+  const claims = {
+    iss: 'user-service',
+    sub: adminUserId,
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  };
+  const body = `${segment({ alg: 'HS256', typ: 'JWT' })}.${segment(claims)}`;
+  return `${body}.${crypto.hmac('sha256', jwtSecret, body, 'base64rawurl')}`;
+}
+
 export function createEvent({ name, rows, seatsPerRow }) {
   const startsAt = new Date(Date.now() + 30 * 24 * 3600 * 1000);
   const endsAt = new Date(startsAt.getTime() + 3 * 3600 * 1000);
@@ -84,7 +100,7 @@ export function createEvent({ name, rows, seatsPerRow }) {
         sections: [{ name: 'A', rows, seats_per_row: seatsPerRow, price_minor: 5000 }],
       },
     }),
-    params('create_event'),
+    params('create_event', adminToken()),
   );
   if (res.status !== 201) {
     fail(`create event answered ${res.status}: ${res.body}`);

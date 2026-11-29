@@ -58,12 +58,31 @@ services:
       - name: event-routes
         paths:
           - /api/v1/events
+        methods:
+          - GET
+          - HEAD
+          - OPTIONS
         strip_path: false
         plugins:
           - name: rate-limiting
             config:
               minute: 1000
               policy: local
+      - name: event-admin-routes
+        paths:
+          - /api/v1/events
+        methods:
+          - POST
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config:
+              minute: 60
+              policy: local
+          - name: jwt
+            config:
+              claims_to_verify:
+                - exp
 
   # ----------------------------------------------------------------------------
   # 3. BOOKING SERVICE

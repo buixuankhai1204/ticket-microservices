@@ -87,6 +87,8 @@ func start(t *testing.T, extraEnv ...string) *process {
 		"KAFKA_BOOKING_EVENTS_TOPIC="+topic,
 		"KAFKA_GROUP_SUFFIX=-"+uuid.NewString()[:8],
 		"KAFKA_CONSUMER_MAX_ATTEMPTS=3",
+		"JWT_SECRET="+common.JWTSecret,
+		"EVENT_ADMIN_USER_IDS="+common.AdminID.String(),
 	)
 	env = append(env, extraEnv...)
 	p := &process{base: fmt.Sprintf("http://127.0.0.1:%d", port), out: &bytes.Buffer{}, done: make(chan error, 1), dbURL: dbURL, topic: topic}
@@ -147,6 +149,7 @@ func (p *process) do(method, path string, body any) (int, []byte) {
 	}
 	req, _ := http.NewRequest(method, p.base+path, reader)
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", common.AdminBearer())
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return 0, nil
@@ -282,6 +285,8 @@ func TestTheBinaryRefusesToStartWithoutItsRequiredConfiguration(t *testing.T) {
 		{"no kafka brokers", []string{dbURL}, "KAFKA_BROKERS"},
 		{"port that is not a number", []string{"PORT=abc", dbURL, "KAFKA_BROKERS=localhost:1"}, "PORT"},
 		{"hold timeout of zero", []string{"SEAT_HOLD_TIMEOUT=0", dbURL, "KAFKA_BROKERS=localhost:1"}, "SEAT_HOLD_TIMEOUT"},
+		{"no jwt secret", []string{dbURL, "KAFKA_BROKERS=localhost:1"}, "JWT_SECRET"},
+		{"admin id that is not a uuid", []string{"JWT_SECRET=" + common.JWTSecret, "EVENT_ADMIN_USER_IDS=root", dbURL, "KAFKA_BROKERS=localhost:1"}, "EVENT_ADMIN_USER_IDS"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

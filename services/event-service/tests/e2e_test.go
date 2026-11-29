@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/event-service/tests/common"
 )
 
 func gateway(t *testing.T) string {
@@ -23,7 +25,20 @@ func gateway(t *testing.T) string {
 	return strings.TrimRight(base, "/")
 }
 
-func call(t *testing.T, method, url string, body any) (int, []byte) {
+func admin(t *testing.T) string {
+	t.Helper()
+	id, err := uuid.Parse(os.Getenv("E2E_EVENT_ADMIN_USER_ID"))
+	if err != nil {
+		t.Fatal("set E2E_EVENT_ADMIN_USER_ID to a user id listed in the running stack's EVENT_ADMIN_USER_IDS")
+	}
+	secret := os.Getenv("E2E_JWT_SECRET")
+	if secret == "" {
+		secret = "dev-secret-change-me"
+	}
+	return common.Bearer(secret, id)
+}
+
+func call(t *testing.T, method, url string, body any, authorization ...string) (int, []byte) {
 	t.Helper()
 	var reader io.Reader
 	if body != nil {
@@ -38,6 +53,9 @@ func call(t *testing.T, method, url string, body any) (int, []byte) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	for _, value := range authorization {
+		req.Header.Set("Authorization", value)
+	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, url, err)
@@ -63,7 +81,10 @@ func TestAnEventCreatedThroughTheGatewayCanBeFoundAndItsSeatMapPaged(t *testing.
 	base := gateway(t)
 	name := "e2e-" + uuid.NewString()[:8]
 
-	status, body := call(t, http.MethodPost, base+"/api/v1/events", newEvent(name, 2, 5))
+	if status, body := call(t, http.MethodPost, base+"/api/v1/events", newEvent(name, 2, 5)); status != http.StatusUnauthorized {
+		t.Fatalf("anonymous create = %d %s, want 401", status, body)
+	}
+	status, body := call(t, http.MethodPost, base+"/api/v1/events", newEvent(name, 2, 5), admin(t))
 	if status != http.StatusCreated {
 		t.Fatalf("create event = %d %s, want 201", status, body)
 	}
@@ -118,7 +139,7 @@ func TestAnEventCreatedThroughTheGatewayCanBeFoundAndItsSeatMapPaged(t *testing.
 func TestTheGatewayPassesThroughTheServicesValidationErrors(t *testing.T) {
 	base := gateway(t)
 
-	if status, body := call(t, http.MethodPost, base+"/api/v1/events", newEvent("no seats", 0, 0)); status != http.StatusBadRequest {
+	if status, body := call(t, http.MethodPost, base+"/api/v1/events", newEvent("no seats", 0, 0), admin(t)); status != http.StatusBadRequest {
 		t.Fatalf("event without seats = %d %s, want 400", status, body)
 	}
 	if status, body := call(t, http.MethodGet, base+"/api/v1/events/"+uuid.NewString(), nil); status != http.StatusNotFound {

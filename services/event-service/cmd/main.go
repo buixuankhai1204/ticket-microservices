@@ -24,6 +24,10 @@ import (
 //	@description	Event catalogue: browse events and their seat maps, and create new events with their seats.
 //	@BasePath		/api/v1
 
+//	@securityDefinitions.apikey	BearerAuth
+//	@in							header
+//	@name						Authorization
+
 func main() {
 	log := logger.New()
 	if err := run(log); err != nil {
@@ -39,6 +43,9 @@ func run(log logger.Logger) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
+	}
+	if len(cfg.EventAdminUserIDs) == 0 {
+		log.Warn("EVENT_ADMIN_USER_IDS is empty, nobody can create events")
 	}
 
 	pool, err := db.NewPool(ctx, cfg.DatabaseURL, cfg.DBMaxConns)

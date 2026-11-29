@@ -24,7 +24,7 @@ flowchart TB
     client -->|"http://localhost:8000"| kong["Kong Gateway<br/>proxy :8000 · admin :8001"]
 
     kong -->|"/api/v1/auth<br/>/api/v1/users<br/>JWT on /users"| us["user-service<br/>Rust · axum · :8081"]
-    kong -->|"/api/v1/events<br/>no auth"| es["event-service<br/>Go · :8082"]
+    kong -->|"/api/v1/events<br/>GET public · POST admin JWT"| es["event-service<br/>Go · :8082"]
     kong -->|"/api/v1/bookings<br/>JWT required"| bs["booking-service<br/>Rust · axum · :8083"]
     kong -->|"/api/v1/analytics<br/>JWT required"| as["analytics-service<br/>Go · :8084"]
 
@@ -142,6 +142,12 @@ TOKEN=$(curl -s -X POST http://localhost:8000/api/v1/auth/login \
 # Browse events (public, no auth)
 curl -s http://localhost:8000/api/v1/events | jq
 
+# Create an event (admin only, see below)
+curl -s -X POST http://localhost:8000/api/v1/events \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"Demo","venue":"Arena","starts_at":"2031-06-01T19:00:00Z","ends_at":"2031-06-01T22:00:00Z",
+       "layout":{"sections":[{"name":"A","rows":2,"seats_per_row":5,"price_minor":5000}]}}'
+
 # Create a booking (JWT required)
 curl -s -X POST http://localhost:8000/api/v1/bookings \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -151,6 +157,14 @@ curl -s -X POST http://localhost:8000/api/v1/bookings \
 `/api/v1/users` and `/api/v1/bookings` require the `Authorization: Bearer <token>`
 header — Kong's `jwt` plugin verifies the `exp` claim before the request ever
 reaches the service.
+
+Creating an event is limited to admins. Print your user id (the token's `sub`), put
+it in `EVENT_ADMIN_USER_IDS` in `.env` (comma-separated for more than one), and
+recreate event-service with `docker compose up -d event-service`:
+
+```bash
+echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | jq -rR '. + "==" | @base64d | fromjson | .sub'
+```
 
 ### Watching the saga
 
@@ -188,6 +202,10 @@ settings that must stay in sync:
   with must match the matching consumer entry in `kong/kong.yml`, or Kong rejects
   every token on JWT-protected routes.
 
+`EVENT_ADMIN_USER_IDS` and `PRODUCT_ADMIN_USER_IDS` list the user ids allowed to
+create events and to manage the product catalog. Both are empty by default, so
+nobody can until you set them.
+
 ## Running a single service outside Docker
 
 Point it at its own Postgres (Docker still runs the databases + Kafka):
@@ -197,6 +215,8 @@ docker compose up -d postgres-event
 cd services/event-service
 DATABASE_URL=postgres://event_service:event_service@localhost:5435/event_service \
 PORT=8082 \
+KAFKA_BROKERS=localhost:9094 \
+JWT_SECRET=dev-secret-change-me \
 go run ./cmd
 ```
 

@@ -67,6 +67,11 @@ const docTemplate = `{
                 }
             },
             "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
                 "description": "Creates a new event and expands the given seat layout (rectangular sections + per-seat exceptions) into its seat map, all in one transaction. A 100k-seat venue is a ~1KB body. The seat map is read back (paginated) via GET /api/v1/events/{eventID}/seats; this response carries only the seat count.",
                 "consumes": [
                     "application/json"
@@ -97,7 +102,25 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "malformed body, invalid event, invalid or too-large layout, or no seats",
+                        "description": "malformed body, invalid event or over-long text, invalid or too-large layout, or no seats",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "invalid or missing bearer token",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "caller is not listed in EVENT_ADMIN_USER_IDS",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "request body is larger than 1 MiB",
                         "schema": {
                             "$ref": "#/definitions/http.ErrorResponse"
                         }
@@ -411,6 +434,13 @@ const docTemplate = `{
                     "type": "integer"
                 }
             }
+        }
+    },
+    "securityDefinitions": {
+        "BearerAuth": {
+            "type": "apiKey",
+            "name": "Authorization",
+            "in": "header"
         }
     }
 }`
