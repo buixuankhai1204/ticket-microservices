@@ -117,7 +117,7 @@ Unit tests sit next to the code; every other kind lives in `tests/`, one file pe
 | Unit | `internal/**/*_test.go` | the code under test | its collaborators: `Repository` (gomock) and the transaction (`FakeDB`) |
 | Integration | `tests/integration_repository_test.go`, `tests/integration_kafka_test.go` (`-tags integration`) | our adapter plus a real Postgres / Kafka (Testcontainers) | nothing else |
 | Component, in-process | `tests/component_in_process_test.go` (`-tags component`) | the production wiring over real HTTP and a real Postgres | Kafka: events are parsed and handed straight to the use cases; published events are read from the outbox through a test-only trigger |
-| Component, out-of-process | `tests/component_out_of_process_test.go` (`-tags component`) | the compiled binary, real Postgres and Kafka, including the seat reaper | booking-service (the test produces its events) |
+| Component, out-of-process | `tests/component_out_of_process_test.go` (`-tags component`) | the compiled binary, real Postgres and Kafka, including the stale seat hold monitor | booking-service (the test produces its events) |
 | Contract | `tests/contract_consumer_test.go` (`-tags contract`) | our event parsing | booking-service, as Pact messages (writes `pacts/`) |
 | End-to-end | `tests/e2e_test.go` (`-tags e2e`) | a running stack, through Kong | nothing |
 

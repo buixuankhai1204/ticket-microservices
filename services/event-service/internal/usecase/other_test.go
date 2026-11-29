@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,56 +14,22 @@ import (
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/event-service/internal/usecase"
 )
 
-func TestTheReaperReleasesEveryStaleHoldWithTwoBatchedStatements(t *testing.T) {
-	seatsA, seatsB := []uuid.UUID{uuid.New(), uuid.New()}, []uuid.UUID{uuid.New()}
+func TestStaleHoldsAreReportedOnAReadOnlyTransactionAndNothingIsWritten(t *testing.T) {
 	stale := []domain.SeatReservation{
-		{BookingID: uuid.New(), SeatIDs: seatsA, Status: domain.ReservationHeld},
-		{BookingID: uuid.New(), SeatIDs: seatsB, Status: domain.ReservationHeld},
+		{BookingID: uuid.New(), Status: domain.ReservationHeld},
+		{BookingID: uuid.New(), Status: domain.ReservationHeld},
 	}
 	repo := NewMockRepository(gomock.NewController(t))
 	db := &FakeDB{}
-	allSeats := append(append([]uuid.UUID{}, seatsA...), seatsB...)
-	gomock.InOrder(
-		repo.EXPECT().ListStaleHeldReservations(gomock.Any(), inTx(db), 1800).Return(stale, nil),
-		repo.EXPECT().ReleaseReservedSeats(gomock.Any(), inTx(db), allSeats).Return(nil),
-		repo.EXPECT().UpdateSeatReservationStatusBatch(gomock.Any(), inTx(db),
-			[]uuid.UUID{stale[0].BookingID, stale[1].BookingID}, domain.ReservationReleased).Return(nil),
-	)
+	repo.EXPECT().ListStaleHeldReservations(gomock.Any(), inTx(db), 1800).Return(stale, 205, nil)
 
-	reaped, err := usecase.NewReapHeldReservationsUseCase(db, repo, 1800).Execute(context.Background())
+	oldest, total, err := usecase.NewReportStaleHoldsUseCase(db, repo, 1800).Execute(context.Background())
 
-	if err != nil || reaped != 2 || lastCall(db) != "commit" {
-		t.Fatalf("got (%d, %v) with calls %v, want (2, nil) ending in commit", reaped, err, db.Calls())
+	if err != nil || total != 205 || !slices.Equal(oldest, []uuid.UUID{stale[0].BookingID, stale[1].BookingID}) {
+		t.Fatalf("got (%v, %d, %v), want both booking ids and the full count", oldest, total, err)
 	}
-}
-
-func TestTheReaperDoesNothingWhenNothingIsStale(t *testing.T) {
-	repo := NewMockRepository(gomock.NewController(t))
-	db := &FakeDB{}
-	repo.EXPECT().ListStaleHeldReservations(gomock.Any(), gomock.Any(), 60).Return(nil, nil)
-	repo.EXPECT().ReleaseReservedSeats(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
-	repo.EXPECT().UpdateSeatReservationStatusBatch(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
-
-	reaped, err := usecase.NewReapHeldReservationsUseCase(db, repo, 60).Execute(context.Background())
-
-	if err != nil || reaped != 0 || !db.Committed() {
-		t.Fatalf("got (%d, %v) with calls %v, want a committed no-op", reaped, err, db.Calls())
-	}
-}
-
-func TestTheReaperCommitsNothingWhenReleasingSeatsFails(t *testing.T) {
-	boom := &domain.RepositoryError{Err: errors.New("deadlock detected")}
-	repo := NewMockRepository(gomock.NewController(t))
-	db := &FakeDB{}
-	repo.EXPECT().ListStaleHeldReservations(gomock.Any(), gomock.Any(), gomock.Any()).
-		Return([]domain.SeatReservation{{BookingID: uuid.New(), SeatIDs: []uuid.UUID{uuid.New()}, Status: domain.ReservationHeld}}, nil)
-	repo.EXPECT().ReleaseReservedSeats(gomock.Any(), gomock.Any(), gomock.Any()).Return(boom)
-	repo.EXPECT().UpdateSeatReservationStatusBatch(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
-
-	reaped, err := usecase.NewReapHeldReservationsUseCase(db, repo, 60).Execute(context.Background())
-
-	if err != error(boom) || reaped != 0 || db.Committed() {
-		t.Fatalf("got (%d, %v) with calls %v, want (0, the repository error) and no commit", reaped, err, db.Calls())
+	if !db.ReadOnly() || lastCall(db) != "commit" {
+		t.Fatalf("calls %v, read only %v, want one committed read-only transaction", db.Calls(), db.ReadOnly())
 	}
 }
 

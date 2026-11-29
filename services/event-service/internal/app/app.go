@@ -20,8 +20,8 @@ type Consumer interface {
 }
 
 type App struct {
-	Router               http.Handler
-	ReapHeldReservations *usecase.ReapHeldReservationsUseCase
+	Router           http.Handler
+	ReportStaleHolds *usecase.ReportStaleHoldsUseCase
 
 	cfg          config.Config
 	log          logger.Logger
@@ -39,7 +39,7 @@ func New(pool *pgxpool.Pool, cfg config.Config, log logger.Logger) *App {
 	reserveSeat := usecase.NewReserveSeatUseCase(pool, repo)
 	finalizeSeat := usecase.NewFinalizeSeatUseCase(pool, repo)
 	releaseSeat := usecase.NewReleaseSeatUseCase(pool, repo)
-	reapHeldReservations := usecase.NewReapHeldReservationsUseCase(pool, repo, cfg.SeatHoldTimeoutSecs)
+	reportStaleHolds := usecase.NewReportStaleHoldsUseCase(pool, repo, cfg.SeatHoldTimeoutSecs)
 
 	handler := httpadapter.NewHandler(listEvents, getEvent, listEventSeats, createNewEvent)
 	health := httpadapter.NewHealthHandler(pool)
@@ -51,13 +51,13 @@ func New(pool *pgxpool.Pool, cfg config.Config, log logger.Logger) *App {
 	)
 
 	return &App{
-		Router:               router,
-		ReapHeldReservations: reapHeldReservations,
-		cfg:                  cfg,
-		log:                  log,
-		reserveSeat:          reserveSeat,
-		finalizeSeat:         finalizeSeat,
-		releaseSeat:          releaseSeat,
+		Router:           router,
+		ReportStaleHolds: reportStaleHolds,
+		cfg:              cfg,
+		log:              log,
+		reserveSeat:      reserveSeat,
+		finalizeSeat:     finalizeSeat,
+		releaseSeat:      releaseSeat,
 	}
 }
 

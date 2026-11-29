@@ -201,6 +201,7 @@ sum by (topic) (kafka_topic_partition_current_offset{topic=~".+[.]dlq"}
 
 bookings_oversold_seats
 bookings_stuck_pending
+seat_reservations_stuck_held
 probe_success{job="kafka-connect-connectors"}
 up
 ```
@@ -376,6 +377,26 @@ plus two reaper intervals. The reaper should have cancelled them.
 4. Either way, bisect one booking through the saga (section 5) to find the hop that never
    happened.
 
+### Seat holds stuck (page)
+
+`seat_reservations_stuck_held` is above zero: event-service has holds older than
+`SEAT_HOLD_TIMEOUT` that neither `BookingConfirmed` nor `BookingCancelled` has settled. The
+seats stay `reserved` until the missing event is applied. Nothing releases them automatically.
+
+1. List them:
+   ```bash
+   docker compose exec -T postgres-event psql -U event_service -d event_service -c \
+     "SELECT booking_id, seat_ids, created_at FROM seat_reservations
+       WHERE status='held' AND created_at < now() - interval '30 minutes' ORDER BY created_at"
+   ```
+2. Read each booking's status in booking-service:
+   `SELECT id, status FROM bookings WHERE id = '<booking_id>'`.
+3. `confirmed` or `cancelled`: the matching event did not apply. Check the lag of the
+   `event-service-*` groups and `booking.events.dlq`, fix the cause, and replay the record as
+   described under "DLQ depth", with its `event_type` header. Without that header every group on
+   the topic processes the record.
+4. Do not set seats to `available` by hand unless the booking is `cancelled` or does not exist.
+
 ### Debezium connector not running (page)
 
 The connector or its task is `FAILED`, `PAUSED`, `UNASSIGNED`, missing, or Kafka Connect is
@@ -442,8 +463,8 @@ What is accurate to say:
 
 - Every service exposes the same RED metrics with identical names and labels, scraped by
   Prometheus and shown on one provisioned Grafana dashboard.
-- There are eight alert rules. Two of them watch business invariants (no seat sold twice, no
-  booking stuck pending), not just CPU or errors. Four watch the asynchronous path that HTTP
+- There are nine alert rules. Three of them watch business invariants (no seat sold twice, no
+  booking stuck pending, no seat hold stuck), not just CPU or errors. Four watch the asynchronous path that HTTP
   metrics cannot see: DLQ depth, consumer lag, connector health and pool saturation.
 - Every request has an id from the gateway through each service's JSON access log, and every
   consumed message is logged with its `event_id` and `aggregate_id`.

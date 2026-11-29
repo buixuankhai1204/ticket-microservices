@@ -257,7 +257,7 @@ func TestTheBinaryDeadLettersAPoisonMessageAndKeepsServing(t *testing.T) {
 	}
 }
 
-func TestTheBinaryRunsTheReaperAndReleasesAHoldThatOutlivedTheTimeout(t *testing.T) {
+func TestTheBinaryReportsAStaleHoldOnItsMetricsAndKeepsTheSeatReserved(t *testing.T) {
 	t.Parallel()
 	p := start(t, "SEAT_REAPER_INTERVAL=1", "SEAT_HOLD_TIMEOUT=60")
 	eventID, seats := p.createEvent(t, 1)
@@ -270,7 +270,15 @@ func TestTheBinaryRunsTheReaperAndReleasesAHoldThatOutlivedTheTimeout(t *testing
 		t.Fatal(err)
 	}
 
-	p.waitSeat(t, eventID, seats[0].ID, "available")
+	common.Eventually(t, 30*time.Second, "the stale hold to show on /metrics", func() bool {
+		_, body := p.do(http.MethodGet, "/metrics", nil)
+		return strings.Contains(string(body), "\nseat_reservations_stuck_held 1\n")
+	})
+	if got := p.seats(t, eventID)[0].Status; got != "reserved" {
+		t.Fatalf("seat = %s, want it still reserved", got)
+	}
+	common.Produce(t, p.topic, bookingID.String(), bookingJSON(bookingID, eventID, seats[0].ID), common.EventType("BookingConfirmed"))
+	p.waitSeat(t, eventID, seats[0].ID, "booked")
 }
 
 func TestTheBinaryRefusesToStartWithoutItsRequiredConfiguration(t *testing.T) {
