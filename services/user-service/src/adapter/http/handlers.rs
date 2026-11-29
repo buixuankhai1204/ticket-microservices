@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
@@ -15,7 +16,7 @@ use crate::usecase::{
     RegisterUserUseCase, RetryRenewalNowUseCase,
 };
 
-use super::auth::AuthUser;
+use super::auth::{AdminUser, AuthUser};
 use super::dto::{
     CreateSubscriptionRequest, ErrorResponse, LoginRequest, LoginResponse,
     PaginatedSubscriptionsResponse, PaginatedUsersResponse, RegisterRequest, RetryRenewalResponse,
@@ -34,6 +35,7 @@ pub struct AppState {
     pub db_pool: DbPool,
     pub jwt_decoding_key: DecodingKey,
     pub jwt_validation: Validation,
+    pub admin_user_ids: HashSet<Uuid>,
 }
 
 fn map_error(err: UserError) -> (StatusCode, Json<ErrorResponse>) {
@@ -111,15 +113,21 @@ pub async fn login(
     ),
     responses(
         (status = 200, description = "User found", body = UserResponse),
-        (status = 404, description = "User not found", body = ErrorResponse),
+        (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
+        (status = 404, description = "No such user, or the caller is neither that user nor an admin", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse),
     ),
     security(("bearer_auth" = []))
 )]
 pub async fn get_user(
     State(state): State<Arc<AppState>>,
+    auth: AuthUser,
     Path(id): Path<Uuid>,
 ) -> Result<Json<UserResponse>, (StatusCode, Json<ErrorResponse>)> {
+    if auth.user_id != id && !state.admin_user_ids.contains(&auth.user_id) {
+        return Err(map_error(UserError::NotFound));
+    }
+
     let user = state
         .get_user_profile
         .execute(id)
@@ -145,12 +153,15 @@ pub struct PaginationParams {
     responses(
         (status = 200, description = "Page of users", body = PaginatedUsersResponse),
         (status = 400, description = "Invalid pagination parameters", body = ErrorResponse),
+        (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
+        (status = 403, description = "Caller is not listed in USER_ADMIN_USER_IDS", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse),
     ),
     security(("bearer_auth" = []))
 )]
 pub async fn list_users(
     State(state): State<Arc<AppState>>,
+    _admin: AdminUser,
     Query(params): Query<PaginationParams>,
 ) -> Result<Json<PaginatedUsersResponse>, (StatusCode, Json<ErrorResponse>)> {
     let pagination = Pagination::new(

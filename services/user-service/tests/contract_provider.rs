@@ -112,6 +112,7 @@ async fn the_user_created_event_is_what_the_analytics_service_expects() {
         db.pool.clone(),
         AppConfig {
             jwt_secret: "contract-test-secret".to_string(),
+            admin_user_ids: Default::default(),
             jwt_issuer: "contract-test".to_string(),
             renewal_policy: RenewalPolicy::default(),
         },

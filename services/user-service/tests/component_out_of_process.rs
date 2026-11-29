@@ -272,6 +272,11 @@ async fn the_binary_refuses_to_start_when_required_config_is_missing_or_unsafe()
             "JWT_SECRET must be set",
         ),
         (
+            "an admin id that is not a user id",
+            with(&[("USER_ADMIN_USER_IDS", "root")], &[]),
+            "USER_ADMIN_USER_IDS contains",
+        ),
+        (
             "a payment provider without an API key",
             with(&[("PAYMENT_PROVIDER_BASE_URL", "http://127.0.0.1:9")], &[]),
             "PAYMENT_PROVIDER_API_KEY must be set",

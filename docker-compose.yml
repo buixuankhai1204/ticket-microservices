@@ -199,6 +199,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
       JWT_ISSUER: ${JWT_ISSUER:-user-service}
       DB_MAX_CONNECTIONS: ${USER_DB_MAX_CONNECTIONS:-10}
+      USER_ADMIN_USER_IDS: ${USER_ADMIN_USER_IDS:-}
     ports:
         - "${USER_SERVICE_HOST_PORT:-8081}:8081"
     # No Kafka dependency any more: user-service publishes UserCreated purely by
@@ -234,6 +235,9 @@ services:
       DATABASE_URL: postgres://${ANALYTICS_DB_USER:-analytics_service}:${ANALYTICS_DB_PASSWORD:-analytics_service}@postgres-analytics:5432/${ANALYTICS_DB_NAME:-analytics_service}
       PORT: "8084"
       DB_MAX_CONNS: ${ANALYTICS_DB_MAX_CONNS:-20}
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      JWT_ISSUER: ${JWT_ISSUER:-user-service}
+      ANALYTICS_ADMIN_USER_IDS: ${ANALYTICS_ADMIN_USER_IDS:-}
       KAFKA_BROKERS: kafka:9092
       KAFKA_USER_EVENTS_TOPIC: ${KAFKA_USER_EVENTS_TOPIC:-user.events}
       KAFKA_BOOKING_EVENTS_TOPIC: ${KAFKA_BOOKING_EVENTS_TOPIC:-booking.events}

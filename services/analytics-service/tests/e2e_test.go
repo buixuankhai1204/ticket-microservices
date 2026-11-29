@@ -18,6 +18,19 @@ import (
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/analytics-service/tests/common"
 )
 
+func admin(t *testing.T) string {
+	t.Helper()
+	id, err := uuid.Parse(os.Getenv("E2E_ANALYTICS_ADMIN_USER_ID"))
+	if err != nil {
+		t.Fatal("set E2E_ANALYTICS_ADMIN_USER_ID to a user id listed in the running stack's ANALYTICS_ADMIN_USER_IDS")
+	}
+	secret := os.Getenv("E2E_JWT_SECRET")
+	if secret == "" {
+		secret = "dev-secret-change-me"
+	}
+	return strings.TrimPrefix(common.Bearer(secret, id), "Bearer ")
+}
+
 func gateway(t *testing.T) string {
 	t.Helper()
 	base := os.Getenv("E2E_BASE_URL")
@@ -98,12 +111,16 @@ func TestAUserWhoSignsUpAppearsInAnalyticsAfterTheEventHasTravelledThroughKafka(
 		t.Fatalf("GET without a token = %d, want 401 from the gateway", status)
 	}
 
+	if status, _ := call(t, http.MethodGet, path, user.token, nil); status != http.StatusForbidden {
+		t.Fatalf("GET with a customer token = %d, want 403", status)
+	}
+
 	var projected struct {
 		UserID uuid.UUID `json:"user_id"`
 		Email  string    `json:"email"`
 	}
 	common.Eventually(t, 60*time.Second, "the registration to be projected into analytics", func() bool {
-		status, body := call(t, http.MethodGet, path, user.token, nil)
+		status, body := call(t, http.MethodGet, path, admin(t), nil)
 		return status == http.StatusOK && json.Unmarshal(body, &projected) == nil
 	})
 	if projected.UserID != user.id || projected.Email != user.email {
@@ -113,10 +130,9 @@ func TestAUserWhoSignsUpAppearsInAnalyticsAfterTheEventHasTravelledThroughKafka(
 
 func TestEventStatsForAnEventNobodyBookedAreZeroThroughTheGateway(t *testing.T) {
 	base := gateway(t)
-	user := signUpAndLogIn(t, base)
 	eventID := uuid.New()
 
-	status, body := call(t, http.MethodGet, base+"/api/v1/analytics/events/"+eventID.String(), user.token, nil)
+	status, body := call(t, http.MethodGet, base+"/api/v1/analytics/events/"+eventID.String(), admin(t), nil)
 
 	var stats struct {
 		EventID   uuid.UUID `json:"event_id"`

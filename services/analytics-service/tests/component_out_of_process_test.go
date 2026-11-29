@@ -98,6 +98,8 @@ func startOnKafka(t *testing.T, tp topics) *process {
 		"KAFKA_USER_EVENTS_TOPIC="+tp.user,
 		"KAFKA_BOOKING_EVENTS_TOPIC="+tp.booking,
 		"KAFKA_CONSUMER_MAX_ATTEMPTS=3",
+		"JWT_SECRET="+common.JWTSecret,
+		"ANALYTICS_ADMIN_USER_IDS="+common.AdminID.String(),
 	)
 	p := &process{base: fmt.Sprintf("http://127.0.0.1:%d", port), out: &bytes.Buffer{}, done: make(chan error, 1), exited: make(chan struct{}), dbURL: dbURL}
 	p.cmd = exec.Command(binary(t))
@@ -145,7 +147,12 @@ func (p *process) waitUntilReady(t *testing.T) {
 }
 
 func (p *process) get(path string) (int, []byte) {
-	res, err := http.Get(p.base + path)
+	req, err := http.NewRequest(http.MethodGet, p.base+path, nil)
+	if err != nil {
+		return 0, nil
+	}
+	req.Header.Set("Authorization", common.AdminBearer())
+	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return 0, nil
 	}
@@ -222,6 +229,8 @@ func TestTheBinaryRefusesToStartWithoutItsRequiredConfiguration(t *testing.T) {
 		{"no database url", []string{"KAFKA_BROKERS=localhost:1"}, "DATABASE_URL"},
 		{"no kafka brokers", []string{"DATABASE_URL=postgres://u:p@localhost:1/db"}, "KAFKA_BROKERS"},
 		{"port that is not a number", []string{"PORT=abc", "DATABASE_URL=postgres://u:p@localhost:1/db", "KAFKA_BROKERS=localhost:1"}, "PORT"},
+		{"no jwt secret", []string{"DATABASE_URL=postgres://u:p@localhost:1/db", "KAFKA_BROKERS=localhost:1"}, "JWT_SECRET"},
+		{"admin id that is not a uuid", []string{"JWT_SECRET=" + common.JWTSecret, "ANALYTICS_ADMIN_USER_IDS=root", "DATABASE_URL=postgres://u:p@localhost:1/db", "KAFKA_BROKERS=localhost:1"}, "ANALYTICS_ADMIN_USER_IDS"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

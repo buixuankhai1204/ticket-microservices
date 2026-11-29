@@ -97,7 +97,8 @@ paths:
       description: >
         Rate limit: 100 requests/minute per the `user-profile-routes` Kong
         route (local policy). Requires a JWT bearer token; Kong's `jwt`
-        plugin verifies the `exp` claim before forwarding the request.
+        plugin verifies the `exp` claim before forwarding the request. The
+        caller must be this user or listed in `USER_ADMIN_USER_IDS`.
       operationId: getUser
       security:
         - bearerAuth: []
@@ -119,7 +120,7 @@ paths:
         '401':
           description: Missing or invalid JWT
         '404':
-          description: User not found
+          description: No such user, or the caller is neither that user nor an admin
           content:
             application/json:
               schema:

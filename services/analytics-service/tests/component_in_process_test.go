@@ -41,7 +41,8 @@ func newService(t *testing.T) *service {
 		usecase.NewGetEventStatsUseCase(pool, repo),
 		usecase.NewGetUserRegistrationUseCase(pool, repo),
 	)
-	router := httpadapter.NewRouter(handler, httpadapter.NewHealthHandler(pool),
+	admin := httpadapter.NewAdminAuth(common.JWTSecret, common.JWTIssuer, []uuid.UUID{common.AdminID})
+	router := httpadapter.NewRouter(handler, httpadapter.NewHealthHandler(pool), admin,
 		httpadapter.RequestID(),
 		httpadapter.AccessLog(common.SilentLogger{}),
 		httpadapter.Metrics(),
@@ -63,6 +64,7 @@ func (s *service) get(path string, headers ...string) (int, http.Header, []byte)
 	if err != nil {
 		s.t.Fatal(err)
 	}
+	req.Header.Set("Authorization", common.AdminBearer())
 	for i := 0; i+1 < len(headers); i += 2 {
 		req.Header.Set(headers[i], headers[i+1])
 	}
@@ -268,6 +270,26 @@ func TestMessagesTheServiceCannotUseNeverReachTheReadModel(t *testing.T) {
 	}
 }
 
+func TestAnalyticsAreReadableOnlyWithAnAdminToken(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	userID := uuid.New()
+	s.mustDeliver("UserCreated", userCreated(uuid.New(), userID, "ada@example.com"))
+	for _, path := range []string{"/api/v1/analytics/users/" + userID.String(), "/api/v1/analytics/events/" + uuid.NewString()} {
+		anonymous, _ := http.NewRequest(http.MethodGet, s.url+path, nil)
+		anonymousStatus, _, anonymousBody := s.do(anonymous)
+		ownerStatus, _, ownerBody := s.get(path, "Authorization", common.Bearer(common.JWTSecret, userID))
+		adminStatus, _, _ := s.get(path)
+
+		if anonymousStatus != http.StatusUnauthorized || ownerStatus != http.StatusForbidden || adminStatus != http.StatusOK {
+			t.Fatalf("%s: anonymous = %d, non-admin = %d, admin = %d, want 401, 403 and 200", path, anonymousStatus, ownerStatus, adminStatus)
+		}
+		if body := string(anonymousBody) + string(ownerBody); strings.Contains(body, "ada@example.com") {
+			t.Fatalf("%s leaked the address to a refused caller: %s", path, body)
+		}
+	}
+}
+
 func TestMalformedRequestsAreAnsweredWithTheRightStatus(t *testing.T) {
 	t.Parallel()
 	s := newService(t)
@@ -287,6 +309,7 @@ func TestMalformedRequestsAreAnsweredWithTheRightStatus(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			req, _ := http.NewRequest(tc.method, s.url+tc.path, nil)
+			req.Header.Set("Authorization", common.AdminBearer())
 			if status, _, body := s.do(req); status != tc.want {
 				t.Fatalf("%s %s = %d %s, want %d", tc.method, tc.path, status, body, tc.want)
 			}

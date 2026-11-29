@@ -1,5 +1,6 @@
 mod common;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use chrono::{Months, NaiveDate, Utc};
@@ -19,6 +20,7 @@ use uuid::Uuid;
 
 const JWT_SECRET: &str = "component-test-secret";
 const JWT_ISSUER: &str = "component-test";
+const ADMIN_ID: Uuid = Uuid::from_u128(0x6f1c7a520d1e4a6b9a532f6d0c1b7e11);
 
 struct TestApp {
     api: Api,
@@ -45,6 +47,7 @@ async fn spawn_app() -> TestApp {
             jwt_secret: JWT_SECRET.to_string(),
             jwt_issuer: JWT_ISSUER.to_string(),
             renewal_policy: RenewalPolicy::default(),
+            admin_user_ids: HashSet::from([ADMIN_ID]),
         },
         Gateways {
             payment: payment.clone(),
@@ -207,7 +210,10 @@ async fn bad_credentials_and_bad_input_are_rejected_without_publishing_anything_
     let (unknown_user, unknown_body) = app.api.login("nobody@example.com", PASSWORD).await;
     let (missing_user, _) = app
         .api
-        .get(&format!("/api/v1/users/{}", Uuid::new_v4()), None)
+        .get(
+            &format!("/api/v1/users/{}", Uuid::new_v4()),
+            Some(&account.token),
+        )
         .await;
     let (malformed, _) = app
         .api
@@ -547,4 +553,32 @@ async fn a_charge_wedged_in_charging_is_reaped_and_recharged_under_the_same_idem
             .len(),
         1
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_profile_is_visible_only_to_its_owner_and_admins_and_only_admins_list_users() {
+    let app = spawn_app().await;
+    let owner = app.api.signup().await;
+    let stranger = app.api.signup().await;
+    let admin = forged_token(ADMIN_ID, JWT_SECRET, JWT_ISSUER, 3600);
+    let profile = format!("/api/v1/users/{}", owner.id);
+
+    let (anonymous, _) = app.api.get(&profile, None).await;
+    let (as_owner, _) = app.api.get(&profile, Some(&owner.token)).await;
+    let (as_stranger, hidden) = app.api.get(&profile, Some(&stranger.token)).await;
+    let (as_admin, seen) = app.api.get(&profile, Some(&admin)).await;
+    assert_eq!(
+        (anonymous, as_owner, as_stranger, as_admin),
+        (401, 200, 404, 200)
+    );
+    assert!(hidden.get("email").is_none());
+    assert_eq!(seen["email"], owner.email.as_str());
+
+    let (anonymous_list, _) = app.api.get("/api/v1/users", None).await;
+    let (customer_list, refused) = app.api.get("/api/v1/users", Some(&owner.token)).await;
+    let (admin_list, page) = app.api.get("/api/v1/users", Some(&admin)).await;
+    assert_eq!((anonymous_list, customer_list, admin_list), (401, 403, 200));
+    assert!(refused.get("data").is_none());
+    assert_eq!(page["pagination"]["total"], 2);
 }
