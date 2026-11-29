@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,11 +24,13 @@ type ctxKey string
 
 const requestIDKey ctxKey = "request_id"
 
+var validRequestID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+
 func RequestID() Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id := r.Header.Get("X-Request-Id")
-			if id == "" {
+			if !validRequestID.MatchString(id) {
 				id = uuid.NewString()
 			}
 			w.Header().Set("X-Request-Id", id)

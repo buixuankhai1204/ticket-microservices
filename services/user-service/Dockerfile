@@ -15,4 +15,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
 COPY --from=builder /app/target/release/user-service ./user-service
 EXPOSE 8081
+USER 65532:65532
 CMD ["./user-service"]

@@ -195,7 +195,7 @@ running stack. What is implemented today:
 
 - **One structured JSON access-log line per request** with `request_id`, `method`, `path`,
   `status`, `duration_ms` — not just process start/stop. An inbound `X-Request-Id` is reused
-  (Rust and Node only when it matches `[A-Za-z0-9._-]{1,128}`), otherwise a UUID is generated,
+  (only when it matches `[A-Za-z0-9._-]{1,128}`), otherwise a UUID is generated,
   and it is echoed on the response. Go: `adapter/http/middleware.go`. Node: `nestjs-pino`
   (`platform/logger`). Rust: `adapter/http/request_log.rs`, a hand-rolled axum middleware that
   also puts `request_id` on a `request` span so handler logs carry it (`span.request_id`) and

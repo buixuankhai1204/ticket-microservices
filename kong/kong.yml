@@ -34,6 +34,7 @@ services:
               limit_by: ip
           - name: jwt
             config:
+              uri_param_names: []
               claims_to_verify:
                 - exp
 
@@ -49,6 +50,7 @@ services:
               limit_by: ip
           - name: jwt
             config:
+              uri_param_names: []
               claims_to_verify:
                 - exp
 
@@ -86,6 +88,7 @@ services:
               limit_by: ip
           - name: jwt
             config:
+              uri_param_names: []
               claims_to_verify:
                 - exp
 
@@ -107,6 +110,7 @@ services:
               limit_by: ip
           - name: jwt
             config:
+              uri_param_names: []
               claims_to_verify:
                 - exp
 
@@ -128,6 +132,7 @@ services:
               limit_by: ip
           - name: jwt
             config:
+              uri_param_names: []
               claims_to_verify:
                 - exp
 
@@ -165,6 +170,7 @@ services:
               limit_by: ip
           - name: jwt
             config:
+              uri_param_names: []
               claims_to_verify:
                 - exp
 
@@ -185,6 +191,7 @@ services:
               limit_by: ip
           - name: jwt
             config:
+              uri_param_names: []
               claims_to_verify:
                 - exp
 
