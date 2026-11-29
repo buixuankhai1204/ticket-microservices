@@ -1,3 +1,4 @@
+pub mod credentials;
 pub mod entities;
 pub mod errors;
 pub mod events;
@@ -6,6 +7,7 @@ pub mod ports;
 pub mod renewal_attempt;
 pub mod subscription;
 
+pub use credentials::{normalize_email, validate_email, validate_password, LoginThrottle};
 pub use entities::User;
 pub use errors::{EmailError, PaymentError, UserError};
 pub use events::{

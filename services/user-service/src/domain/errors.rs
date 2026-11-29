@@ -10,6 +10,10 @@ pub enum UserError {
     InvalidEmail,
     #[error("invalid email or password")]
     InvalidCredentials,
+    #[error("password must be between 8 and 128 characters")]
+    InvalidPassword,
+    #[error("too many login attempts, try again later")]
+    TooManyLoginAttempts,
     #[error("invalid pagination parameters")]
     InvalidPagination,
     #[error("invalid subscription: {0}")]

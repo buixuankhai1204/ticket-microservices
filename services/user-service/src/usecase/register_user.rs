@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::domain::{DomainEvent, PasswordHasher, User, UserCreated, UserError};
+use crate::domain::{validate_password, DomainEvent, PasswordHasher, User, UserCreated, UserError};
 use crate::platform::port::{Transactor, UserRepository};
 
 pub struct RegisterUserUseCase {
@@ -23,6 +23,7 @@ impl RegisterUserUseCase {
     }
 
     pub async fn execute(&self, email: String, password: String) -> Result<User, UserError> {
+        validate_password(&password)?;
         let password_hash = self.password_hasher.hash(&password)?;
         let mut user = User::new(email, password_hash)?;
 
@@ -98,7 +99,7 @@ mod tests {
         });
 
         let user = use_case(&db, users, hasher(&log))
-            .execute("ada@example.com".to_string(), "s3cret".to_string())
+            .execute("ada@example.com".to_string(), "s3cret-pass".to_string())
             .await
             .unwrap();
 
@@ -107,7 +108,7 @@ mod tests {
             ["hash", "begin", "find_by_email", "create", "commit"]
         );
         assert_eq!(user.email, "ada@example.com");
-        assert_eq!(user.password_hash, "hashed:s3cret");
+        assert_eq!(user.password_hash, "hashed:s3cret-pass");
         let stored = created.only();
         assert_eq!(stored.id, user.id);
         match stored.pending_events() {
@@ -125,7 +126,7 @@ mod tests {
         let db = FakeDb::new();
         let log = db.log();
         let invalid = use_case(&db, MockUserRepository::new(), hasher(&log))
-            .execute("not-an-email".to_string(), "s3cret".to_string())
+            .execute("not-an-email".to_string(), "s3cret-pass".to_string())
             .await;
         assert!(matches!(invalid, Err(UserError::InvalidEmail)));
         assert!(!log.calls().iter().any(|c| c == "begin"));
@@ -133,7 +134,7 @@ mod tests {
         let mut taken = users(&log, Some(fixtures::user("ada@example.com")));
         taken.expect_create().never();
         let duplicate = use_case(&db, taken, hasher(&log))
-            .execute("ada@example.com".to_string(), "s3cret".to_string())
+            .execute("ada@example.com".to_string(), "s3cret-pass".to_string())
             .await;
         assert!(matches!(duplicate, Err(UserError::EmailAlreadyExists)));
 
@@ -142,7 +143,7 @@ mod tests {
             .expect_create()
             .returning(|_, _| Err(UserError::Repository("deadlock detected".to_string())));
         let failed = use_case(&db, broken, hasher(&log))
-            .execute("grace@example.com".to_string(), "s3cret".to_string())
+            .execute("grace@example.com".to_string(), "s3cret-pass".to_string())
             .await;
         assert!(matches!(failed, Err(UserError::Repository(m)) if m == "deadlock detected"));
         assert!(!log.committed());

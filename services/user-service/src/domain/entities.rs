@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
+use super::credentials::{normalize_email, validate_email};
 use super::errors::UserError;
 use super::events::DomainEvent;
 
@@ -15,9 +16,8 @@ pub struct User {
 
 impl User {
     pub fn new(email: String, password_hash: String) -> Result<Self, UserError> {
-        if !email.contains('@') || email.is_empty() {
-            return Err(UserError::InvalidEmail);
-        }
+        let email = normalize_email(&email);
+        validate_email(&email)?;
 
         Ok(Self {
             id: Uuid::new_v4(),
@@ -49,18 +49,5 @@ impl User {
 
     pub fn pending_events(&self) -> &[DomainEvent] {
         &self.pending_events
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn new_requires_an_at_sign_in_the_email() {
-        assert!(User::new("alice@example.com".to_string(), "phc-hash".to_string()).is_ok());
-
-        let err = User::new("not-an-email".to_string(), "phc-hash".to_string()).unwrap_err();
-        assert!(matches!(err, UserError::InvalidEmail));
     }
 }

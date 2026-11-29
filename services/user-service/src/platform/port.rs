@@ -1,7 +1,7 @@
 use std::fmt;
 
 use async_trait::async_trait;
-use chrono::{Duration, NaiveDate};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use sqlx::pool::PoolConnection;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -125,6 +125,14 @@ pub trait UserRepository: Send + Sync {
     async fn find_by_id(&self, tx: &mut Tx, id: Uuid) -> Result<User, UserError>;
     async fn find_by_email(&self, tx: &mut Tx, email: &str) -> Result<Option<User>, UserError>;
     async fn create(&self, tx: &mut Tx, user: &User) -> Result<(), UserError>;
+    async fn record_login_attempt(
+        &self,
+        tx: &mut Tx,
+        email: &str,
+        now: DateTime<Utc>,
+        window_start: DateTime<Utc>,
+    ) -> Result<i32, UserError>;
+    async fn clear_login_attempts(&self, tx: &mut Tx, email: &str) -> Result<(), UserError>;
     async fn write_outbox(&self, tx: &mut Tx, event: &DomainEvent) -> Result<(), UserError>;
     async fn list(
         &self,
