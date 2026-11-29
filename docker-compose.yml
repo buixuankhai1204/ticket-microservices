@@ -31,7 +31,7 @@ services:
   # only (advertised as kafka:9092); use `docker compose exec kafka ...` to poke
   # it from the host.
   kafka:
-    image: bitnamilegacy/kafka:3.7
+    image: bitnamilegacy/kafka:4.0
     environment:
       KAFKA_CFG_NODE_ID: "0"
       KAFKA_CFG_PROCESS_ROLES: controller,broker
@@ -59,7 +59,7 @@ services:
   # The outbox events land on <aggregate_type>.events — `user` -> user.events —
   # routed there by the Debezium Outbox Event Router SMT (see kafka-connect).
   kafka-init:
-    image: bitnamilegacy/kafka:3.7
+    image: bitnamilegacy/kafka:4.0
     depends_on:
       kafka:
         condition: service_healthy
