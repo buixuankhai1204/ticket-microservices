@@ -10,10 +10,11 @@ paginated; reserves seats for the saga), `booking-service` (Rust/axum — create
 booking, then confirms or cancels it from `SeatReserved` / `SeatReservationFailed` and reaps
 stale pending ones), and `analytics-service` (Go — consumes `user.events` into read models). Each has
 its own `go.mod` / `Cargo.toml` — build/lint per service (`go build ./...` + `go vet` +
-`gofmt` for Go; `cargo build` + `cargo clippy -- -D warnings` + `cargo fmt` for Rust). The
-whole stack runs via `docker-compose.yml` (Kong, a Postgres per service, single-node Kafka,
-Kafka Connect + Debezium). `booking-service` and `event-service` together run the
-seat-reservation saga (`docs/sagas/seat-reservation.md`).
+`gofmt` for Go; `cargo build` + `cargo clippy -- -D warnings` + `cargo fmt` for Rust). Every
+lock file (`go.sum`, `Cargo.lock`, `package-lock.json`) is committed, and images build with
+`cargo build --locked` and `npm ci`. The whole stack runs via `docker-compose.yml` (Kong, a
+Postgres per service, single-node Kafka, Kafka Connect + Debezium). `booking-service` and
+`event-service` together run the seat-reservation saga (`docs/sagas/seat-reservation.md`).
 
 `product-service` (NestJS 12 / TypeORM 1.1 / Postgres, `services/product-service`) is the first
 Node service: the food/drink/add-on catalog, per-event menu and stock, and product orders placed against
