@@ -12,8 +12,13 @@ sit outside the six test tiers in `CLAUDE.md`: they need the full compose stack 
 
 ## Running
 
+Every scenario creates its own event, which only an admin may do. Put a user id in
+`EVENT_ADMIN_USER_IDS` in `.env`, recreate `event-service`, and export the same id as
+`STRESS_ADMIN_USER_ID`. The scripts sign the admin token themselves.
+
 ```bash
 brew install k6
+export STRESS_ADMIN_USER_ID=<a user id listed in EVENT_ADMIN_USER_IDS>
 scripts/run-stress.sh smoke
 scripts/run-stress.sh contention
 STRESS_DURATION=1h scripts/run-stress.sh soak
@@ -46,6 +51,8 @@ All are environment variables; every one is prefixed `STRESS_` so the docker fal
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `STRESS_ADMIN_USER_ID` | required | User id that creates the test event; must be listed in the stack's `EVENT_ADMIN_USER_IDS` |
+| `STRESS_JWT_SECRET` | `dev-secret-change-me` | Signs that admin token; set it when the stack uses another `JWT_SECRET` |
 | `STRESS_RATE` | smoke 20, contention 50 | Iterations per second (contention: peak booking attempts per second) |
 | `STRESS_DURATION` | smoke `1m`, soak `30m` | Length of the steady phase |
 | `STRESS_RAMP_UP` / `STRESS_HOLD` | `30s` / `1m` | Contention ramp and hold |

@@ -134,6 +134,11 @@ case "$command" in
     ;;
 esac
 
+if [[ -z "${STRESS_ADMIN_USER_ID:-}" ]]; then
+  echo "set STRESS_ADMIN_USER_ID to a user id listed in the stack's EVENT_ADMIN_USER_IDS" >&2
+  exit 2
+fi
+
 trap 'exit 130' INT TERM
 trap restore_on_exit EXIT
 
