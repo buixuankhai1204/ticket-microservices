@@ -41,7 +41,7 @@ not `UserCreated`.
 | `PORT` | no | `8084` |
 | `DB_MAX_CONNS` | no | `20` |
 | `KAFKA_USER_EVENTS_TOPIC` | no | `user.events` |
-| `KAFKA_CONSUMER_MAX_ATTEMPTS` | no | `5` (transient-failure retries before dead-lettering) |
+| `KAFKA_CONSUMER_MAX_ATTEMPTS` | no | `20` (attempts on a transient failure before dead-lettering, about six minutes) |
 
 ## Endpoints
 

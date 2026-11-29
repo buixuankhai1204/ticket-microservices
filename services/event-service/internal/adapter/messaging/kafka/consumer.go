@@ -50,6 +50,11 @@ type EventSpec[E any] struct {
 	Record     Recorder[E]
 }
 
+const (
+	defaultMaxAttempts = 20
+	maxBackoff         = 30 * time.Second
+)
+
 type Config struct {
 	Brokers     []string
 	Topic       string
@@ -67,7 +72,7 @@ type Consumer[E any] struct {
 func NewConsumer[E any](cfg Config, spec EventSpec[E], log logger.Logger) *Consumer[E] {
 	maxAttempts := cfg.MaxAttempts
 	if maxAttempts < 1 {
-		maxAttempts = 5
+		maxAttempts = defaultMaxAttempts
 	}
 	return &Consumer[E]{
 		reader: segkafka.NewReader(segkafka.ReaderConfig{
@@ -173,9 +178,7 @@ func (c *Consumer[E]) handle(ctx context.Context, m segkafka.Message) error {
 			if sleep(ctx, backoff) != nil {
 				return ctx.Err()
 			}
-			if backoff < 30*time.Second {
-				backoff *= 2
-			}
+			backoff = min(backoff*2, maxBackoff)
 
 		default:
 			log.Error("permanent error -> dlq", "err", err.Error())

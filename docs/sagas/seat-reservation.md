@@ -333,7 +333,7 @@ All consumers follow the same engine contract (`analytics-service`'s
 handle → commit the offset only after the side-effect txn commits; `event_type`-
 header guard for ack-and-skip; retryable = the repository/transient error variant
 (`errors.As(&domain.RepositoryError)` in Go); capped jittered backoff to
-`MAX_ATTEMPTS` (`KAFKA_CONSUMER_MAX_ATTEMPTS`, default 5); DLQ writer to
+`MAX_ATTEMPTS` (`KAFKA_CONSUMER_MAX_ATTEMPTS`, default 20, about six minutes); DLQ writer to
 `<topic>.dlq` with the `x-dlq-*` diagnostic headers. The `event-service` and
 `analytics-service` consumers reuse the Go engine directly; the **booking-service**
 consumers (`SeatReserved`, `SeatReservationFailed`) re-implement this same

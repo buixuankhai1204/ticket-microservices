@@ -160,7 +160,7 @@ producer code.
   `cancelled`, emit `BookingCancelled`), never a delete or a retry.
 - **Failure handling (mandatory — terminate every message)** — classify: success / idempotent
   no-op → commit; transient → do **not** commit, retry in-process with capped backoff +
-  jitter up to `KAFKA_CONSUMER_MAX_ATTEMPTS` (env, default 5); poison (won't unmarshal,
+  jitter up to `KAFKA_CONSUMER_MAX_ATTEMPTS` (env, default 20, backoff capped at 30 s); poison (won't unmarshal,
   missing/non-UUID fields) → `<topic>.dlq` (a `kafka.Writer`) then commit, never retry;
   permanent domain rejection → `<topic>.dlq` then commit; retries exhausted → `<topic>.dlq`
   then commit. DLQ records keep the original key/value + headers `x-dlq-reason`, source

@@ -290,7 +290,11 @@ Three supporting patterns are required, not optional, for any publish/consume co
   error (DB/broker blip) → do not commit, retry in-process with capped backoff up to
   `MAX_ATTEMPTS`; poison message (undeserializable) or permanent domain rejection → publish to
   the dead-letter topic `<topic>.dlq` then commit; retries exhausted → `<topic>.dlq` then
-  commit, as a last resort. DLQ records carry the original key/payload plus diagnostic headers
+  commit, as a last resort. The budget must outlast a database restart or failover: the
+  default is 20 attempts with backoff doubling from 250 ms to a 30 s cap (about six minutes
+  of waiting). A consumer whose client evicts slow pollers (`rdkafka`'s
+  `max.poll.interval.ms`) must allow for that whole budget, and the backoff must stop on
+  shutdown without committing. DLQ records carry the original key/payload plus diagnostic headers
   (`x-dlq-reason`, source topic/partition/offset). `<topic>.dlq` is created alongside
   `<topic>` in the topic-init / `docker-compose` step.
   - **The transient/permanent split is decided by the Postgres SQLSTATE, not by "is it a
