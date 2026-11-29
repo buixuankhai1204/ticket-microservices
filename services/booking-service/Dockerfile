@@ -15,4 +15,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
 COPY --from=builder /app/target/release/booking-service ./booking-service
 EXPOSE 8083
+USER 65532:65532
 CMD ["./booking-service"]
