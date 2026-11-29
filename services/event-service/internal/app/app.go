@@ -43,7 +43,7 @@ func New(pool *pgxpool.Pool, cfg config.Config, log logger.Logger) *App {
 
 	handler := httpadapter.NewHandler(listEvents, getEvent, listEventSeats, createNewEvent)
 	health := httpadapter.NewHealthHandler(pool)
-	adminAuth := httpadapter.NewAdminAuth(cfg.JWTSecret, cfg.JWTIssuer, cfg.EventAdminUserIDs)
+	adminAuth := httpadapter.NewAdminAuth(cfg.JWTPublicKey, cfg.JWTIssuer, cfg.EventAdminUserIDs)
 	router := httpadapter.NewRouter(handler, health, adminAuth,
 		httpadapter.RequestID(),
 		httpadapter.AccessLog(log),

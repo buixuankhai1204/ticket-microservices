@@ -1,5 +1,40 @@
+import { createPublicKey, type KeyObject } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { registerAs } from '@nestjs/config';
 import { z } from 'zod';
+
+const MIN_RSA_KEY_BITS = 2048;
+
+function readRsaPublicKey(path: string): KeyObject | undefined {
+  try {
+    const pem = readFileSync(path, 'utf8');
+    if (!pem.includes('BEGIN PUBLIC KEY')) {
+      return undefined;
+    }
+    const key = createPublicKey(pem);
+    const bits = key.asymmetricKeyDetails?.modulusLength ?? 0;
+    return key.asymmetricKeyType === 'rsa' && bits >= MIN_RSA_KEY_BITS
+      ? key
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const rsaPublicKeyFile = z
+  .string()
+  .min(1)
+  .transform((path, context) => {
+    const key = readRsaPublicKey(path);
+    if (!key) {
+      context.addIssue({
+        code: 'custom',
+        message: `must name a PEM RSA public key of at least ${MIN_RSA_KEY_BITS} bits`,
+      });
+      return z.NEVER;
+    }
+    return key;
+  });
 
 const uuidList = z
   .string()
@@ -22,7 +57,7 @@ const envSchema = z
     DB_MAX_CONNS: z.coerce.number().int().min(2).max(200).default(20),
     DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(100).default(10000),
     DB_LOCK_TIMEOUT_MS: z.coerce.number().int().min(100).default(5000),
-    JWT_SECRET: z.string().min(16),
+    JWT_PUBLIC_KEY_FILE: rsaPublicKeyFile,
     JWT_ISSUER: z.string().min(1).default('user-service'),
     PRODUCT_ADMIN_USER_IDS: uuidList,
     DEFAULT_CURRENCY: z
@@ -81,7 +116,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     dbMaxConns: values.DB_MAX_CONNS,
     dbStatementTimeoutMs: values.DB_STATEMENT_TIMEOUT_MS,
     dbLockTimeoutMs: values.DB_LOCK_TIMEOUT_MS,
-    jwtSecret: values.JWT_SECRET,
+    jwtPublicKey: values.JWT_PUBLIC_KEY_FILE,
     jwtIssuer: values.JWT_ISSUER,
     adminUserIds: new Set<string>(values.PRODUCT_ADMIN_USER_IDS),
     defaultCurrency: values.DEFAULT_CURRENCY,

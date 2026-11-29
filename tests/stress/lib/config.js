@@ -15,8 +15,7 @@ export const password = 'correct-horse-battery-staple';
 
 export const jsonHeaders = { 'Content-Type': 'application/json' };
 
-export const adminUserId = __ENV.STRESS_ADMIN_USER_ID || '';
-export const jwtSecret = __ENV.STRESS_JWT_SECRET || 'dev-secret-change-me';
+export const signedAdminToken = __ENV.STRESS_ADMIN_TOKEN || '';
 
 export function num(name, fallback) {
   const raw = __ENV[name];

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/rsa"
 	"fmt"
 	"os"
 	"strconv"
@@ -9,8 +10,6 @@ import (
 
 	"github.com/google/uuid"
 )
-
-const minJWTSecretLength = 16
 
 type Config struct {
 	Port          int
@@ -24,7 +23,7 @@ type Config struct {
 	KafkaProductOrderEventsTopic string
 	KafkaConsumerMaxAttempts     int
 
-	JWTSecret    string
+	JWTPublicKey *rsa.PublicKey
 	JWTIssuer    string
 	AdminUserIDs []uuid.UUID
 }
@@ -95,10 +94,11 @@ func Load() (Config, error) {
 		cfg.KafkaConsumerMaxAttempts = n
 	}
 
-	cfg.JWTSecret = os.Getenv("JWT_SECRET")
-	if len(cfg.JWTSecret) < minJWTSecretLength {
-		return Config{}, fmt.Errorf("JWT_SECRET must be set to at least %d characters", minJWTSecretLength)
+	key, err := loadRSAPublicKey(os.Getenv("JWT_PUBLIC_KEY_FILE"))
+	if err != nil {
+		return Config{}, fmt.Errorf("JWT_PUBLIC_KEY_FILE: %w", err)
 	}
+	cfg.JWTPublicKey = key
 
 	if v := os.Getenv("JWT_ISSUER"); v != "" {
 		cfg.JWTIssuer = v

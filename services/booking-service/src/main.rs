@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use axum::middleware::from_fn;
 use axum::routing::get;
+use jsonwebtoken::DecodingKey;
 use tokio_util::sync::CancellationToken;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
@@ -11,6 +12,13 @@ use booking_service::adapter::health_reporter::run_booking_health_reporter;
 use booking_service::adapter::http::{build_router, metrics, request_log, ApiDoc};
 use booking_service::app::{self, App, AppConfig};
 use booking_service::platform::{self, db};
+
+fn public_key_from_env(var: &str) -> DecodingKey {
+    let path = env::var(var).unwrap_or_else(|_| panic!("{var} must be set"));
+    let pem = std::fs::read(&path).unwrap_or_else(|e| panic!("{var}: cannot read {path}: {e}"));
+    DecodingKey::from_rsa_pem(&pem)
+        .unwrap_or_else(|e| panic!("{var}: {path} is not a PEM RSA public key: {e}"))
+}
 
 fn env_parse<T: std::str::FromStr>(key: &str, default: T) -> T {
     env::var(key)
@@ -33,7 +41,7 @@ async fn main() {
         .expect("failed to run database migrations");
 
     let config = AppConfig {
-        jwt_secret: env::var("JWT_SECRET").expect("JWT_SECRET must be set"),
+        jwt_public_key: public_key_from_env("JWT_PUBLIC_KEY_FILE"),
         jwt_issuer: env::var("JWT_ISSUER").unwrap_or_else(|_| "user-service".to_string()),
         kafka_brokers: env::var("KAFKA_BROKERS").expect("KAFKA_BROKERS must be set"),
         seat_reservation_topic: env::var("KAFKA_SEAT_RESERVATION_EVENTS_TOPIC")

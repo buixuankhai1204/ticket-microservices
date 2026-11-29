@@ -1,5 +1,6 @@
 use chrono::{Duration, Utc};
-use jsonwebtoken::{encode, EncodingKey, Header};
+use jsonwebtoken::errors::ErrorKind;
+use jsonwebtoken::{crypto, encode, Algorithm, DecodingKey, EncodingKey, Header};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -13,16 +14,37 @@ struct Claims {
     exp: usize,
 }
 
+#[derive(Clone)]
+pub struct JwtKeys {
+    pub signing: EncodingKey,
+    pub verification: DecodingKey,
+}
+
+impl JwtKeys {
+    pub fn from_pem(private: &[u8], public: &[u8]) -> Result<Self, jsonwebtoken::errors::Error> {
+        let keys = Self {
+            signing: EncodingKey::from_rsa_pem(private)?,
+            verification: DecodingKey::from_rsa_pem(public)?,
+        };
+        let probe = b"key pair check";
+        let signature = crypto::sign(probe, &keys.signing, Algorithm::RS256)?;
+        if !crypto::verify(&signature, probe, &keys.verification, Algorithm::RS256)? {
+            return Err(ErrorKind::InvalidSignature.into());
+        }
+        Ok(keys)
+    }
+}
+
 pub struct JwtTokenIssuer {
-    encoding_key: EncodingKey,
+    signing_key: EncodingKey,
     ttl: Duration,
     issuer: String,
 }
 
 impl JwtTokenIssuer {
-    pub fn new(secret: &str, ttl: Duration, issuer: String) -> Self {
+    pub fn new(signing_key: EncodingKey, ttl: Duration, issuer: String) -> Self {
         Self {
-            encoding_key: EncodingKey::from_secret(secret.as_bytes()),
+            signing_key,
             ttl,
             issuer,
         }
@@ -38,7 +60,7 @@ impl TokenIssuer for JwtTokenIssuer {
             exp: (Utc::now() + self.ttl).timestamp() as usize,
         };
 
-        encode(&Header::default(), &claims, &self.encoding_key)
+        encode(&Header::new(Algorithm::RS256), &claims, &self.signing_key)
             .map_err(|e| UserError::Token(e.to_string()))
     }
 }

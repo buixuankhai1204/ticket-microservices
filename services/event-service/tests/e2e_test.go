@@ -31,11 +31,11 @@ func admin(t *testing.T) string {
 	if err != nil {
 		t.Fatal("set E2E_EVENT_ADMIN_USER_ID to a user id listed in the running stack's EVENT_ADMIN_USER_IDS")
 	}
-	secret := os.Getenv("E2E_JWT_SECRET")
-	if secret == "" {
-		secret = "dev-secret-change-me"
+	key, err := common.ReadPrivateKey(os.Getenv("E2E_JWT_PRIVATE_KEY_FILE"))
+	if err != nil {
+		t.Fatalf("set E2E_JWT_PRIVATE_KEY_FILE to a copy of the running stack's private key: %v", err)
 	}
-	return common.Bearer(secret, id)
+	return common.Bearer(key, id)
 }
 
 func call(t *testing.T, method, url string, body any, authorization ...string) (int, []byte) {

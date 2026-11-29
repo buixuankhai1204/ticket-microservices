@@ -3,7 +3,12 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startTestApp, type TestApp } from './common/app.js';
-import { ADMIN_ID, USER_ID, signToken as token } from './common/auth.js';
+import {
+  ADMIN_ID,
+  USER_ID,
+  forgedTokens,
+  signToken as token,
+} from './common/auth.js';
 import * as seed from './common/seed.js';
 
 let ctx: TestApp;
@@ -51,6 +56,13 @@ describe('catalog', () => {
     expect(anonymous.body).toEqual({
       error: 'invalid or missing bearer token',
     });
+    for (const forged of await forgedTokens(ADMIN_ID)) {
+      await request(app.getHttpServer())
+        .post('/api/v1/products')
+        .set('Authorization', `Bearer ${forged}`)
+        .send(body)
+        .expect(401);
+    }
     await request(app.getHttpServer())
       .post('/api/v1/products')
       .set('Authorization', `Bearer ${await token(USER_ID)}`)

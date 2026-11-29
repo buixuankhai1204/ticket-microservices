@@ -16,6 +16,9 @@ services/**/dist/
 services/**/coverage/
 services/**/*.tsbuildinfo
 
+# local JWT key pair (scripts/gen-jwt-keys.sh)
+.jwt/
+
 # k6 stress runs
 tests/stress/.generated/
 

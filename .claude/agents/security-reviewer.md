@@ -45,8 +45,9 @@ Check, in priority order:
    while the origin list is `*`: Kong then echoes every `Origin` and lets that site send
    credentialed requests. Credentials need an explicit origin allowlist. Also flag a new route that should have the
    `jwt` plugin but doesn't, and a new JWT-issuing service with no matching `consumers[].
-   jwt_secrets` entry (its tokens will be rejected — or, worse, a stale entry with a shared
-   dev secret left in place for prod).
+   jwt_secrets` entry (its tokens will be rejected). Tokens are RS256 with generated keys:
+   flag a committed key, a return to a shared HS256 secret, a verifier that accepts another
+   algorithm, and any service other than user-service that mounts the private key.
 8. **Integer overflow in size/count limits** — a limit checked on a product of client-supplied
    integers (`rows * seats_per_row`, `qty * price`) wraps silently in Go `int` / Rust release
    builds, so the check passes and the later allocation or loop is unbounded. Require each

@@ -17,7 +17,7 @@ event and is run with `k6` directly. See [load-testing-view-event.md](load-testi
 
 Every scenario creates its own event, which only an admin may do. Put a user id in
 `EVENT_ADMIN_USER_IDS` in `.env`, recreate `event-service`, and export the same id as
-`STRESS_ADMIN_USER_ID`. The scripts sign the admin token themselves.
+`STRESS_ADMIN_USER_ID`. The wrapper signs the admin token with the stack's private key (it needs `openssl`).
 
 ```bash
 brew install k6
@@ -58,7 +58,8 @@ All are environment variables; every one is prefixed `STRESS_` so the docker fal
 | Variable | Default | Meaning |
 |---|---|---|
 | `STRESS_ADMIN_USER_ID` | required | User id that creates the test event; must be listed in the stack's `EVENT_ADMIN_USER_IDS` |
-| `STRESS_JWT_SECRET` | `dev-secret-change-me` | Signs that admin token; set it when the stack uses another `JWT_SECRET` |
+| `STRESS_JWT_PRIVATE_KEY_FILE` | read from the running `user-service` container | Private key the wrapper signs that admin token with; set it for a stack that is not this compose project |
+| `STRESS_ADMIN_TOKEN` | signed by the wrapper | A ready admin token; replaces the two variables above |
 | `STRESS_RATE` | smoke 20, contention 50 | Iterations per second (contention: peak booking attempts per second) |
 | `STRESS_DURATION` | smoke `1m`, soak `30m` | Length of the steady phase |
 | `STRESS_RAMP_UP` / `STRESS_HOLD` | `30s` / `1m` | Contention ramp and hold |

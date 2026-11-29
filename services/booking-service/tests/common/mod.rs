@@ -27,7 +27,6 @@ use testcontainers_modules::testcontainers::ImageExt;
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
-pub const JWT_SECRET: &str = "booking-test-secret";
 pub const JWT_ISSUER: &str = "booking-test-issuer";
 
 static KEEP_ALIVE: Mutex<Vec<Box<dyn Any + Send>>> = Mutex::new(Vec::new());
@@ -460,21 +459,84 @@ struct Claims {
     exp: i64,
 }
 
-pub fn token_with(sub: &str, secret: &str, issuer: &str, expires_in_secs: i64) -> String {
+pub fn token_with(sub: &str, keys: &TestKeys, issuer: &str, expires_in_secs: i64) -> String {
     jsonwebtoken::encode(
-        &jsonwebtoken::Header::default(),
+        &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256),
         &Claims {
             sub: sub.to_string(),
             iss: issuer.to_string(),
             exp: chrono::Utc::now().timestamp() + expires_in_secs,
         },
-        &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()),
+        &jsonwebtoken::EncodingKey::from_rsa_pem(&keys.private_pem).unwrap(),
     )
     .unwrap()
 }
 
+pub fn token_signed_with_the_public_key(sub: &str, issuer: &str) -> String {
+    jsonwebtoken::encode(
+        &jsonwebtoken::Header::default(),
+        &Claims {
+            sub: sub.to_string(),
+            iss: issuer.to_string(),
+            exp: chrono::Utc::now().timestamp() + 3600,
+        },
+        &jsonwebtoken::EncodingKey::from_secret(&jwt_keys().public_pem),
+    )
+    .unwrap()
+}
+
+pub struct TestKeys {
+    pub private_pem: Vec<u8>,
+    pub public_pem: Vec<u8>,
+}
+
+impl TestKeys {
+    pub fn generate() -> TestKeys {
+        let private_pem = openssl(
+            &[
+                "genpkey",
+                "-algorithm",
+                "RSA",
+                "-pkeyopt",
+                "rsa_keygen_bits:2048",
+            ],
+            &[],
+        );
+        let public_pem = openssl(&["pkey", "-pubout"], &private_pem);
+        TestKeys {
+            private_pem,
+            public_pem,
+        }
+    }
+}
+
+pub fn jwt_keys() -> &'static TestKeys {
+    static KEYS: std::sync::OnceLock<TestKeys> = std::sync::OnceLock::new();
+    KEYS.get_or_init(TestKeys::generate)
+}
+
+pub fn key_file(pem: &[u8]) -> String {
+    let path = std::env::temp_dir().join(format!("jwt-test-{}.pem", Uuid::new_v4()));
+    std::fs::write(&path, pem).unwrap();
+    path.to_str().unwrap().to_string()
+}
+
+fn openssl(args: &[&str], input: &[u8]) -> Vec<u8> {
+    let mut child = std::process::Command::new("openssl")
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("the tests need the openssl command");
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), input).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "openssl {args:?} failed");
+    output.stdout
+}
+
 pub fn token_for(user: Uuid) -> String {
-    token_with(&user.to_string(), JWT_SECRET, JWT_ISSUER, 3600)
+    token_with(&user.to_string(), jwt_keys(), JWT_ISSUER, 3600)
 }
 
 pub struct Api {

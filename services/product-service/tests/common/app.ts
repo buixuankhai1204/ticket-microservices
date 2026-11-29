@@ -1,7 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import type { Client } from 'pg';
-import { ADMIN_ID, JWT_ISSUER, JWT_SECRET } from './auth.js';
+import { ADMIN_ID, JWT_ISSUER, JWT_PUBLIC_KEY_FILE } from './auth.js';
 import { createTestDatabase, type TestDatabase } from './postgres.js';
 
 export interface TestApp {
@@ -25,7 +25,7 @@ const OUTBOX_TAP_SQL = `
 export async function startTestApp(): Promise<TestApp> {
   const database: TestDatabase = await createTestDatabase();
   process.env.DATABASE_URL = database.url;
-  process.env.JWT_SECRET = JWT_SECRET;
+  process.env.JWT_PUBLIC_KEY_FILE = JWT_PUBLIC_KEY_FILE;
   process.env.JWT_ISSUER = JWT_ISSUER;
   process.env.PRODUCT_ADMIN_USER_IDS = ADMIN_ID;
   process.env.LOG_LEVEL = 'silent';

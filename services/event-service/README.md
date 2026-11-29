@@ -4,7 +4,7 @@ Go microservice, port **8082**, gateway prefix **`/api/v1/events`** (`strip_path
 in `kong/kong.yml`, so this service handles the full prefix). Event browsing (`GET`) is
 public and rate-limited to 1000 req/min. Creating an event (`POST`) is a separate Kong
 route with the `jwt` plugin and a 60 req/min limit, and this service checks the token
-again itself: HS256 signature, issuer and expiry, then the `sub` claim must be listed in
+again itself: RS256 signature, issuer and expiry, then the `sub` claim must be listed in
 `EVENT_ADMIN_USER_IDS`. The second check also covers callers that reach port 8082 directly.
 
 It serves the read side of the catalogue: browse events (large or small — the size of an
@@ -35,7 +35,7 @@ step has them to call.
 | `DATABASE_URL` | yes | — |
 | `PORT` | no | `8082` |
 | `DB_MAX_CONNS` | no | `20` |
-| `JWT_SECRET` | yes, at least 16 characters | — |
+| `JWT_PUBLIC_KEY_FILE` | yes, a PEM RSA public key of at least 2048 bits | — |
 | `JWT_ISSUER` | no | `user-service` |
 | `EVENT_ADMIN_USER_IDS` | no | empty, so nobody can create events |
 

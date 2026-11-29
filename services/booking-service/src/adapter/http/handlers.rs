@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
+use jsonwebtoken::DecodingKey;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -22,7 +23,7 @@ pub struct AppState {
     pub list_bookings: ListBookingsUseCase,
     pub create_booking: CreateBookingUseCase,
     pub db_pool: DbPool,
-    pub jwt_secret: String,
+    pub jwt_decoding_key: DecodingKey,
     pub jwt_issuer: String,
 }
 

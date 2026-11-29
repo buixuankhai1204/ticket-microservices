@@ -130,7 +130,7 @@ Kong container.
 
 - `KONG_PROXY_BIND_IP=0.0.0.0` exposes the gateway to the network.
 - `HOST_BIND_IP` does the same for everything else. Leave it unset on any network you do
-  not fully trust, and change the default passwords and `JWT_SECRET` first.
+  not fully trust, and change the default passwords first.
 
 ## Quick start
 
@@ -230,9 +230,26 @@ reads it automatically. Every value has a sane local default baked into
 `docker-compose.yml`, so `docker compose up` works even with no `.env` at all. Two
 settings that must stay in sync:
 
-- `JWT_SECRET` / `JWT_ISSUER` — the secret and issuer `user-service` signs tokens
-  with must match the matching consumer entry in `kong/kong.yml`, or Kong rejects
-  every token on JWT-protected routes.
+- `JWT_ISSUER` — the issuer `user-service` puts in tokens must match the consumer
+  `key` in `kong/kong.yml`, or Kong rejects every token on JWT-protected routes.
+
+### Token signing keys
+
+Tokens are signed with RS256. On first start the `jwt-keys` one-shot creates a key pair
+in two volumes. Only `user-service` mounts the private key; the other services and Kong
+get the public key (`kong/start.sh` puts it into `kong/kong.yml`). Nothing secret is
+committed.
+
+To replace the keys, remove the stack's containers, delete both volumes and start again.
+Every token issued before that stops working.
+
+```bash
+docker compose down
+```
+
+```bash
+docker volume rm ticket-microservice-golang_jwt_private_key ticket-microservice-golang_jwt_public_key
+```
 
 `EVENT_ADMIN_USER_IDS`, `PRODUCT_ADMIN_USER_IDS`, `USER_ADMIN_USER_IDS` and
 `ANALYTICS_ADMIN_USER_IDS` list the user ids allowed to create events, to manage the
@@ -247,13 +264,19 @@ header it sets, or every client will count as the proxy.
 
 Point it at its own Postgres (Docker still runs the databases + Kafka):
 
+Create a local key pair once (needs `openssl`):
+
+```bash
+scripts/gen-jwt-keys.sh .jwt .jwt
+```
+
 ```bash
 docker compose up -d postgres-event
 cd services/event-service
 DATABASE_URL=postgres://event_service:event_service@localhost:5435/event_service \
 PORT=8082 \
 KAFKA_BROKERS=localhost:9094 \
-JWT_SECRET=dev-secret-change-me \
+JWT_PUBLIC_KEY_FILE=../../.jwt/jwt-public.pem \
 go run ./cmd
 ```
 
@@ -261,7 +284,8 @@ go run ./cmd
 docker compose up -d postgres-user
 cd services/user-service
 DATABASE_URL=postgres://user_service:user_service@localhost:5433/user_service \
-JWT_SECRET=dev-secret-change-me JWT_ISSUER=user-service \
+JWT_PRIVATE_KEY_FILE=../../.jwt/jwt-private.pem \
+JWT_PUBLIC_KEY_FILE=../../.jwt/jwt-public.pem \
 cargo run
 ```
 

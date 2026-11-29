@@ -41,7 +41,7 @@ func newService(t *testing.T) *service {
 		usecase.NewGetEventStatsUseCase(pool, repo),
 		usecase.NewGetUserRegistrationUseCase(pool, repo),
 	)
-	admin := httpadapter.NewAdminAuth(common.JWTSecret, common.JWTIssuer, []uuid.UUID{common.AdminID})
+	admin := httpadapter.NewAdminAuth(&common.JWTKey().PublicKey, common.JWTIssuer, []uuid.UUID{common.AdminID})
 	router := httpadapter.NewRouter(handler, httpadapter.NewHealthHandler(pool), admin,
 		httpadapter.RequestID(),
 		httpadapter.AccessLog(common.SilentLogger{}),
@@ -283,7 +283,7 @@ func TestAnalyticsAreReadableOnlyWithAnAdminToken(t *testing.T) {
 	for _, path := range []string{"/api/v1/analytics/users/" + userID.String(), "/api/v1/analytics/events/" + uuid.NewString()} {
 		anonymous, _ := http.NewRequest(http.MethodGet, s.url+path, nil)
 		anonymousStatus, _, anonymousBody := s.do(anonymous)
-		ownerStatus, _, ownerBody := s.get(path, "Authorization", common.Bearer(common.JWTSecret, userID))
+		ownerStatus, _, ownerBody := s.get(path, "Authorization", common.Bearer(common.JWTKey(), userID))
 		adminStatus, _, _ := s.get(path)
 
 		if anonymousStatus != http.StatusUnauthorized || ownerStatus != http.StatusForbidden || adminStatus != http.StatusOK {

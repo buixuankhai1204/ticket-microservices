@@ -24,11 +24,11 @@ func admin(t *testing.T) string {
 	if err != nil {
 		t.Fatal("set E2E_ANALYTICS_ADMIN_USER_ID to a user id listed in the running stack's ANALYTICS_ADMIN_USER_IDS")
 	}
-	secret := os.Getenv("E2E_JWT_SECRET")
-	if secret == "" {
-		secret = "dev-secret-change-me"
+	key, err := common.ReadPrivateKey(os.Getenv("E2E_JWT_PRIVATE_KEY_FILE"))
+	if err != nil {
+		t.Fatalf("set E2E_JWT_PRIVATE_KEY_FILE to a copy of the running stack's private key: %v", err)
 	}
-	return strings.TrimPrefix(common.Bearer(secret, id), "Bearer ")
+	return strings.TrimPrefix(common.Bearer(key, id), "Bearer ")
 }
 
 func gateway(t *testing.T) string {

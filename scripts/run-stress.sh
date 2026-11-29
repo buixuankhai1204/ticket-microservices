@@ -39,6 +39,25 @@ compose() {
   docker compose -f "$root/docker-compose.yml" "$@"
 }
 
+base64url() {
+  openssl base64 -A | tr '+/' '-_' | tr -d '='
+}
+
+sign_admin_token() {
+  local key header claims signature
+  if [[ -n "${STRESS_JWT_PRIVATE_KEY_FILE:-}" ]]; then
+    key="$(cat "$STRESS_JWT_PRIVATE_KEY_FILE")"
+  else
+    key="$(compose exec -T user-service cat /run/jwt-private/jwt-private.pem)"
+  fi
+  header="$(printf '{"alg":"RS256","typ":"JWT"}' | base64url)"
+  claims="$(printf '{"iss":"%s","sub":"%s","exp":%d}' "${JWT_ISSUER:-user-service}" \
+    "$STRESS_ADMIN_USER_ID" "$(($(date +%s) + 3600))" | base64url)"
+  signature="$(printf '%s.%s' "$header" "$claims" |
+    openssl dgst -sha256 -sign <(printf '%s\n' "$key") -binary | base64url)"
+  printf '%s.%s.%s' "$header" "$claims" "$signature"
+}
+
 kong_limit_header() {
   curl -sS -D - -o /dev/null "http://localhost:$kong_port/api/v1/events?limit=1" 2>/dev/null |
     tr -d '\r' | grep -i '^x-ratelimit-limit-minute:' || true
@@ -134,9 +153,13 @@ case "$command" in
     ;;
 esac
 
-if [[ -z "${STRESS_ADMIN_USER_ID:-}" ]]; then
-  echo "set STRESS_ADMIN_USER_ID to a user id listed in the stack's EVENT_ADMIN_USER_IDS" >&2
-  exit 2
+if [[ -z "${STRESS_ADMIN_TOKEN:-}" ]]; then
+  if [[ -z "${STRESS_ADMIN_USER_ID:-}" ]]; then
+    echo "set STRESS_ADMIN_USER_ID to a user id listed in the stack's EVENT_ADMIN_USER_IDS" >&2
+    exit 2
+  fi
+  STRESS_ADMIN_TOKEN="$(sign_admin_token)"
+  export STRESS_ADMIN_TOKEN
 fi
 
 trap 'exit 130' INT TERM

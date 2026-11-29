@@ -389,3 +389,53 @@ impl EmailGateway for ScriptedEmail {
         Ok(())
     }
 }
+
+pub struct TestKeys {
+    pub private_pem: Vec<u8>,
+    pub public_pem: Vec<u8>,
+}
+
+impl TestKeys {
+    pub fn generate() -> TestKeys {
+        let private_pem = openssl(
+            &[
+                "genpkey",
+                "-algorithm",
+                "RSA",
+                "-pkeyopt",
+                "rsa_keygen_bits:2048",
+            ],
+            &[],
+        );
+        let public_pem = openssl(&["pkey", "-pubout"], &private_pem);
+        TestKeys {
+            private_pem,
+            public_pem,
+        }
+    }
+}
+
+pub fn jwt_keys() -> &'static TestKeys {
+    static KEYS: std::sync::OnceLock<TestKeys> = std::sync::OnceLock::new();
+    KEYS.get_or_init(TestKeys::generate)
+}
+
+pub fn key_file(pem: &[u8]) -> String {
+    let path = std::env::temp_dir().join(format!("jwt-test-{}.pem", Uuid::new_v4()));
+    std::fs::write(&path, pem).unwrap();
+    path.to_str().unwrap().to_string()
+}
+
+fn openssl(args: &[&str], input: &[u8]) -> Vec<u8> {
+    let mut child = std::process::Command::new("openssl")
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("the tests need the openssl command");
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), input).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "openssl {args:?} failed");
+    output.stdout
+}

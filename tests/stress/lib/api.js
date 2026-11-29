@@ -1,8 +1,6 @@
 import http from 'k6/http';
-import crypto from 'k6/crypto';
-import encoding from 'k6/encoding';
 import { check, fail } from 'k6';
-import { urls, password, jsonHeaders, adminUserId, jwtSecret, num } from './config.js';
+import { urls, password, jsonHeaders, signedAdminToken, num } from './config.js';
 
 const SETUP_BATCH = num('STRESS_SETUP_BATCH', 10);
 const TOKEN_MAX_AGE_MS = 45 * 60 * 1000;
@@ -72,17 +70,10 @@ export function tokenFor(user) {
 }
 
 function adminToken() {
-  if (!adminUserId) {
-    fail("set STRESS_ADMIN_USER_ID to a user id listed in the stack's EVENT_ADMIN_USER_IDS");
+  if (!signedAdminToken) {
+    fail('run this through scripts/run-stress.sh, or set STRESS_ADMIN_TOKEN to an admin token');
   }
-  const segment = (value) => encoding.b64encode(JSON.stringify(value), 'rawurl');
-  const claims = {
-    iss: 'user-service',
-    sub: adminUserId,
-    exp: Math.floor(Date.now() / 1000) + 3600,
-  };
-  const body = `${segment({ alg: 'HS256', typ: 'JWT' })}.${segment(claims)}`;
-  return `${body}.${crypto.hmac('sha256', jwtSecret, body, 'base64rawurl')}`;
+  return signedAdminToken;
 }
 
 export function createEvent({ name, rows, seatsPerRow }) {

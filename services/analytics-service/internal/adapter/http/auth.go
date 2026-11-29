@@ -1,7 +1,8 @@
 package http
 
 import (
-	"crypto/hmac"
+	"crypto"
+	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -13,17 +14,17 @@ import (
 )
 
 type AdminAuth struct {
-	secret []byte
+	key    *rsa.PublicKey
 	issuer string
 	admins map[uuid.UUID]struct{}
 }
 
-func NewAdminAuth(secret, issuer string, adminIDs []uuid.UUID) *AdminAuth {
+func NewAdminAuth(key *rsa.PublicKey, issuer string, adminIDs []uuid.UUID) *AdminAuth {
 	admins := make(map[uuid.UUID]struct{}, len(adminIDs))
 	for _, id := range adminIDs {
 		admins[id] = struct{}{}
 	}
-	return &AdminAuth{secret: []byte(secret), issuer: issuer, admins: admins}
+	return &AdminAuth{key: key, issuer: issuer, admins: admins}
 }
 
 func (a *AdminAuth) Require(next http.HandlerFunc) http.HandlerFunc {
@@ -55,7 +56,7 @@ type tokenClaims struct {
 
 func (a *AdminAuth) authenticate(authorization string, now time.Time) (uuid.UUID, bool) {
 	scheme, token, found := strings.Cut(authorization, " ")
-	if !found || !strings.EqualFold(scheme, "Bearer") || len(a.secret) == 0 {
+	if !found || !strings.EqualFold(scheme, "Bearer") || a.key == nil {
 		return uuid.Nil, false
 	}
 	parts := strings.Split(token, ".")
@@ -64,7 +65,7 @@ func (a *AdminAuth) authenticate(authorization string, now time.Time) (uuid.UUID
 	}
 
 	var header tokenHeader
-	if !decodeSegment(parts[0], &header) || header.Algorithm != "HS256" {
+	if !decodeSegment(parts[0], &header) || header.Algorithm != "RS256" {
 		return uuid.Nil, false
 	}
 
@@ -72,9 +73,8 @@ func (a *AdminAuth) authenticate(authorization string, now time.Time) (uuid.UUID
 	if err != nil {
 		return uuid.Nil, false
 	}
-	mac := hmac.New(sha256.New, a.secret)
-	mac.Write([]byte(parts[0] + "." + parts[1]))
-	if !hmac.Equal(signature, mac.Sum(nil)) {
+	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	if rsa.VerifyPKCS1v15(a.key, crypto.SHA256, digest[:], signature) != nil {
 		return uuid.Nil, false
 	}
 
