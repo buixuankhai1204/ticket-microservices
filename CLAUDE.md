@@ -47,7 +47,10 @@ All routes use `strip_path: false`, so each service must handle the full `/api/v
 itself rather than expecting it stripped.
 
 Global plugins applied gateway-wide: `cors` (all origins, credentials enabled) and per-route
-`rate-limiting` (local policy, per-service limits as above).
+`rate-limiting` (local policy, per-service limits as above). Every `rate-limiting` plugin sets
+`limit_by: ip`: the `jwt` plugin maps all tokens to the one issuer consumer, so Kong's default
+(count per consumer) would give every logged-in user a single shared counter. Behind a proxy,
+set `KONG_TRUSTED_IPS` so Kong reads the client address from `KONG_REAL_IP_HEADER`.
 
 The stated intent (see `README.md`) is a mixed-language implementation — Rust and Go across
 the different services — rather than a single shared stack. When adding a service, confirm

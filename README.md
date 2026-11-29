@@ -207,6 +207,10 @@ settings that must stay in sync:
 create events and to manage the product catalog. Both are empty by default, so
 nobody can until you set them.
 
+Gateway rate limits are counted per client address. If a proxy or load balancer sits in
+front of Kong, set `KONG_TRUSTED_IPS` to its addresses, and `KONG_REAL_IP_HEADER` to the
+header it sets, or every client will count as the proxy.
+
 ## Running a single service outside Docker
 
 Point it at its own Postgres (Docker still runs the databases + Kafka):

@@ -431,6 +431,8 @@ services:
       KONG_ADMIN_ACCESS_LOG: /dev/stdout
       KONG_PROXY_ERROR_LOG: /dev/stderr
       KONG_ADMIN_ERROR_LOG: /dev/stderr
+      KONG_TRUSTED_IPS: ${KONG_TRUSTED_IPS:-}
+      KONG_REAL_IP_HEADER: ${KONG_REAL_IP_HEADER:-X-Real-IP}
     volumes:
       - ./kong/kong.yml:/kong/kong.yml:ro
     ports:
