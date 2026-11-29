@@ -89,7 +89,8 @@ step*. For a plain `http:` operation, go to step 1.
   to the DTO — not inline field copying. The axum handler extracts the request, calls the
   usecase, calls `.into()`, and maps domain error variants to status codes explicitly
   (`BookingError::SeatUnavailable` → `CONFLICT`; `NotFound` → `NOT_FOUND`; unmapped →
-  `INTERNAL_SERVER_ERROR`). Register the route on the exact `<METHOD> <path>` in `main.rs`.
+  `INTERNAL_SERVER_ERROR`, whose body is the fixed `internal server error` while the error is
+  logged, never returned). Register the route on the exact `<METHOD> <path>` in `main.rs`.
 - **Path check** — `<path>` must start with the prefix this service owns in `kong.yml`
   (`strip_path: false`). If Kong wouldn't route it here, stop and tell the user to add it to
   `kong.yml` first.

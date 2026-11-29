@@ -88,7 +88,8 @@ Never an unbounded result set.
   BookingResponse`) next to the DTO — not inline field copying. The handler decodes the
   request, calls the usecase, calls the mapper, maps domain errors to status codes
   explicitly (`errors.Is(err, domain.ErrSeatUnavailable)` → `409`; `domain.ErrNotFound` →
-  `404`; unmapped → `500`). Register the route on the exact `<METHOD> <path>` in the router.
+  `404`; unmapped → `500` with the fixed body `internal server error`, logging the error and
+  never returning `err.Error()`). Register the route on the exact `<METHOD> <path>` in the router.
 - **Path check** — `<path>` must start with the prefix this service owns in `kong.yml`
   (`strip_path: false`). If Kong wouldn't route it here, stop and tell the user to add it to
   `kong.yml` first.
