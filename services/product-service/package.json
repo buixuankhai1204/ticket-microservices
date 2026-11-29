@@ -61,7 +61,7 @@
     "oxlint": "^1.87.0",
     "prettier": "^3.9.10",
     "supertest": "^7.3.1",
-    "typescript": "^6.0.3",
+    "typescript": "^7.0.2",
     "unplugin-swc": "^2.0.0",
     "vitest": "^4.1.12"
   }
