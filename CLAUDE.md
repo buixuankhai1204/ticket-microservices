@@ -82,7 +82,9 @@ Every service (Go or Rust) follows Clean Architecture, dependencies pointing inw
   + `pgx`/`pgxpool` (or `sqlx`) for the handle; never imports `adapter`. Ports and the transactor are
   constructor-injected.
 - `adapter/http` — controllers/handlers and DTOs, translate transport at the edge, depend on
-  `usecase`'s public interface.
+  `usecase`'s public interface. A 5xx response carries a fixed message (`internal server
+  error`); the underlying error, which can name tables, constraints or connections, is only
+  logged.
 - `adapter/repository/postgres` — implements the `platform/port` `Repository` against Postgres;
   the only layer allowed to import the DB driver's query APIs. Every method runs on the
   transaction handle the `usecase` passes in and **never opens or commits its own transaction**;

@@ -377,7 +377,11 @@ async fn when_the_database_is_gone_events_fail_as_transient_and_readiness_report
     assert!(matches!(outcome, Outcome::Transient(_)), "{outcome:?}");
     assert_eq!(svc.api.get("/readyz", None).await.0, 503);
     assert_eq!(svc.api.get("/healthz", None).await.0, 200);
-    assert_eq!(svc.api.get("/api/v1/bookings", Some(&token)).await.0, 500);
+    let (status, body) = svc.api.get("/api/v1/bookings", Some(&token)).await;
+    assert_eq!(
+        (status, body),
+        (500, json!({ "error": "internal server error" }))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
