@@ -33,7 +33,14 @@ export function EventBanner({ event }: { event: TicketEvent }) {
             <PageHeading title={event.name} />
             <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
               <dt className="font-semibold">Venue</dt>
-              <dd className="break-words">{event.venue}</dd>
+              <dd className="break-words">
+                <Link
+                  to={`/?${new URLSearchParams({ q: event.venue })}`}
+                  className="underline focus-visible:outline-2 focus-visible:outline-white"
+                >
+                  {event.venue}
+                </Link>
+              </dd>
               <dt className="font-semibold">Starts</dt>
               <dd>{formatEventTime(event.starts_at)}</dd>
               <dt className="font-semibold">Ends</dt>
