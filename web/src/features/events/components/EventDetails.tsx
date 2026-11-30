@@ -1,4 +1,4 @@
-import { formatDateTime } from '@/shared/lib/dates';
+import { formatEventTime } from '@/shared/lib/dates';
 import type { TicketEvent } from '../api/events';
 
 export function EventDetails({ event }: { event: TicketEvent }) {
@@ -8,9 +8,9 @@ export function EventDetails({ event }: { event: TicketEvent }) {
         <dt className="font-semibold">Venue</dt>
         <dd className="break-words">{event.venue}</dd>
         <dt className="font-semibold">Starts</dt>
-        <dd>{formatDateTime(event.starts_at)}</dd>
+        <dd>{formatEventTime(event.starts_at)}</dd>
         <dt className="font-semibold">Ends</dt>
-        <dd>{formatDateTime(event.ends_at)}</dd>
+        <dd>{formatEventTime(event.ends_at)}</dd>
       </dl>
       {event.description && (
         <p className="break-words whitespace-pre-line">{event.description}</p>

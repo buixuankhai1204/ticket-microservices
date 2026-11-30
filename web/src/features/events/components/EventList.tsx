@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { formatDateTime } from '@/shared/lib/dates';
+import { formatEventTime } from '@/shared/lib/dates';
 import { Badge } from '@/shared/ui/Badge';
 import { cn } from '@/shared/ui/cn';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -65,7 +65,7 @@ export function EventList({
                 )}
                 <span className="text-sm break-words">{event.venue}</span>
                 <span className="text-sm text-slate-600">
-                  {formatDateTime(event.starts_at)}
+                  {formatEventTime(event.starts_at)}
                 </span>
               </Link>
             </li>
