@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
 import { server } from '@/shared/testing/server';
+import { emptyMenu } from './testing/emptyMenu';
 import { renderApp } from './testing/renderApp';
 
 const event = (id: string, name: string) => ({
@@ -55,6 +56,7 @@ describe('event list', () => {
 describe('event page', () => {
   it('opens from the list and says when an event does not exist', async () => {
     server.use(
+      emptyMenu(),
       http.get('*/api/v1/events', () =>
         HttpResponse.json({
           data: [event('event-1', 'Opening night')],

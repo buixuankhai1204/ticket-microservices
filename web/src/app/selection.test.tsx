@@ -5,12 +5,14 @@ import { describe, expect, it } from 'vitest';
 import { testSeat } from '@/features/seats/testing/seat';
 import { server } from '@/shared/testing/server';
 import { testToken } from '@/shared/testing/token';
+import { emptyMenu } from './testing/emptyMenu';
 import { renderApp } from './testing/renderApp';
 
 describe('seat selection', () => {
   it('stops at ten, survives sign in and drops a seat taken meanwhile', async () => {
     let firstSeatStatus = 'available';
     server.use(
+      emptyMenu(),
       http.get('*/api/v1/events/event-1', () =>
         HttpResponse.json({
           id: 'event-1',

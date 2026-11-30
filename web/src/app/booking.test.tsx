@@ -7,10 +7,12 @@ import { testSeat } from '@/features/seats/testing/seat';
 import { sessionStore } from '@/shared/session/sessionStore';
 import { server } from '@/shared/testing/server';
 import { testToken } from '@/shared/testing/token';
+import { emptyMenu } from './testing/emptyMenu';
 import { renderApp } from './testing/renderApp';
 
 function eventWithSeats() {
   server.use(
+    emptyMenu(),
     http.get('*/api/v1/events/event-1', () =>
       HttpResponse.json({
         id: 'event-1',
