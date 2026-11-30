@@ -53,20 +53,28 @@ export function EventsPage() {
     </label>
   );
 
-  if (query || when !== 'any') {
-    const title =
-      query || when === 'any' ? `Results for “${query}”` : dateTitles[when];
-    return (
-      <div className="flex flex-col gap-4">
-        <PageHeading title={title}>
+  const filtering = query !== '' || when !== 'any';
+  let title = 'Events';
+  if (query) {
+    title = `Results for “${query}”`;
+  } else if (when !== 'any') {
+    title = dateTitles[when];
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHeading title={title}>
+        {filtering && (
           <Link to="/" className={buttonClass('ghost')}>
             Clear filters
           </Link>
-        </PageHeading>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {dates}
-          {when === 'any' && upcomingOnly}
-        </div>
+        )}
+      </PageHeading>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {dates}
+        {query && when === 'any' && upcomingOnly}
+      </div>
+      {filtering ? (
         <EventSearch
           query={query}
           when={when}
@@ -74,27 +82,27 @@ export function EventsPage() {
           offset={offset}
           onOffsetChange={setOffset}
         />
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-6">
-      <PageHeading title="Events">{dates}</PageHeading>
-      {offset === 0 && <EventShowcase />}
-      <section aria-labelledby="all-heading" className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="all-heading" className="text-xl font-semibold">
-            All events
-          </h2>
-          {upcomingOnly}
+      ) : (
+        <div className="flex flex-col gap-6">
+          {offset === 0 && <EventShowcase />}
+          <section
+            aria-labelledby="all-heading"
+            className="flex flex-col gap-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 id="all-heading" className="text-xl font-semibold">
+                All events
+              </h2>
+              {upcomingOnly}
+            </div>
+            <EventList
+              upcoming={upcoming}
+              offset={offset}
+              onOffsetChange={setOffset}
+            />
+          </section>
         </div>
-        <EventList
-          upcoming={upcoming}
-          offset={offset}
-          onOffsetChange={setOffset}
-        />
-      </section>
+      )}
     </div>
   );
 }
