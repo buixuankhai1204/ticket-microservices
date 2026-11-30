@@ -10,6 +10,7 @@ const (
 	ReasonSeatUnavailable = "seat_unavailable"
 	ReasonSeatNotFound    = "seat_not_found"
 	ReasonEventNotFound   = "event_not_found"
+	ReasonEventEnded      = "event_ended"
 	ReasonUserCancelled   = "user_cancelled"
 )
 

@@ -103,7 +103,7 @@ async fn seat_outcomes_from_the_event_service_are_understood_by_the_booking_cons
                 "booking_id": term!(UUID_PATTERN, BOOKING_ID),
                 "ticketed_event_id": term!(UUID_PATTERN, TICKETED_EVENT_ID),
                 "seat_ids": each_like!(term!(UUID_PATTERN, SEAT_ID)),
-                "reason": term!("^(seat_unavailable|seat_not_found|event_not_found)$", "seat_unavailable"),
+                "reason": term!("^(seat_unavailable|seat_not_found|event_not_found|event_ended)$", "seat_unavailable"),
                 "failed_at": term!(TIMESTAMP_PATTERN, "2030-05-01T12:00:00Z")
             }));
             i

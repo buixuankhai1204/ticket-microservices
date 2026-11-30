@@ -4,6 +4,7 @@ const failureReasons: Record<string, string> = {
   seat_unavailable: 'Someone else took one of the seats first.',
   seat_not_found: 'One of the seats does not exist for this event.',
   event_not_found: 'The event no longer exists.',
+  event_ended: 'The event has already ended.',
   reservation_timeout: 'The seats could not be reserved in time.',
   confirm_failed: 'The booking could not be confirmed.',
   user_cancelled: 'You cancelled this booking.',
