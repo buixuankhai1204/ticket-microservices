@@ -3,19 +3,35 @@ import { ErrorState } from '@/shared/ui/ErrorState';
 import { Notice } from '@/shared/ui/Notice';
 import { Pagination } from '@/shared/ui/Pagination';
 import { RefreshError } from '@/shared/ui/RefreshError';
+import { SelectField } from '@/shared/ui/SelectField';
 import {
   EVENTS_PAGE_SIZE,
   MAX_EVENTS_SEARCHED,
   useAllEvents,
 } from '../api/events';
-import { matchesQuery, soonestFirst } from '../model/search';
-import { happensWithin, type When } from '../model/when';
+import { matchesQuery } from '../model/search';
+import {
+  groupEvents,
+  readSort,
+  SORT_OPTIONS,
+  sortEvents,
+  type Sort,
+} from '../model/sorting';
+import {
+  happensBetween,
+  happensWithin,
+  type DateRange,
+  type When,
+} from '../model/when';
 import { EventGridSkeleton } from './EventGrid';
 import { EventRow } from './EventRow';
 
 interface EventSearchProps {
   query: string;
   when: When;
+  range: DateRange;
+  sort: Sort;
+  onSortChange: (sort: Sort) => void;
   upcoming: boolean;
   offset: number;
   onOffsetChange: (offset: number) => void;
@@ -24,12 +40,15 @@ interface EventSearchProps {
 export function EventSearch({
   query,
   when,
+  range,
+  sort,
+  onSortChange,
   upcoming,
   offset,
   onOffsetChange,
 }: EventSearchProps) {
   const { data, error, isPending, refetch } = useAllEvents(
-    upcoming || when !== 'any',
+    upcoming || (when !== 'any' && when !== 'range'),
   );
 
   if (isPending) {
@@ -39,10 +58,15 @@ export function EventSearch({
     return <ErrorState error={error} onRetry={() => refetch()} />;
   }
 
-  const found = soonestFirst(
+  const found = sortEvents(
     data.events.filter(
-      (event) => matchesQuery(event, query) && happensWithin(event, when),
+      (event) =>
+        matchesQuery(event, query) &&
+        (when === 'range'
+          ? happensBetween(event, range)
+          : happensWithin(event, when)),
     ),
+    sort,
   );
   const total = found.length;
 
@@ -61,9 +85,19 @@ export function EventSearch({
           events were searched.
         </Notice>
       )}
-      <output className="text-sm text-slate-600">
-        {total} {total === 1 ? 'event' : 'events'} found
-      </output>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <output className="text-sm text-slate-600">
+          {total} {total === 1 ? 'event' : 'events'} found
+        </output>
+        <div className="w-44">
+          <SelectField
+            label="Sort by"
+            value={sort}
+            onChange={(change) => onSortChange(readSort(change.target.value))}
+            options={[...SORT_OPTIONS]}
+          />
+        </div>
+      </div>
       {total === 0 ? (
         <EmptyState
           title={
@@ -73,13 +107,22 @@ export function EventSearch({
           Try other dates, a shorter search or another venue.
         </EmptyState>
       ) : (
-        <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
-          {found.slice(offset, offset + EVENTS_PAGE_SIZE).map((event) => (
-            <li key={event.id}>
-              <EventRow event={event} />
-            </li>
-          ))}
-        </ul>
+        groupEvents(found.slice(offset, offset + EVENTS_PAGE_SIZE), sort).map(
+          (group) => (
+            <div key={group.events[0]?.id} className="flex flex-col gap-2">
+              {group.title && (
+                <h2 className="text-lg font-semibold">{group.title}</h2>
+              )}
+              <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                {group.events.map((event) => (
+                  <li key={event.id}>
+                    <EventRow event={event} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ),
+        )
       )}
       <Pagination
         page={{
