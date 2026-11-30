@@ -22,7 +22,7 @@ thiserror = "2"
 argon2 = "0.5"
 jsonwebtoken = { version = "10", features = ["aws_lc_rs"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-utoipa = { version = "4", features = ["axum_extras", "uuid"] }
+utoipa = { version = "6", features = ["axum_extras", "uuid"] }
 utoipa-swagger-ui = { version = "10", features = ["axum"] }
 
 [dev-dependencies]
