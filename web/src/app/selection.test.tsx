@@ -19,8 +19,8 @@ describe('seat selection', () => {
           name: 'Opening night',
           description: '',
           venue: 'Hall',
-          starts_at: '2027-01-01T19:00:00Z',
-          ends_at: '2027-01-01T21:00:00Z',
+          starts_at: '2099-01-01T19:00:00Z',
+          ends_at: '2099-01-01T21:00:00Z',
         }),
       ),
       http.get('*/api/v1/events/event-1/seats', () =>
