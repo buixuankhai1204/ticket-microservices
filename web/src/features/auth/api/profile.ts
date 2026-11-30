@@ -1,8 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { z } from 'zod';
 import { request } from '@/shared/api/http';
-
-const userSchema = z.object({ id: z.string(), email: z.string() });
+import { userSchema } from '@/shared/users/user';
 
 export function useUser(userId: string) {
   return useQuery({
