@@ -1,20 +1,26 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useRef, type ChangeEvent } from 'react';
 import { useForm } from 'react-hook-form';
 import { isOutcomeUnknown } from '@/shared/api/errors';
 import type { Product } from '@/shared/catalog/product';
+import { toAmount } from '@/shared/lib/amount';
 import { Button } from '@/shared/ui/Button';
 import { Notice } from '@/shared/ui/Notice';
 import { SelectField } from '@/shared/ui/SelectField';
 import { TextField } from '@/shared/ui/TextField';
-import { adjustStock, setStock, type Inventory } from '../api/inventory';
+import {
+  adjustStock,
+  setStock,
+  type Inventory,
+  type InventoryEntry,
+} from '../api/inventory';
 import { adjustStockSchema, setStockSchema } from '../model/stockForms';
 import { AdminError } from './AdminError';
 
 interface StockFormProps {
   eventId: string;
-  products: Product[];
+  entries: InventoryEntry[];
   onChanged: () => void;
 }
 
@@ -78,12 +84,38 @@ function Outcome({
   ) : null;
 }
 
-export function SetStockForm({ eventId, products, onChanged }: StockFormProps) {
+function currentValues(entry: InventoryEntry | undefined) {
+  if (!entry) {
+    return { total: '', price: '', status: 'active' as const };
+  }
+  return {
+    total: String(entry.stock_total),
+    price:
+      entry.price_minor === null
+        ? ''
+        : toAmount(entry.price_minor, entry.product.currency),
+    status: entry.status,
+  };
+}
+
+export function SetStockForm({
+  eventId,
+  entries,
+  sellable,
+  onChanged,
+}: StockFormProps & { sellable: Product[] }) {
+  const byId = new Map(
+    [...sellable, ...entries.map((entry) => entry.product)].map((product) => [
+      product.id,
+      product,
+    ]),
+  );
   const currencyOf = (productId: string) =>
-    products.find((product) => product.id === productId)?.currency ?? 'USD';
+    byId.get(productId)?.currency ?? 'USD';
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(setStockSchema(currencyOf)),
@@ -117,12 +149,22 @@ export function SetStockForm({ eventId, products, onChanged }: StockFormProps) {
       <h2 className="font-semibold">Set stock and price</h2>
       <p className="text-sm text-slate-600">
         Adds the product to the event, or replaces its total stock and price.
+        Choosing a product already on the event fills in its current values.
       </p>
       <SelectField
         label="Product"
-        options={productOptions(products)}
+        options={productOptions([...byId.values()])}
         error={errors.productId?.message}
-        {...register('productId')}
+        {...register('productId', {
+          onChange: (picked: ChangeEvent<HTMLSelectElement>) => {
+            const current = currentValues(
+              entries.find((entry) => entry.product_id === picked.target.value),
+            );
+            setValue('total', current.total);
+            setValue('price', current.price);
+            setValue('status', current.status);
+          },
+        })}
       />
       <TextField
         label="Total stock"
@@ -155,7 +197,7 @@ export function SetStockForm({ eventId, products, onChanged }: StockFormProps) {
 
 export function AdjustStockForm({
   eventId,
-  products,
+  entries,
   onChanged,
 }: StockFormProps) {
   const {
@@ -193,7 +235,7 @@ export function AdjustStockForm({
       </p>
       <SelectField
         label="Product"
-        options={productOptions(products)}
+        options={productOptions(entries.map((entry) => entry.product))}
         error={errors.productId?.message}
         {...register('productId')}
       />
