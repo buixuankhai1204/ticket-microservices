@@ -64,6 +64,12 @@ describe('event page', () => {
       http.get('*/api/v1/events/event-1', () =>
         HttpResponse.json(event('event-1', 'Opening night')),
       ),
+      http.get('*/api/v1/events/event-1/seats', () =>
+        HttpResponse.json({
+          data: [],
+          pagination: { limit: 100, offset: 0, total: 5000, has_more: true },
+        }),
+      ),
       http.get('*/api/v1/events/gone', () =>
         HttpResponse.json({ error: 'not found' }, { status: 404 }),
       ),
@@ -77,6 +83,7 @@ describe('event page', () => {
       await screen.findByRole('heading', { name: 'Opening night' }),
     ).toBeVisible();
     expect(screen.getByText('Doors at <b>18:00</b>')).toBeVisible();
+    expect(await screen.findByText(/This venue has 5,000 seats/)).toBeVisible();
 
     await router.navigate('/events/gone');
     expect(

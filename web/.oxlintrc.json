@@ -8,7 +8,11 @@
   "rules": {
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "error",
-    "react/react-in-jsx-scope": "off"
+    "react/react-in-jsx-scope": "off",
+    "jsx-a11y/no-noninteractive-element-to-interactive-role": [
+      "error",
+      { "table": ["grid"] }
+    ]
   },
   "env": {
     "browser": true
