@@ -14,7 +14,7 @@ import { orderKeys, placeOrderOnceConfirmed, type Order } from '../api/orders';
 import {
   canAdd,
   cartLines,
-  cartTotals,
+  cartTotal,
   changeQuantity,
   MAX_ORDER_LINES,
   type Cart,
@@ -81,6 +81,9 @@ export function OrderComposer({
   }
 
   const lines = cartLines(cart, items);
+  const currency = lines[0]?.item.currency;
+  const mixedMenu =
+    currency !== undefined && items.some((item) => item.currency !== currency);
 
   const change = (item: MenuItem, by: 1 | -1) => {
     order.reset();
@@ -141,6 +144,12 @@ export function OrderComposer({
           An order can hold up to {MAX_ORDER_LINES} different items.
         </Notice>
       )}
+      {mixedMenu && (
+        <Notice>
+          An order uses one currency. Order items priced in another currency
+          separately.
+        </Notice>
+      )}
       {order.error && !isOutcomeUnknown(order.error) && (
         <ErrorState
           error={order.error}
@@ -158,11 +167,9 @@ export function OrderComposer({
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="font-semibold">
-          {lines.length === 0
+          {currency === undefined
             ? 'Your order is empty.'
-            : `Order total: ${cartTotals(lines)
-                .map(([currency, minor]) => formatMoney(minor, currency))
-                .join(' + ')}`}
+            : `Order total: ${formatMoney(cartTotal(lines), currency)}`}
         </p>
         <Button
           disabled={lines.length === 0 || order.isPending}

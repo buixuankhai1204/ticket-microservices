@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { testMenuItem } from '../testing/menu';
-import { cartLines, changeQuantity, type Cart } from './cart';
+import { canAdd, cartLines, changeQuantity, type Cart } from './cart';
 
 const items = Array.from({ length: 21 }, (_, index) =>
   testMenuItem(`item-${index}`),
@@ -25,6 +25,20 @@ describe('cart', () => {
 
     expect(Object.keys(cart)).toHaveLength(20);
     expect(cart['item-20']).toBeUndefined();
+  });
+
+  it('keeps an order to one currency', () => {
+    const menu = [
+      testMenuItem('cola'),
+      testMenuItem('wine', { currency: 'EUR' }),
+    ];
+    const [cola, wine] = menu as [(typeof menu)[0], (typeof menu)[0]];
+
+    const cart = changeQuantity({}, menu, cola, 1);
+
+    expect(canAdd(cart, menu, wine)).toBe(false);
+    expect(changeQuantity(cart, menu, wine, 1)).toEqual({ cola: 1 });
+    expect(canAdd(changeQuantity(cart, menu, cola, -1), menu, wine)).toBe(true);
   });
 
   it('follows the stock when the menu changes', () => {
