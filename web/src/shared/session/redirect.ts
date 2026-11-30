@@ -2,6 +2,10 @@ export function loginPath(next: string): string {
   return `/login?${new URLSearchParams({ next })}`;
 }
 
+export function registerPath(next: string): string {
+  return `/register?${new URLSearchParams({ next })}`;
+}
+
 export function safeNext(next: string | null): string {
   if (!next?.startsWith('/')) {
     return '/';
