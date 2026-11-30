@@ -104,7 +104,7 @@ fn token_signed_with_the_public_key(user_id: Uuid) -> String {
     encode(
         &Header::default(),
         &claims,
-        &EncodingKey::from_secret(&jwt_keys().public_pem),
+        &EncodingKey::from_secret(&jwt_keys().public_pem).unwrap(),
     )
     .unwrap()
 }

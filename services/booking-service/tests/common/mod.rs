@@ -480,7 +480,7 @@ pub fn token_signed_with_the_public_key(sub: &str, issuer: &str) -> String {
             iss: issuer.to_string(),
             exp: chrono::Utc::now().timestamp() + 3600,
         },
-        &jsonwebtoken::EncodingKey::from_secret(&jwt_keys().public_pem),
+        &jsonwebtoken::EncodingKey::from_secret(&jwt_keys().public_pem).unwrap(),
     )
     .unwrap()
 }
