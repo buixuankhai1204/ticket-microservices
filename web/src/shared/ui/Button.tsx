@@ -7,6 +7,10 @@ const variants = {
     'border border-slate-300 bg-white text-slate-900 hover:bg-slate-100',
   danger: 'bg-red-700 text-white hover:bg-red-800',
   ghost: 'text-indigo-800 hover:bg-indigo-50',
+  inverse:
+    'bg-white text-brand-950 hover:bg-brand-50 focus-visible:outline-white',
+  outlineInverse:
+    'border border-white/50 text-white hover:bg-white/10 focus-visible:outline-white',
 } as const;
 
 export type ButtonVariant = keyof typeof variants;

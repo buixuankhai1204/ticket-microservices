@@ -1,1 +1,9 @@
 @import 'tailwindcss';
+
+@theme {
+  --color-brand-50: var(--color-indigo-50);
+  --color-brand-200: var(--color-indigo-200);
+  --color-brand-700: var(--color-indigo-700);
+  --color-brand-800: var(--color-indigo-800);
+  --color-brand-950: var(--color-indigo-950);
+}

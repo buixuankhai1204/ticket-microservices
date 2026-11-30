@@ -54,6 +54,42 @@ describe('event list', () => {
   });
 });
 
+describe('event search', () => {
+  it('searches every page from the header and can be cleared', async () => {
+    const names = ['Jazz night', 'Rock night'];
+    server.use(
+      http.get('*/api/v1/events', ({ request }) => {
+        const offset = Number(new URL(request.url).searchParams.get('offset'));
+        return HttpResponse.json({
+          data: [event(`event-${offset}`, names[offset / 100] ?? 'Other')],
+          pagination: {
+            limit: 100,
+            offset,
+            total: 101,
+            has_more: offset === 0,
+          },
+        });
+      }),
+    );
+    const { router } = renderApp('/bookings/none');
+    const user = userEvent.setup();
+
+    const box = await screen.findByRole('searchbox', { name: 'Search events' });
+    await user.type(box, 'rock{Enter}');
+
+    expect(await screen.findByText('1 event found')).toBeVisible();
+    expect(screen.getByText('Rock night')).toBeVisible();
+    expect(screen.queryByText('Jazz night')).not.toBeInTheDocument();
+    expect(router.state.location.search).toBe('?q=rock');
+
+    await user.click(screen.getByRole('link', { name: 'Clear search' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Events' }),
+    ).toBeVisible();
+    expect(box).toHaveValue('');
+  });
+});
+
 describe('event page', () => {
   it('opens from the list and says when an event does not exist', async () => {
     server.use(

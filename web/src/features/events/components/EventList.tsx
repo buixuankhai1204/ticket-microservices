@@ -1,6 +1,3 @@
-import { Link } from 'react-router';
-import { formatEventTime } from '@/shared/lib/dates';
-import { Badge } from '@/shared/ui/Badge';
 import { cn } from '@/shared/ui/cn';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorState } from '@/shared/ui/ErrorState';
@@ -8,7 +5,7 @@ import { Pagination } from '@/shared/ui/Pagination';
 import { RefreshError } from '@/shared/ui/RefreshError';
 import { LoadingState } from '@/shared/ui/Skeleton';
 import { useEventList } from '../api/events';
-import { hasEnded } from '../model/ended';
+import { EventCard } from './EventCard';
 
 interface EventListProps {
   upcoming: boolean;
@@ -53,21 +50,7 @@ export function EventList({
         >
           {data.data.map((event) => (
             <li key={event.id} className="min-w-0">
-              <Link
-                to={`/events/${event.id}`}
-                className="flex h-full flex-col gap-1 rounded-lg border border-slate-200 bg-white p-4 hover:border-indigo-700 focus-visible:outline-2 focus-visible:outline-indigo-700"
-              >
-                <span className="font-semibold break-words">{event.name}</span>
-                {hasEnded(event) && (
-                  <span>
-                    <Badge tone="neutral">Ended</Badge>
-                  </span>
-                )}
-                <span className="text-sm break-words">{event.venue}</span>
-                <span className="text-sm text-slate-600">
-                  {formatEventTime(event.starts_at)}
-                </span>
-              </Link>
+              <EventCard event={event} />
             </li>
           ))}
         </ul>
