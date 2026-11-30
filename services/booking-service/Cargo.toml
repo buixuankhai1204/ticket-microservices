@@ -26,5 +26,5 @@ utoipa-swagger-ui = { version = "10", features = ["axum"] }
 [dev-dependencies]
 mockall = "0.13"
 pact_consumer = "1.4"
-reqwest = { version = "0.12", default-features = false, features = ["json"] }
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
 testcontainers-modules = { version = "0.15", features = ["postgres", "kafka"] }
