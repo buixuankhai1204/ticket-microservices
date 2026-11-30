@@ -1,6 +1,8 @@
 import { Link } from 'react-router';
+import { hasStatus } from '@/shared/api/errors';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Pagination } from '@/shared/ui/Pagination';
+import { RefreshError } from '@/shared/ui/RefreshError';
 import { LoadingState } from '@/shared/ui/Skeleton';
 import { Table } from '@/shared/ui/Table';
 import { useUserList } from '../api/users';
@@ -17,12 +19,19 @@ export function UserTable({ offset, onOffsetChange }: UserTableProps) {
   if (isPending) {
     return <LoadingState label="Loading users" />;
   }
-  if (error) {
+  if (!data || hasStatus(error, 403)) {
     return <AdminError error={error} onRetry={() => refetch()} />;
   }
 
   return (
     <div className="flex flex-col gap-4">
+      {error && (
+        <RefreshError
+          what="The user list"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      )}
       {data.data.length === 0 ? (
         <EmptyState title="No users on this page" />
       ) : (

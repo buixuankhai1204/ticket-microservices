@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { hasStatus } from '@/shared/api/errors';
 import { EmptyState } from '@/shared/ui/EmptyState';
+import { RefreshError } from '@/shared/ui/RefreshError';
 import { LoadingState } from '@/shared/ui/Skeleton';
 import { AdminError } from './AdminError';
 
@@ -24,10 +25,20 @@ export function AnalyticsResult<T>({
   if (hasStatus(query.error, 404)) {
     return <EmptyState title="No data yet" />;
   }
-  if (!query.data || query.error) {
-    return (
-      <AdminError error={query.error} onRetry={() => void query.refetch()} />
-    );
+  const retry = () => void query.refetch();
+  if (!query.data || hasStatus(query.error, 403)) {
+    return <AdminError error={query.error} onRetry={retry} />;
   }
-  return children(query.data);
+  return (
+    <>
+      {Boolean(query.error) && (
+        <RefreshError
+          what="These figures"
+          error={query.error}
+          onRetry={retry}
+        />
+      )}
+      {children(query.data)}
+    </>
+  );
 }

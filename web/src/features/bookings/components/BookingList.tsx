@@ -5,6 +5,7 @@ import { buttonClass } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { Pagination } from '@/shared/ui/Pagination';
+import { RefreshError } from '@/shared/ui/RefreshError';
 import { LoadingState } from '@/shared/ui/Skeleton';
 import { Table } from '@/shared/ui/Table';
 import { useBookingList } from '../api/useBookingList';
@@ -26,12 +27,19 @@ export function BookingList({
   if (isPending) {
     return <LoadingState label="Loading your bookings" />;
   }
-  if (error) {
+  if (!data) {
     return <ErrorState error={error} onRetry={() => refetch()} />;
   }
 
   return (
     <div className="flex flex-col gap-4">
+      {error && (
+        <RefreshError
+          what="Your bookings"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      )}
       {data.pagination.total === 0 ? (
         <EmptyState title="You have no bookings yet">
           <Link to="/" className={buttonClass()}>

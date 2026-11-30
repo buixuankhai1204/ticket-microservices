@@ -1,9 +1,11 @@
 import { Link } from 'react-router';
+import { hasStatus } from '@/shared/api/errors';
 import { categoryNames } from '@/shared/catalog/product';
 import { formatMoney } from '@/shared/lib/money';
 import { Badge } from '@/shared/ui/Badge';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Pagination } from '@/shared/ui/Pagination';
+import { RefreshError } from '@/shared/ui/RefreshError';
 import { LoadingState } from '@/shared/ui/Skeleton';
 import { Table } from '@/shared/ui/Table';
 import { useProductList, type ProductFilter } from '../api/products';
@@ -20,12 +22,19 @@ export function ProductTable({ filter, onOffsetChange }: ProductTableProps) {
   if (isPending) {
     return <LoadingState label="Loading products" />;
   }
-  if (error) {
+  if (!data || hasStatus(error, 403)) {
     return <AdminError error={error} onRetry={() => refetch()} />;
   }
 
   return (
     <div className="flex flex-col gap-4">
+      {error && (
+        <RefreshError
+          what="The product list"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      )}
       {data.data.length === 0 ? (
         <EmptyState title="No products match" />
       ) : (

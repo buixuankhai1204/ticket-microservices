@@ -4,6 +4,7 @@ import { formatMoney } from '@/shared/lib/money';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { Pagination } from '@/shared/ui/Pagination';
+import { RefreshError } from '@/shared/ui/RefreshError';
 import { LoadingState } from '@/shared/ui/Skeleton';
 import { Table } from '@/shared/ui/Table';
 import { useOrderList } from '../api/orders';
@@ -20,12 +21,19 @@ export function OrderList({ offset, onOffsetChange }: OrderListProps) {
   if (isPending) {
     return <LoadingState label="Loading your orders" />;
   }
-  if (error) {
+  if (!data) {
     return <ErrorState error={error} onRetry={() => refetch()} />;
   }
 
   return (
     <div className="flex flex-col gap-4">
+      {error && (
+        <RefreshError
+          what="Your orders"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      )}
       {data.pagination.total === 0 ? (
         <EmptyState title="You have no orders yet">
           Order from a confirmed booking.
