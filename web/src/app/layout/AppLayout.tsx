@@ -6,6 +6,8 @@ import {
   useNavigation,
 } from 'react-router';
 import { cn } from '@/shared/ui/cn';
+import { AccountMenu } from './AccountMenu';
+import { useExpiryRedirect } from './useExpiryRedirect';
 
 const links = [
   { to: '/', label: 'Events' },
@@ -15,6 +17,7 @@ const links = [
 
 export function AppLayout() {
   const navigation = useNavigation();
+  useExpiryRedirect();
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -51,6 +54,7 @@ export function AppLayout() {
               ))}
             </ul>
           </nav>
+          <AccountMenu />
         </div>
       </header>
       {navigation.state === 'loading' && (
