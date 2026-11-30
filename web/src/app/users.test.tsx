@@ -35,6 +35,9 @@ describe('user list', () => {
     const { router } = renderApp('/admin/users');
 
     expect(await screen.findByText('at-0@example.com')).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'Registration of at-0@example.com' }),
+    ).toHaveAttribute('href', '/admin/analytics?user=user-0');
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 
     expect(await screen.findByText('at-20@example.com')).toBeVisible();
