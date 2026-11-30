@@ -24,6 +24,9 @@ export function useVenueSeats(eventId: string) {
   }
   const section = large ? (chosen ?? opening?.name) : undefined;
   const sectionSeats = useSectionSeats(eventId, section);
+  const [focus, setFocus] = useState<string>();
+  const shownSeats =
+    (large ? sectionSeats.data?.seats : map.data?.seats) ?? undefined;
 
   return {
     map,
@@ -33,8 +36,12 @@ export function useVenueSeats(eventId: string) {
     section,
     chooseSection: setChosen,
     sectionSeats,
-    shownSeats:
-      (large ? sectionSeats.data?.seats : map.data?.seats) ?? undefined,
+    shownSeats,
+    focus,
+    setFocus,
+    visibleSeats: focus
+      ? shownSeats?.filter((seat) => seat.section === focus)
+      : shownSeats,
   };
 }
 
