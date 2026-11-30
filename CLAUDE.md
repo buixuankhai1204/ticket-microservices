@@ -391,7 +391,8 @@ web/src/
 - Import from the source module (no `index.ts` barrel files); keep feature code in its feature
   and move it to `shared/` only when a second feature needs it.
 - **Checks:** in `web/`, `npm run lint` (oxlint + boundaries), `format:check` (prettier),
-  `typecheck`, `test` (vitest) and `build`.
+  `typecheck`, `test` (vitest), `build` and `check:bundle` (first-load JavaScript under
+  180 kB gzip). `.github/workflows/web.yml` runs all of them on pull requests that touch `web/`.
 - Tests follow the same rule as the services: few and high-value, next to the code.
 - **Serving:** `npm run dev` proxies `/api` to Kong on `localhost:8000` (`API_PROXY_TARGET`
   overrides it). Compose builds `web/Dockerfile` (nginx) and Kong serves it on `/`, so the app

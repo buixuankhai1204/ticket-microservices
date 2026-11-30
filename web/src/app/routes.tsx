@@ -23,6 +23,12 @@ const pages: RouteObject[] = [
       Component: (await import('./pages/OrdersPage')).OrdersPage,
     }),
   },
+  {
+    path: 'login',
+    lazy: async () => ({
+      Component: (await import('./pages/LoginPage')).LoginPage,
+    }),
+  },
   { path: '*', Component: NotFoundPage },
 ];
 
