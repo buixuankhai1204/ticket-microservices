@@ -9,7 +9,7 @@ import { EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { Notice } from '@/shared/ui/Notice';
 import { LoadingState } from '@/shared/ui/Skeleton';
-import { menuKey, useEventMenu } from '../api/menu';
+import { menuKey, useEventMenu, type MenuItem } from '../api/menu';
 import { orderKeys, placeOrderOnceConfirmed, type Order } from '../api/orders';
 import {
   canAdd,
@@ -82,6 +82,11 @@ export function OrderComposer({
 
   const lines = cartLines(cart, items);
 
+  const change = (item: MenuItem, by: 1 | -1) => {
+    order.reset();
+    setCart(changeQuantity(cart, items, item, by));
+  };
+
   const submit = () => {
     if (!sent.current) {
       sent.current = true;
@@ -109,7 +114,7 @@ export function OrderComposer({
                 variant="secondary"
                 aria-label={`Remove one ${item.product.name}`}
                 disabled={quantity === 0 || order.isPending}
-                onClick={() => setCart(changeQuantity(cart, items, item, -1))}
+                onClick={() => change(item, -1)}
               >
                 −
               </Button>
@@ -123,7 +128,7 @@ export function OrderComposer({
                 variant="secondary"
                 aria-label={`Add one ${item.product.name}`}
                 disabled={!canAdd(cart, items, item) || order.isPending}
-                onClick={() => setCart(changeQuantity(cart, items, item, 1))}
+                onClick={() => change(item, 1)}
               >
                 +
               </Button>

@@ -48,10 +48,11 @@ export function BookButton({
     }
   };
   const busy = booking.isPending || booking.isSuccess;
+  const aboutTheseSeats = booking.variables?.seatIds.join() === seatIds.join();
 
   return (
     <div className="flex flex-col items-start gap-2">
-      {booking.error && !isOutcomeUnknown(booking.error) && (
+      {booking.error && aboutTheseSeats && !isOutcomeUnknown(booking.error) && (
         <ErrorState
           error={booking.error}
           message={describeBookingError(booking.error)}
