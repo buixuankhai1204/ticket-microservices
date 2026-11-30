@@ -3,6 +3,7 @@ import { EventMenu } from '@/features/addons/components/EventMenu';
 import { isMissingEvent, useEvent } from '@/features/events/api/events';
 import { EventAbout } from '@/features/events/components/EventAbout';
 import { EventBanner } from '@/features/events/components/EventBanner';
+import { MoreAtVenue } from '@/features/events/components/MoreAtVenue';
 import { hasEnded } from '@/features/events/model/ended';
 import { SeatAvailability } from '@/features/seats/components/SeatAvailability';
 import { ErrorState } from '@/shared/ui/ErrorState';
@@ -49,6 +50,7 @@ export function EventPage() {
         </>
       )}
       <EventAbout description={event.description} />
+      <MoreAtVenue event={event} />
     </div>
   );
 }
