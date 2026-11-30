@@ -1,5 +1,6 @@
 import { useLocation } from 'react-router';
 import { OrderList } from '@/features/addons/components/OrderList';
+import { EventName } from '@/features/events/components/EventName';
 import { useOffsetParam } from '@/shared/lib/useOffsetParam';
 import { Notice } from '@/shared/ui/Notice';
 import { PageHeading } from '@/shared/ui/PageHeading';
@@ -17,7 +18,11 @@ export function OrdersPage() {
           before you order again.
         </Notice>
       )}
-      <OrderList offset={offset} onOffsetChange={setOffset} />
+      <OrderList
+        offset={offset}
+        onOffsetChange={setOffset}
+        renderEventName={(eventId) => <EventName eventId={eventId} />}
+      />
     </div>
   );
 }

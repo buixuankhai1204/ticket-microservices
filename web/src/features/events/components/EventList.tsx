@@ -4,6 +4,7 @@ import { cn } from '@/shared/ui/cn';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { Pagination } from '@/shared/ui/Pagination';
+import { RefreshError } from '@/shared/ui/RefreshError';
 import { LoadingState } from '@/shared/ui/Skeleton';
 import { useEventList } from '../api/events';
 
@@ -26,12 +27,19 @@ export function EventList({
   if (isPending) {
     return <LoadingState label="Loading events" />;
   }
-  if (error) {
+  if (!data) {
     return <ErrorState error={error} onRetry={() => refetch()} />;
   }
 
   return (
     <div className="flex flex-col gap-4" aria-busy={isPlaceholderData}>
+      {error && (
+        <RefreshError
+          what="The event list"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      )}
       {data.data.length === 0 ? (
         <EmptyState title="No events to show" />
       ) : (
