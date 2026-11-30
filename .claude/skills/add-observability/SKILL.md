@@ -80,10 +80,9 @@ trace context as **event metadata in a header**, not in the business payload:
   `traceparent` header.
 
 ### 4. Metrics  (every service)
-- A Prometheus `/metrics` endpoint (Go: `promhttp`; Rust: `metrics-exporter-prometheus` —
-  **not** `axum-prometheus`, which pins axum 0.8 and conflicts with the axum 0.7 these
-  services are on; a hand-rolled `axum::middleware::from_fn` reading `MatchedPath` works with
-  either version), **separate** from `/healthz` and `/readyz`, unauthenticated but bound to
+- A Prometheus `/metrics` endpoint (Go: `promhttp`; Rust: `metrics-exporter-prometheus` with
+  a hand-rolled `axum::middleware::from_fn` reading `MatchedPath`, **not**
+  `axum-prometheus`), **separate** from `/healthz` and `/readyz`, unauthenticated but bound to
   the service port (Kong doesn't route to it).
 - **RED on HTTP is already done for all five services** — `http_requests_total` /
   `http_requests_duration_seconds`, labels `method`/`path`/`status` (the registered route

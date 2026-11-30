@@ -15,14 +15,14 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/auth/register", post(register))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/users", get(list_users))
-        .route("/api/v1/users/:id", get(get_user))
+        .route("/api/v1/users/{id}", get(get_user))
         .route(
             "/api/v1/subscriptions",
             post(create_subscription).get(list_subscriptions),
         )
-        .route("/api/v1/subscriptions/:id", get(get_subscription))
+        .route("/api/v1/subscriptions/{id}", get(get_subscription))
         .route(
-            "/api/v1/subscriptions/:id/retry-renewal",
+            "/api/v1/subscriptions/{id}/retry-renewal",
             post(retry_renewal_now),
         )
         .with_state(state)

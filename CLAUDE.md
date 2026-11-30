@@ -218,8 +218,8 @@ running stack. What is implemented today:
 - **Prometheus `/metrics` on all five services**: RED — `http_requests_total` /
   `http_requests_duration_seconds` labeled `method`/`path`/`status` with the same names and
   labels on every stack (Go: `prometheus/client_golang`; Rust: `metrics` +
-  `metrics-exporter-prometheus`, hand-rolled rather than `axum-prometheus`, which pins axum 0.8
-  and would conflict with the axum 0.7 these services are on; Node: the Prometheus client) —
+  `metrics-exporter-prometheus`, with a hand-rolled middleware rather than `axum-prometheus`;
+  Node: the Prometheus client) —
   plus `db_pool_*` gauges and the invariant gauges `bookings_oversold_seats` and
   `bookings_stuck_pending` (`booking-service`) and `seat_reservations_stuck_held`
   (`event-service`).
