@@ -67,6 +67,7 @@ describe('my bookings', () => {
     onTestFinished(() => void vi.useRealTimers());
     sessionStore.signIn(testToken());
     let requests = 0;
+    let eventRequests = 0;
     server.use(
       http.get('*/api/v1/bookings', () => {
         requests += 1;
@@ -80,18 +81,23 @@ describe('my bookings', () => {
           pagination: { limit: 20, offset: 0, total: 1, has_more: false },
         });
       }),
-      http.get('*/api/v1/events/event-1', () =>
-        HttpResponse.json({ error: 'boom' }, { status: 500 }),
-      ),
+      http.get('*/api/v1/events/event-1', () => {
+        eventRequests += 1;
+        return HttpResponse.json({ error: 'boom' }, { status: 500 });
+      }),
     );
     const { client } = renderApp('/bookings');
 
     expect(await screen.findByText('Pending')).toBeVisible();
+    expect(
+      await screen.findByRole('heading', { name: 'Event details unavailable' }),
+    ).toBeVisible();
     expect(await screen.findByText('Event name unavailable')).toBeVisible();
     await act(() => vi.advanceTimersByTimeAsync(PENDING_REFRESH_MS));
     expect(await screen.findByText('Confirmed')).toBeVisible();
     await act(() => vi.advanceTimersByTimeAsync(PENDING_REFRESH_MS * 3));
     expect(requests).toBe(2);
+    expect(eventRequests).toBeLessThanOrEqual(2);
 
     await act(() => client.refetchQueries({ queryKey: bookingKeys.lists }));
 

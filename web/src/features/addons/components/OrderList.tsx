@@ -2,12 +2,13 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatDateTime } from '@/shared/lib/dates';
 import { formatMoney } from '@/shared/lib/money';
+import { buttonClass } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { Pagination } from '@/shared/ui/Pagination';
 import { RefreshError } from '@/shared/ui/RefreshError';
 import { LoadingState } from '@/shared/ui/Skeleton';
-import { Table } from '@/shared/ui/Table';
+import { TicketCard } from '@/shared/ui/TicketCard';
 import { useOrderList } from '../api/orders';
 import { OrderBadge } from './OrderBadge';
 
@@ -45,35 +46,35 @@ export function OrderList({
           Order from a confirmed booking.
         </EmptyState>
       ) : (
-        <Table
-          label="Your orders"
-          columns={['Event', 'Ordered', 'Status', 'Items', 'Total', 'Details']}
-        >
+        <ul aria-label="Your orders" className="flex flex-col gap-3">
           {data.data.map((order) => (
-            <tr key={order.id}>
-              <td className="min-w-32">
-                {renderEventName(order.ticketed_event_id)}
-              </td>
-              <td className="whitespace-nowrap">
-                {formatDateTime(order.created_at)}
-              </td>
-              <td>
+            <TicketCard
+              key={order.id}
+              tone={order.status === 'placed' ? 'success' : 'neutral'}
+            >
+              <div className="flex min-w-0 flex-1 basis-56 flex-col items-start gap-1">
+                <p className="font-semibold">
+                  {renderEventName(order.ticketed_event_id)}
+                </p>
+                <p className="text-sm text-slate-600">
+                  {order.item_count} {order.item_count === 1 ? 'item' : 'items'}{' '}
+                  · Ordered {formatDateTime(order.created_at)}
+                </p>
                 <OrderBadge status={order.status} />
-              </td>
-              <td>{order.item_count}</td>
-              <td>{formatMoney(order.total_minor, order.currency)}</td>
-              <td>
-                <Link
-                  to={`/orders/${order.id}`}
-                  aria-label={`View order of ${formatDateTime(order.created_at)}`}
-                  className="font-medium underline"
-                >
-                  View
-                </Link>
-              </td>
-            </tr>
+              </div>
+              <p className="font-semibold">
+                {formatMoney(order.total_minor, order.currency)}
+              </p>
+              <Link
+                to={`/orders/${order.id}`}
+                aria-label={`View order of ${formatDateTime(order.created_at)}`}
+                className={buttonClass('secondary')}
+              >
+                View order
+              </Link>
+            </TicketCard>
           ))}
-        </Table>
+        </ul>
       )}
       <Pagination page={data.pagination} onChange={onOffsetChange} />
     </div>
