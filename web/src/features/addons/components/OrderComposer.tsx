@@ -9,6 +9,7 @@ import { EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { Notice } from '@/shared/ui/Notice';
 import { LoadingState } from '@/shared/ui/Skeleton';
+import { StickyBar } from '@/shared/ui/StickyBar';
 import { menuKey, useEventMenu, type MenuItem } from '../api/menu';
 import { orderKeys, placeOrderOnceConfirmed, type Order } from '../api/orders';
 import {
@@ -174,7 +175,7 @@ export function OrderComposer({
           </Link>
         </Notice>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <StickyBar pinned={lines.length > 0}>
         <p className="font-semibold">
           {currency === undefined
             ? 'Your order is empty.'
@@ -186,7 +187,7 @@ export function OrderComposer({
         >
           {order.isPending ? 'Placing order…' : 'Place order'}
         </Button>
-      </div>
+      </StickyBar>
     </div>
   );
 }

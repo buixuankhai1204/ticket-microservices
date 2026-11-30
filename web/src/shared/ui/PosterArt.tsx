@@ -1,5 +1,5 @@
-import { cn } from '@/shared/ui/cn';
-import { posterOf } from '../model/poster';
+import { posterOf } from '../lib/poster';
+import { cn } from './cn';
 
 export function PosterArt({
   seed,
