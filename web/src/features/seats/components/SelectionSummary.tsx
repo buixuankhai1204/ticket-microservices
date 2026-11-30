@@ -71,12 +71,17 @@ export function SelectionSummary({ selection, action }: SelectionSummaryProps) {
               </li>
             ))}
           </ul>
-          <p className="font-semibold">
-            Total for {selectedSeats.length}{' '}
-            {selectedSeats.length === 1 ? 'seat' : 'seats'}:{' '}
-            {formatMoney(total, SEAT_CURRENCY)}
-          </p>
-          {action}
+          <div
+            data-sticky-bar
+            className="flex flex-wrap items-center justify-between gap-2 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:max-h-48 max-lg:overflow-y-auto max-lg:border-t max-lg:border-slate-300 max-lg:bg-white max-lg:p-3 max-lg:shadow-lg"
+          >
+            <p className="font-semibold">
+              Total for {selectedSeats.length}{' '}
+              {selectedSeats.length === 1 ? 'seat' : 'seats'}:{' '}
+              {formatMoney(total, SEAT_CURRENCY)}
+            </p>
+            {action}
+          </div>
         </>
       )}
     </section>

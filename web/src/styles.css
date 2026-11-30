@@ -7,3 +7,13 @@
   --color-brand-800: var(--color-indigo-800);
   --color-brand-950: var(--color-indigo-950);
 }
+
+@media (width < 64rem) {
+  html:has([data-sticky-bar]) {
+    scroll-padding-bottom: 8rem;
+  }
+
+  body:has([data-sticky-bar]) {
+    padding-bottom: 8rem;
+  }
+}

@@ -71,6 +71,8 @@ export function useSeatSelection(
     error: lookup.error,
     retry: () => void lookup.refetch(),
     toggle,
+    choose: (seatIds: string[]) =>
+      setSelection(selectionOf(seatIds.slice(0, MAX_SELECTED_SEATS))),
     clear: () => {
       sessionStorage.removeItem(savedChoiceKey(eventId));
       setSelection(selectionOf([]));
