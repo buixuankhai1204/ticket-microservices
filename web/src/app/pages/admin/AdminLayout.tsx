@@ -1,16 +1,29 @@
 import { NavLink, Outlet } from 'react-router';
 import { useAdminAccess } from '@/shared/config/useAdminAccess';
 import { cn } from '@/shared/ui/cn';
+import { ErrorState } from '@/shared/ui/ErrorState';
 import { NoAccess } from '@/shared/ui/NoAccess';
 import { PageHeading } from '@/shared/ui/PageHeading';
 import { LoadingState } from '@/shared/ui/Skeleton';
 import { adminSections } from './sections';
 
 export function AdminLayout() {
-  const access = useAdminAccess();
+  const { access, retry } = useAdminAccess();
 
   if (access === 'checking') {
     return <LoadingState label="Checking your access" />;
+  }
+  if (access === 'unavailable') {
+    return (
+      <div className="flex flex-col gap-4">
+        <PageHeading title="Admin" />
+        <ErrorState
+          error={null}
+          message="Your access could not be checked."
+          onRetry={retry}
+        />
+      </div>
+    );
   }
   if (access === 'denied') {
     return (

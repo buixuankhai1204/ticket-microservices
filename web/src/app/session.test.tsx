@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
@@ -48,6 +48,20 @@ describe('session', () => {
 
     await screen.findByRole('heading', { name: 'My bookings' });
     expect(router.state.location.search).toBe('?offset=20');
+  });
+
+  it('keeps the destination when signing in or registering from the header', async () => {
+    renderApp('/login?next=%2Fbookings');
+    const header = within(await screen.findByRole('banner'));
+
+    expect(header.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
+      'href',
+      '/login?next=%2Fbookings',
+    );
+    expect(header.getByRole('link', { name: 'Register' })).toHaveAttribute(
+      'href',
+      '/register?next=%2Fbookings',
+    );
   });
 
   it('drops cached data on sign out', async () => {

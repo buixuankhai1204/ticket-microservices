@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
+import { savedChoiceKey } from '@/shared/session/savedChoices';
 import { useSeatsByIds, type Seat } from '../api/seats';
 import { compareSeats } from './layout';
 import {
@@ -11,11 +12,9 @@ import {
 
 const storedIds = z.array(z.string()).max(MAX_SELECTED_SEATS);
 
-const storageKey = (eventId: string) => `tickets.selection.${eventId}`;
-
 function load(eventId: string): string[] {
   try {
-    const stored = sessionStorage.getItem(storageKey(eventId)) ?? '[]';
+    const stored = sessionStorage.getItem(savedChoiceKey(eventId)) ?? '[]';
     return storedIds.safeParse(JSON.parse(stored)).data ?? [];
   } catch {
     return [];
@@ -48,11 +47,11 @@ export function useSeatSelection(
   useEffect(() => {
     if (selection.ids.length > 0) {
       sessionStorage.setItem(
-        storageKey(eventId),
+        savedChoiceKey(eventId),
         JSON.stringify(selection.ids),
       );
     } else {
-      sessionStorage.removeItem(storageKey(eventId));
+      sessionStorage.removeItem(savedChoiceKey(eventId));
     }
   }, [eventId, selection.ids]);
 
@@ -68,7 +67,7 @@ export function useSeatSelection(
     toggle: (seatId: string) =>
       setSelection((previous) => toggleSeat(previous, seatId)),
     clear: () => {
-      sessionStorage.removeItem(storageKey(eventId));
+      sessionStorage.removeItem(savedChoiceKey(eventId));
       setSelection(selectionOf([]));
     },
   };
