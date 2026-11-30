@@ -1,0 +1,37 @@
+name: Dependabot auto-merge
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  merge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      - name: Merge minor and patch updates
+        env:
+          DEPENDENCIES: ${{ steps.metadata.outputs.updated-dependencies-json }}
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          safe='length > 0 and all(.[];
+            .updateType == "version-update:semver-patch" or
+            (.updateType == "version-update:semver-minor" and
+              (.prevVersion // "") != "" and (.prevVersion | test("^v?0\\.") | not)))'
+          if ! jq -e "$safe" <<<"$DEPENDENCIES" >/dev/null; then
+            echo "Left for review: a major update, a 0.x minor update or an unknown version."
+            exit 0
+          fi
+          for attempt in 1 2 3 4 5 6; do
+            gh pr merge --merge "$PR_URL" && exit 0
+            sleep 20
+          done
+          exit 1
