@@ -370,6 +370,29 @@ The seat-reservation saga (`docs/sagas/seat-reservation.md`): `booking-service` 
 `SeatReserved`/`SeatReservationFailed` → `booking-service` confirms or compensates (cancels)
 the booking and publishes `BookingConfirmed`/`BookingCancelled`.
 
+## Web app (`web/`)
+
+A React single-page app (Vite, strict TypeScript) that talks to the services only through Kong.
+It does not follow the services' Clean Architecture layers; it is organised by feature:
+
+```text
+web/src/
+  app/          router, providers, layouts, guards, pages that combine features
+  features/<name>/{api,components,model}/
+  shared/       api client, session, ui primitives, lib
+```
+
+- **Import rule:** `app` imports anything, `features` import `shared` and their own folder,
+  `shared` imports only `shared`. A page that needs two features composes them in `app/`.
+  `npm run lint` enforces it (`web/scripts/boundaries.mjs`).
+- **State:** data from an API lives in the query cache, never copied into component or global
+  state; the session is the only global client state; everything else stays local.
+- Import from the source module (no `index.ts` barrel files); keep feature code in its feature
+  and move it to `shared/` only when a second feature needs it.
+- **Checks:** in `web/`, `npm run lint` (oxlint + boundaries), `format:check` (prettier),
+  `typecheck`, `test` (vitest) and `build`.
+- Tests follow the same rule as the services: few and high-value, next to the code.
+
 ## Claude Code tooling set up for this repo
 
 All of it lives in `.claude/` (skills, agents, hooks) — the zero-setup config anyone who
