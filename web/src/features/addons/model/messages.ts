@@ -1,4 +1,5 @@
 import { ApiError, describeError } from '@/shared/api/errors';
+import type { Shortfall } from './cart';
 
 const conflicts: Record<string, string> = {
   'insufficient stock':
@@ -16,6 +17,15 @@ export function describeOrderError(error: unknown): string {
     return conflicts[error.message] ?? describeError(error);
   }
   return describeError(error);
+}
+
+export function describeShortfall({ name, left }: Shortfall): string {
+  if (name === null) {
+    return 'An item is no longer sold and was removed from your order.';
+  }
+  return left === 0
+    ? `${name} is sold out and was removed from your order.`
+    : `${name} was lowered to ${left}, which is all that is left.`;
 }
 
 const cancelReasons: Record<string, string> = {

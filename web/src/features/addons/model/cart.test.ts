@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { testMenuItem } from '../testing/menu';
-import { canAdd, cartLines, changeQuantity, type Cart } from './cart';
+import {
+  canAdd,
+  cartLines,
+  changeQuantity,
+  shortfalls,
+  type Cart,
+} from './cart';
 
 const items = Array.from({ length: 21 }, (_, index) =>
   testMenuItem(`item-${index}`),
@@ -54,5 +60,21 @@ describe('cart', () => {
         line.quantity,
       ]),
     ).toEqual([['item-0', 3]]);
+    expect(shortfalls(cart, restocked)).toEqual([
+      { productId: 'item-0', name: 'item-0', left: 3 },
+      { productId: 'item-1', name: 'item-1', left: 0 },
+    ]);
+    expect(shortfalls(cart, [])).toHaveLength(2);
+    expect(
+      shortfalls(
+        changeQuantity(
+          cart,
+          restocked,
+          testMenuItem('item-0', { stock_available: 3 }),
+          -1,
+        ),
+        restocked,
+      ),
+    ).toEqual([]);
   });
 });

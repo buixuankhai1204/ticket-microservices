@@ -17,9 +17,10 @@ import {
   cartTotal,
   changeQuantity,
   MAX_ORDER_LINES,
+  shortfalls,
   type Cart,
 } from '../model/cart';
-import { describeOrderError } from '../model/messages';
+import { describeOrderError, describeShortfall } from '../model/messages';
 import { MenuByCategory } from './MenuByCategory';
 
 interface OrderComposerProps {
@@ -81,6 +82,7 @@ export function OrderComposer({
   }
 
   const lines = cartLines(cart, items);
+  const lowered = order.isPending ? [] : shortfalls(cart, items);
   const currency = lines[0]?.item.currency;
   const mixedMenu =
     currency !== undefined && items.some((item) => item.currency !== currency);
@@ -142,6 +144,13 @@ export function OrderComposer({
       {lines.length >= MAX_ORDER_LINES && (
         <Notice tone="warning">
           An order can hold up to {MAX_ORDER_LINES} different items.
+        </Notice>
+      )}
+      {lowered.length > 0 && (
+        <Notice tone="warning">
+          {lowered.map((each) => (
+            <p key={each.productId}>{describeShortfall(each)}</p>
+          ))}
         </Notice>
       )}
       {mixedMenu && (
