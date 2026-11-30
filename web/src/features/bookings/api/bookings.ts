@@ -36,3 +36,10 @@ export function getBooking(bookingId: string, signal?: AbortSignal) {
     signal,
   });
 }
+
+export function cancelBooking(bookingId: string) {
+  return request(`/bookings/${encodeURIComponent(bookingId)}/cancel`, {
+    method: 'POST',
+    schema: bookingSchema,
+  });
+}

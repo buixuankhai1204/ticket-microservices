@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { testMenuItem } from '../testing/menu';
+import { cartLines, changeQuantity, type Cart } from './cart';
+
+const items = Array.from({ length: 21 }, (_, index) =>
+  testMenuItem(`item-${index}`),
+);
+
+function add(cart: Cart, index: number, times: number): Cart {
+  const item = items[index] ?? testMenuItem('unknown');
+  return Array.from({ length: times }).reduce<Cart>(
+    (next) => changeQuantity(next, items, item, 1),
+    cart,
+  );
+}
+
+describe('cart', () => {
+  it('stops at 10 of an item and at 20 different items', () => {
+    let cart = add({}, 0, 12);
+    expect(cart['item-0']).toBe(10);
+
+    for (let index = 1; index < 21; index += 1) {
+      cart = add(cart, index, 1);
+    }
+
+    expect(Object.keys(cart)).toHaveLength(20);
+    expect(cart['item-20']).toBeUndefined();
+  });
+
+  it('follows the stock when the menu changes', () => {
+    const cart = add(add({}, 0, 8), 1, 2);
+    const restocked = [
+      testMenuItem('item-0', { stock_available: 3 }),
+      testMenuItem('item-1', { stock_available: 0, in_stock: false }),
+    ];
+
+    expect(
+      cartLines(cart, restocked).map((line) => [
+        line.item.product.id,
+        line.quantity,
+      ]),
+    ).toEqual([['item-0', 3]]);
+  });
+});
