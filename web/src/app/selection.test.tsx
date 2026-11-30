@@ -9,6 +9,47 @@ import { emptyMenu } from './testing/emptyMenu';
 import { renderApp } from './testing/renderApp';
 
 describe('seat selection', () => {
+  it('picks the best seats only from the section being looked at', async () => {
+    server.use(
+      emptyMenu(),
+      http.get('*/api/v1/events/event-1', () =>
+        HttpResponse.json({
+          id: 'event-1',
+          name: 'Opening night',
+          description: '',
+          venue: 'Hall',
+          starts_at: '2099-01-01T19:00:00Z',
+          ends_at: '2099-01-01T21:00:00Z',
+        }),
+      ),
+      http.get('*/api/v1/events/event-1/seats', () =>
+        HttpResponse.json({
+          data: [
+            testSeat('A 1 1', { price_minor: 100 }),
+            testSeat('A 1 2', { price_minor: 100 }),
+            testSeat('B 1 1'),
+            testSeat('B 1 2'),
+          ],
+          pagination: { limit: 100, offset: 0, total: 4, has_more: false },
+        }),
+      ),
+    );
+    renderApp('/events/event-1');
+    const user = userEvent.setup();
+
+    await user.click(
+      await screen.findByRole('button', { name: /^Section ?B/ }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Pick best available' }),
+    );
+
+    expect(await screen.findByText('Total for 2 seats: $100.00')).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: /^B, row 1, seat 1,/ }),
+    ).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('stops at ten, survives sign in and drops a seat taken meanwhile', async () => {
     let firstSeatStatus = 'available';
     server.use(

@@ -37,11 +37,11 @@ export function EventSeats({ eventId }: { eventId: string }) {
             'lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr] lg:items-start',
         )}
       >
-        {venue.shownSeats && venue.shownSeats.length > 0 && (
+        {venue.visibleSeats && venue.visibleSeats.length > 0 && (
           <div className="lg:col-start-2 lg:row-start-1">
             <TicketFinder
-              seats={venue.shownSeats}
-              oneSection={venue.large}
+              seats={venue.visibleSeats}
+              oneSection={venue.large || venue.focus !== undefined}
               maxPriceMinor={maxPriceMinor}
               onMaxPriceChange={setMaxPriceMinor}
               onFound={selection.choose}

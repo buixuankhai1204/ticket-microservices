@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { formatMoney } from '@/shared/lib/money';
 import { SEAT_CURRENCY } from '@/shared/lib/seatCurrency';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -88,7 +87,6 @@ export function SeatMap({
   ...choice
 }: SeatChoice & { venue: VenueSeats }) {
   const { data, error, isPending, refetch } = venue.map;
-  const [focus, setFocus] = useState<string>();
 
   if (isPending) {
     return <LoadingState label="Loading the seat map" />;
@@ -104,6 +102,7 @@ export function SeatMap({
   }
 
   const sections = sectionsOf(data.seats);
+  const { focus, setFocus } = venue;
 
   return (
     <div className="flex flex-col gap-4">
@@ -126,14 +125,7 @@ export function SeatMap({
       )}
       <SeatLegend />
       <SeatZoom>
-        <SeatGrid
-          seats={
-            focus
-              ? data.seats.filter((seat) => seat.section === focus)
-              : data.seats
-          }
-          {...choice}
-        />
+        <SeatGrid seats={venue.visibleSeats ?? data.seats} {...choice} />
       </SeatZoom>
     </div>
   );
