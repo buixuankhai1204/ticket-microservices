@@ -12,7 +12,16 @@ import {
 } from '../model/layout';
 import { seatLooks } from './seatLooks';
 
-function SeatSectionGrid({ section }: { section: SeatSection }) {
+export interface SeatChoice {
+  selected?: ReadonlySet<string>;
+  onToggle?: (seatId: string) => void;
+}
+
+function SeatSectionGrid({
+  section,
+  selected,
+  onToggle,
+}: SeatChoice & { section: SeatSection }) {
   const [focused, setFocused] = useState<Position>(() =>
     firstPosition(section.rows),
   );
@@ -71,6 +80,8 @@ function SeatSectionGrid({ section }: { section: SeatSection }) {
                           tabStop.row === rowIndex && tabStop.column === column
                         }
                         onFocus={() => setFocused({ row: rowIndex, column })}
+                        selected={selected?.has(seat.id)}
+                        onToggle={onToggle}
                       />
                     )}
                   </td>
@@ -89,12 +100,23 @@ interface SeatButtonProps {
   position: string;
   tabbable: boolean;
   onFocus: () => void;
+  selected?: boolean;
+  onToggle?: (seatId: string) => void;
 }
 
-function SeatButton({ seat, position, tabbable, onFocus }: SeatButtonProps) {
-  const look = seatLooks[seat.status];
+function SeatButton({
+  seat,
+  position,
+  tabbable,
+  onFocus,
+  selected = false,
+  onToggle,
+}: SeatButtonProps) {
+  const available = seat.status === 'available';
+  const state = selected ? 'selected' : seat.status;
+  const look = seatLooks[state];
   const price = formatMoney(seat.price_minor, SEAT_CURRENCY);
-  const label = `${seat.section}, row ${seat.row}, seat ${seat.number}, ${price}, ${seat.status}`;
+  const label = `${seat.section}, row ${seat.row}, seat ${seat.number}, ${price}, ${state}`;
 
   return (
     <button
@@ -103,7 +125,13 @@ function SeatButton({ seat, position, tabbable, onFocus }: SeatButtonProps) {
       tabIndex={tabbable ? 0 : -1}
       aria-label={label}
       title={label}
-      aria-disabled={seat.status === 'available' ? undefined : true}
+      aria-disabled={available ? undefined : true}
+      aria-pressed={available && onToggle ? selected : undefined}
+      onClick={() => {
+        if (available) {
+          onToggle?.(seat.id);
+        }
+      }}
       onFocus={onFocus}
       className={cn(
         'size-9 rounded border focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slate-900',
@@ -115,11 +143,11 @@ function SeatButton({ seat, position, tabbable, onFocus }: SeatButtonProps) {
   );
 }
 
-export function SeatGrid({ seats }: { seats: Seat[] }) {
+export function SeatGrid({ seats, ...choice }: SeatChoice & { seats: Seat[] }) {
   return (
     <div className="flex flex-col gap-3">
       {layoutSeats(seats).map((section) => (
-        <SeatSectionGrid key={section.name} section={section} />
+        <SeatSectionGrid key={section.name} section={section} {...choice} />
       ))}
     </div>
   );

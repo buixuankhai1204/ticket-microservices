@@ -6,11 +6,16 @@ interface SeatLook {
   className: string;
 }
 
-export const seatLooks: Record<Seat['status'], SeatLook> = {
+export const seatLooks: Record<Seat['status'] | 'selected', SeatLook> = {
   available: {
     name: 'Available',
     mark: null,
     className: 'border-indigo-700 bg-white text-indigo-900 hover:bg-indigo-50',
+  },
+  selected: {
+    name: 'Selected',
+    mark: '✓',
+    className: 'border-indigo-900 bg-indigo-700 font-bold text-white',
   },
   reserved: {
     name: 'Reserved',
