@@ -60,11 +60,11 @@ Each lifecycle ends at §7 (review gate) then a PR.
 
 This is the highest-risk change type. Do not skip the design step.
 
-1. **Design first** — `/effort high` then `/design-saga <saga-name>` (e.g. `seat-reservation`).
-   Produces `docs/sagas/<saga-name>.md`: event catalog (name, `aggregate_type`, topic,
+1. **Design first** — `/effort high`, then write `docs/sagas/<saga-name>.md` (e.g.
+   `seat-reservation`): event catalog (name, `aggregate_type`, topic,
    partition key, delivery guarantee, payload), happy path, **every** failure sequence, the
    compensation map (a compensation is a *new forward transaction*, never a rollback), the
-   stuck-saga timeout/reaper policy, and the topic/connector/migration infra delta. It ends
+   stuck-saga timeout/reaper policy, and the topic/connector/migration infra delta. End it
    with the exact `/new-*-api-endpoint` invocations to run next.
 2. **Read the design.** This is the cheapest place to catch "distributed spaghetti" (> ~4
    hops or > 2 branches → reconsider an orchestrator) and a missing compensation.
@@ -213,7 +213,7 @@ These only gate Claude Code sessions — not edits/commits made directly in a te
 
 - **Plan mode** — before `/new-go-service`, `/new-rust-service`, or any `/new-*-api-endpoint`
   carrying `publish:` / `consume:`. Not needed for a plain `http:` endpoint on a known service.
-- **Extended thinking** (`/effort high`) — `/design-saga` runs with it by default; also the
+- **Extended thinking** (`/effort high`) — writing a saga design, and the
   seat-reservation locking strategy. Not for routine CRUD.
 - **Background tasks** — run a service's test suite in the background while you keep editing
   another service.

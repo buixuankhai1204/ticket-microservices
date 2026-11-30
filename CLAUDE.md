@@ -102,9 +102,9 @@ Every service (Go or Rust) follows Clean Architecture, dependencies pointing inw
 
 Use `/new-go-service` or `/new-rust-service` to scaffold a service in this shape; use
 `/new-go-api-endpoint` / `/new-rust-api-endpoint` to add an operation to one afterward
-(run `/design-saga` first for anything cross-service); `/new-migration` for a schema change;
-`/add-caching`, `/add-resilience`, `/add-observability` to layer in those concerns; and
-`/scalability-review` / `/review-concurrency` to audit one.
+(write the `docs/sagas/` design first for anything cross-service); `/new-migration` for a
+schema change; `/add-caching`, `/add-resilience`, `/add-observability` to layer in those
+concerns; and `/scalability-review` / `/review-concurrency` to audit one.
 
 ### Node/TypeScript variant (`product-service`)
 
@@ -331,8 +331,8 @@ Client libraries: `segmentio/kafka-go` for Go services, `rdkafka` for Rust servi
 **consumers**. The publish side is CDC (Debezium), so there is no producer client library on
 the publish path.
 
-**Design the saga before wiring it.** Any state change that spans services goes through
-`/design-saga <name>` first — it writes `docs/sagas/<name>.md` with the event catalog
+**Design the saga before wiring it.** Before wiring any state change that spans services,
+write `docs/sagas/<name>.md` with the event catalog
 (name, `aggregate_type`, topic, delivery guarantee, payload), the happy path, **every**
 failure sequence, the compensation map (a compensation is a new forward transaction, not a
 rollback), the stuck-saga timeout/reaper policy, and the topic/connector infra delta. That
@@ -381,7 +381,7 @@ the affected skill(s)/agent(s), nothing else.
 | Skill | Use for |
 |---|---|
 | `new-go-service` / `new-rust-service` | Scaffold a new service in Clean Architecture, with pooling, health, graceful shutdown, request-ID logging, OTel tracing, `/metrics`, and the migrations runner wired in |
-| `design-saga` | **Before** any cross-service `publish:`/`consume:` — writes `docs/sagas/<name>.md`: event catalog, happy + failure sequences, compensation map, stuck-saga policy, infra delta |
+| `bug-fix-teammate` | Find or take a bug, fix its root cause, test the fix and open a concise PR |
 | `new-go-api-endpoint` / `new-rust-api-endpoint` | Wire one operation through the layers: a REST endpoint (`http:`), a saga step (`publish:` / `consume:`), or both |
 | `new-migration` | Author a timestamped SQL migration, expand/contract-safe, indexed, reversible |
 | `add-caching` | Cache-aside Redis behind a `domain` port on a hot read path — TTL+jitter, fail-open, per-user keys, invalidation |
@@ -403,7 +403,7 @@ the affected skill(s)/agent(s), nothing else.
 | `component-test-writer` | Writer: component tests in `tests/` — one service in-process over real HTTP and Postgres with Kafka stubbed, or its compiled binary as a child process with real Postgres and Kafka |
 | `integration-test-writer` | Writer: integration tests in `tests/` for the adapters that wrap an external component — the Postgres repository and the Kafka consumer + dead-letter adapter against Testcontainers, the payment/email HTTP adapters against an in-process stub server |
 
-`api-doc-sync` documents the HTTP surface only; the Kafka contract is `design-saga`'s
+`api-doc-sync` documents the HTTP surface only; the Kafka contract is the
 `docs/sagas/` artifact, checked by `saga-consistency-reviewer`. `api-contract-reviewer`
 checks code against `kong.yml`, not against the API docs — the two don't overlap.
 
@@ -501,8 +501,8 @@ notes below are just the built-in Claude Code features it leans on:
   (a saga step touches multiple files across layers plus Debezium / topic-init config in one
   action), so reviewing the plan first is cheaper than reviewing the diff after. Not needed for
   a plain `http:` `/new-*-api-endpoint` on an existing, well-understood service.
-- **Extended thinking** (`/effort high`, or the word "ultrathink" in a prompt) — `/design-saga`
-  runs with it by default (the failure sequences and compensation ordering are the hard part);
+- **Extended thinking** (`/effort high`, or the word "ultrathink" in a prompt) — use it when
+  writing a saga design (the failure sequences and compensation ordering are the hard part);
   also reach for it on the seat-reservation locking strategy (see `/review-concurrency`).
   Not needed for routine CRUD endpoints or a scaffold.
 - **Background tasks** — once services exist, run each service's test suite as a background

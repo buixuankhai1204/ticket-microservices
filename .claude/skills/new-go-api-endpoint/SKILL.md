@@ -1,6 +1,6 @@
 ---
 name: new-go-api-endpoint
-description: Add one business operation to an existing Go service — a REST endpoint (http:), a Kafka saga step that publishes a domain event through the transactional outbox (publish:) and/or consumes one to run a local, possibly compensating, use case (consume:), or a combination — through the service's Clean Architecture layers, with UUID ids, an explicit response mapper, the usecase owning one transaction, paginated lists, swaggo docs, and (for saga steps) idempotency + DLQ handling. Use for any new operation on a Go service; for anything crossing services, run /design-saga first.
+description: Add one business operation to an existing Go service — a REST endpoint (http:), a Kafka saga step that publishes a domain event through the transactional outbox (publish:) and/or consumes one to run a local, possibly compensating, use case (consume:), or a combination — through the service's Clean Architecture layers, with UUID ids, an explicit response mapper, the usecase owning one transaction, paginated lists, swaggo docs, and (for saga steps) idempotency + DLQ handling. Use for any new operation on a Go service; for anything crossing services, write the design in docs/sagas/ first.
 argument-hint: "<service-name> <UseCaseName> [http:<METHOD>:<path>] [publish:<EventName>:<aggregate_type>] [consume:<EventName>:<topic>]"
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep
 ---
@@ -10,7 +10,7 @@ allowed-tools: Read, Write, Edit, Bash, Glob, Grep
 ## Context
 - Gateway routing source of truth: @kong/kong.yml
 - Project conventions (layers, choreography saga, delivery semantics): @CLAUDE.md
-- Approved saga designs: !`ls docs/sagas/ 2>/dev/null || echo "(none — run /design-saga for a cross-service flow)"`
+- Approved saga designs: !`ls docs/sagas/ 2>/dev/null || echo "(none yet: write one before wiring a cross-service flow)"`
 - Target service layout: !`ls -R services/$1/internal 2>/dev/null | head -80`
 - Existing outbox / consumer code to mirror: !`grep -rl "outbox_events\|kafka-go" services 2>/dev/null | head -20`
 
@@ -26,7 +26,8 @@ Verify `services/<service-name>/go.mod` exists — if not, stop and suggest `/ne
 
 ## Step 0 — design first if this crosses services
 If the operation has a `publish:` or `consume:` **and** the end-to-end flow isn't already
-captured in `docs/sagas/*.md`, stop and run `/design-saga` first. That artifact decides the
+captured in `docs/sagas/*.md`, stop and write `docs/sagas/<name>.md` first, with the contents
+listed under "Design the saga before wiring it" in CLAUDE.md. That artifact decides the
 delivery guarantee per event, the compensation map, the topic/DLQ list, and which services
 consume — this skill only *wires one step* of it. For a plain `http:` operation on a
 well-understood service, skip straight to step 1.

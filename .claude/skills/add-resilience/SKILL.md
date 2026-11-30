@@ -27,8 +27,8 @@ it first (it's a `domain` port trait/interface named after the capability, e.g.
   classify-then-commit/retry/dead-letter in `/new-go-api-endpoint` / `/new-rust-api-endpoint`
   and audited by `saga-consistency-reviewer` — do not add a circuit breaker there.
 - **Isn't**: a reason to add a synchronous cross-service call. If a saga step needs another
-  service to act, that's a `publish:` through the outbox (see `/design-saga`), never an HTTP
-  call from a use case.
+  service to act, that's a `publish:` through the outbox (see the saga section of CLAUDE.md),
+  never an HTTP call from a use case.
 
 ## The four layers (apply all; skip one only with a stated reason)
 

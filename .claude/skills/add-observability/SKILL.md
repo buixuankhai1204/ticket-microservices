@@ -76,7 +76,7 @@ trace context as **event metadata in a header**, not in the business payload:
   Kafka message header and **extract** it into the context, then start the "process event"
   span as a child of (or link to) that remote context. Now Kong→booking→Kafka→event→Kafka→
   booking is one trace.
-- If `/design-saga` produced a design for this flow, note there that trace context rides the
+- If `docs/sagas/` has a design for this flow, note there that trace context rides the
   `traceparent` header.
 
 ### 4. Metrics  (every service)

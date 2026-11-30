@@ -120,4 +120,4 @@ unpinned modules.
 
 Do not add a message queue, cache, or circuit breaker here — this is the base skeleton. Use
 `/add-caching`, `/add-resilience`, `/add-observability` once the service has real logic, and
-`/new-go-api-endpoint` (after `/design-saga` for anything cross-service) to add operations.
+`/new-go-api-endpoint` (after writing the `docs/sagas/` design for anything cross-service) to add operations.
