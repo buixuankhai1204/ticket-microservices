@@ -1,4 +1,5 @@
-import { useLocation, Link } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { BookButton } from '@/features/bookings/components/BookButton';
 import { useSeatMap } from '@/features/seats/api/seats';
 import { SeatMap } from '@/features/seats/components/SeatMap';
 import { SelectionSummary } from '@/features/seats/components/SelectionSummary';
@@ -12,6 +13,7 @@ export function EventSeats({ eventId }: { eventId: string }) {
   const selection = useSeatSelection(eventId, seats);
   const session = useSession();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
 
   return (
     <section aria-labelledby="seats-heading" className="flex flex-col gap-3">
@@ -27,7 +29,21 @@ export function EventSeats({ eventId }: { eventId: string }) {
         <SelectionSummary
           selection={selection}
           action={
-            !session && (
+            session ? (
+              <BookButton
+                eventId={eventId}
+                seatIds={selection.selectedSeats.map((seat) => seat.id)}
+                onBooked={(booking) => {
+                  selection.clear();
+                  void navigate(`/bookings/${booking.id}`);
+                }}
+                onUnknownOutcome={() => {
+                  void navigate('/bookings', {
+                    state: { unknownBooking: true },
+                  });
+                }}
+              />
+            ) : (
               <Link to={loginPath(pathname)} className={buttonClass()}>
                 Sign in to book
               </Link>

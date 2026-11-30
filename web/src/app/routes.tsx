@@ -22,6 +22,12 @@ const pages: RouteObject[] = [
         }),
       },
       {
+        path: 'bookings/:bookingId',
+        lazy: async () => ({
+          Component: (await import('./pages/BookingPage')).BookingPage,
+        }),
+      },
+      {
         path: 'orders',
         lazy: async () => ({
           Component: (await import('./pages/OrdersPage')).OrdersPage,

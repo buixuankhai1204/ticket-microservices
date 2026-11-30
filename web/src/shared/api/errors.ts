@@ -40,6 +40,13 @@ export function isRetryable(error: unknown): boolean {
   );
 }
 
+export function isOutcomeUnknown(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.kind !== 'http') {
+    return true;
+  }
+  return (error.status ?? 0) >= 500;
+}
+
 function sentence(message: string): string {
   const capitalised = message.charAt(0).toUpperCase() + message.slice(1);
   return /[.!?]$/.test(capitalised) ? capitalised : `${capitalised}.`;
