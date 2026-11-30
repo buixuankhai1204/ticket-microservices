@@ -9,6 +9,9 @@ async function loadAdminUserIds(signal: AbortSignal): Promise<string[]> {
     new URL('/config.json', window.location.origin),
     { cache: 'no-cache', signal },
   );
+  if (!response.ok) {
+    throw new Error(`configuration answered ${response.status}`);
+  }
   const { adminUserIds } = configSchema.parse(await response.json());
   return adminUserIds
     .split(',')
@@ -16,22 +19,33 @@ async function loadAdminUserIds(signal: AbortSignal): Promise<string[]> {
     .filter(Boolean);
 }
 
-export type AdminAccess = 'checking' | 'granted' | 'denied';
+type Access = 'checking' | 'granted' | 'denied' | 'unavailable';
+
+export interface AdminAccess {
+  access: Access;
+  retry: () => void;
+}
 
 export function useAdminAccess(): AdminAccess {
   const session = useSession();
-  const { data, isPending } = useQuery({
+  const { data, isPending, refetch } = useQuery({
     queryKey: ['runtime-config', 'admin-user-ids'],
     queryFn: ({ signal }) => loadAdminUserIds(signal),
     staleTime: Number.POSITIVE_INFINITY,
     enabled: session !== null,
   });
 
+  const retry = () => void refetch();
+
   if (!session) {
-    return 'denied';
+    return { access: 'denied', retry };
   }
   if (isPending) {
-    return 'checking';
+    return { access: 'checking', retry };
   }
-  return data?.includes(session.userId.toLowerCase()) ? 'granted' : 'denied';
+  if (!data) {
+    return { access: 'unavailable', retry };
+  }
+  const listed = data.includes(session.userId.toLowerCase());
+  return { access: listed ? 'granted' : 'denied', retry };
 }

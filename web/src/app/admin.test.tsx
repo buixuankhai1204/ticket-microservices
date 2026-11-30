@@ -1,4 +1,5 @@
 import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
 import { sessionStore } from '@/shared/session/sessionStore';
@@ -28,5 +29,30 @@ describe('admin area', () => {
         screen.queryByRole('link', { name: 'Admin' }),
       ).not.toBeInTheDocument();
     }
+  });
+
+  it('offers a retry when the access list cannot be loaded', async () => {
+    sessionStore.signIn(testToken());
+    let requests = 0;
+    server.use(
+      http.get('*/config.json', () => {
+        requests += 1;
+        return requests === 1
+          ? new HttpResponse(null, { status: 502 })
+          : HttpResponse.json({ adminUserIds: TEST_USER_ID });
+      }),
+    );
+    renderApp('/admin');
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByText('Your access could not be checked.'),
+    ).toBeVisible();
+    expect(screen.queryByText(/no access/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(
+      await screen.findByRole('navigation', { name: 'Admin' }),
+    ).toBeVisible();
   });
 });

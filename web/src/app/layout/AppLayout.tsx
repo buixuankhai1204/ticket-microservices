@@ -19,7 +19,7 @@ const links = [
 export function AppLayout() {
   const navigation = useNavigation();
   useExpiryRedirect();
-  const isAdmin = useAdminAccess() === 'granted';
+  const isAdmin = useAdminAccess().access === 'granted';
   const visibleLinks = isAdmin
     ? [...links, { to: '/admin', label: 'Admin' }]
     : links;
