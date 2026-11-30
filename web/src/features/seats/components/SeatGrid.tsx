@@ -15,12 +15,14 @@ import { seatLooks } from './seatLooks';
 export interface SeatChoice {
   selected?: ReadonlySet<string>;
   onToggle?: (seatId: string) => void;
+  maxPriceMinor?: number;
 }
 
 function SeatSectionGrid({
   section,
   selected,
   onToggle,
+  maxPriceMinor,
 }: SeatChoice & { section: SeatSection }) {
   const [focused, setFocused] = useState<Position>(() =>
     firstPosition(section.rows),
@@ -85,6 +87,10 @@ function SeatSectionGrid({
                         }
                         onFocusAt={setFocused}
                         selected={selected?.has(seat.id)}
+                        overLimit={
+                          maxPriceMinor !== undefined &&
+                          seat.price_minor > maxPriceMinor
+                        }
                         onToggle={onToggle}
                       />
                     )}
@@ -106,6 +112,7 @@ interface SeatButtonProps {
   tabbable: boolean;
   onFocusAt: (position: Position) => void;
   selected?: boolean;
+  overLimit: boolean;
   onToggle?: (seatId: string) => void;
 }
 
@@ -116,13 +123,15 @@ const SeatButton = memo(function SeatButton({
   tabbable,
   onFocusAt,
   selected = false,
+  overLimit,
   onToggle,
 }: SeatButtonProps) {
   const available = seat.status === 'available';
   const state = selected ? 'selected' : seat.status;
   const look = seatLooks[state];
   const price = formatMoney(seat.price_minor, SEAT_CURRENCY);
-  const label = `${seat.section}, row ${seat.row}, seat ${seat.number}, ${price}, ${state}`;
+  const note = overLimit ? ', over your price limit' : '';
+  const label = `${seat.section}, row ${seat.row}, seat ${seat.number}, ${price}, ${state}${note}`;
 
   return (
     <button
@@ -142,6 +151,7 @@ const SeatButton = memo(function SeatButton({
       className={cn(
         'size-(--seat,2.25rem) rounded border focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slate-900',
         look.className,
+        overLimit && !selected && 'opacity-30',
       )}
     >
       {look.mark ?? seat.number}
