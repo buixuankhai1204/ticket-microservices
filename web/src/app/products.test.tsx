@@ -51,11 +51,9 @@ describe('product catalog', () => {
     await user.click(screen.getByRole('button', { name: 'Create product' }));
 
     await user.click(await screen.findByRole('link', { name: 'Edit Cola' }));
-    await user.selectOptions(
-      await screen.findByLabelText('Status'),
-      'inactive',
-    );
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    const save = await screen.findByRole('button', { name: 'Save changes' });
+    await user.selectOptions(screen.getByLabelText('Status'), 'inactive');
+    await user.click(save);
 
     expect(
       await screen.findByText('Inactive', { selector: 'span' }),
