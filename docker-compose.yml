@@ -462,6 +462,16 @@ services:
     networks:
       - ticket-network
 
+  web:
+    build:
+      context: ./web
+    environment:
+      WEB_ADMIN_USER_IDS: ${WEB_ADMIN_USER_IDS:-}
+    ports:
+      - "${HOST_BIND_IP:-127.0.0.1}:${WEB_HOST_PORT:-8087}:8080"
+    networks:
+      - ticket-network
+
   kong:
     image: kong:3.9
     entrypoint: ["sh", "/kong/start.sh"]
@@ -495,6 +505,8 @@ services:
       booking-service:
         condition: service_started
       product-service:
+        condition: service_started
+      web:
         condition: service_started
     networks:
       - ticket-network

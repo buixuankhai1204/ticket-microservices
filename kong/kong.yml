@@ -195,6 +195,20 @@ services:
               claims_to_verify:
                 - exp
 
+  - name: web
+    url: http://web:8080
+    routes:
+      - name: web-routes
+        paths:
+          - /
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config:
+              minute: 1200
+              policy: local
+              limit_by: ip
+
 # ==============================================================================
 # CONSUMERS (JWT verification identities)
 # ==============================================================================
