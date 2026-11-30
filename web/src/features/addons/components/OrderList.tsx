@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatDateTime } from '@/shared/lib/dates';
 import { formatMoney } from '@/shared/lib/money';
@@ -13,9 +14,14 @@ import { OrderBadge } from './OrderBadge';
 interface OrderListProps {
   offset: number;
   onOffsetChange: (offset: number) => void;
+  renderEventName: (eventId: string) => ReactNode;
 }
 
-export function OrderList({ offset, onOffsetChange }: OrderListProps) {
+export function OrderList({
+  offset,
+  onOffsetChange,
+  renderEventName,
+}: OrderListProps) {
   const { data, error, isPending, refetch } = useOrderList(offset);
 
   if (isPending) {
@@ -41,10 +47,13 @@ export function OrderList({ offset, onOffsetChange }: OrderListProps) {
       ) : (
         <Table
           label="Your orders"
-          columns={['Ordered', 'Status', 'Items', 'Total', 'Details']}
+          columns={['Event', 'Ordered', 'Status', 'Items', 'Total', 'Details']}
         >
           {data.data.map((order) => (
             <tr key={order.id}>
+              <td className="min-w-32">
+                {renderEventName(order.ticketed_event_id)}
+              </td>
               <td className="whitespace-nowrap">
                 {formatDateTime(order.created_at)}
               </td>
