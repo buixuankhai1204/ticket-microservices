@@ -41,6 +41,10 @@ server {
         try_files $uri =404;
     }
 
+    location = /favicon.ico {
+        return 404;
+    }
+
     location / {
         try_files $uri /index.html;
     }
