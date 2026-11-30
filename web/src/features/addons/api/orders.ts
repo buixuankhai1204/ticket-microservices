@@ -1,6 +1,8 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { ApiError } from '@/shared/api/errors';
 import { request } from '@/shared/api/http';
+import { pageOf } from '@/shared/api/page';
 
 const orderItemSchema = z.object({
   product_id: z.string(),
@@ -71,4 +73,37 @@ export async function placeOrderOnceConfirmed(order: NewOrder) {
     }
   }
   return placeOrder(order);
+}
+
+export function useOrderList(offset: number) {
+  return useQuery({
+    queryKey: [...orderKeys.lists, offset],
+    queryFn: ({ signal }) =>
+      request('/product-orders', {
+        query: { limit: 20, offset },
+        schema: pageOf(orderSchema),
+        signal,
+      }),
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+  });
+}
+
+const orderPath = (orderId: string) =>
+  `/product-orders/${encodeURIComponent(orderId)}`;
+
+export function useOrder(orderId: string) {
+  return useQuery({
+    queryKey: orderKeys.detail(orderId),
+    queryFn: ({ signal }) =>
+      request(orderPath(orderId), { schema: orderSchema, signal }),
+    staleTime: 0,
+  });
+}
+
+export function cancelOrder(orderId: string) {
+  return request(orderPath(orderId), {
+    method: 'DELETE',
+    schema: orderSchema,
+  });
 }
