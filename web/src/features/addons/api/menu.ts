@@ -15,7 +15,9 @@ const menuItemSchema = z.object({
 
 export type MenuItem = z.infer<typeof menuItemSchema>;
 
-export const menuKey = (eventId: string) => ['menu', eventId] as const;
+export const menusKey = ['menu'] as const;
+
+export const menuKey = (eventId: string) => [...menusKey, eventId] as const;
 
 export function useEventMenu(eventId: string) {
   return useQuery({
