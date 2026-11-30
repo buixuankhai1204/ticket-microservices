@@ -58,6 +58,54 @@ describe('event list', () => {
 });
 
 describe('event search', () => {
+  it('suggests events from the keyboard and opens the chosen one', async () => {
+    let requests = 0;
+    server.use(
+      emptyMenu(),
+      http.get('*/api/v1/events', () => {
+        requests += 1;
+        return HttpResponse.json({
+          data: [
+            event('jazz', 'Jazz night'),
+            {
+              ...event('old', 'Jazz classics'),
+              ends_at: '2020-01-01T21:00:00Z',
+            },
+          ],
+          pagination: { limit: 100, offset: 0, total: 2, has_more: false },
+        });
+      }),
+      http.get('*/api/v1/events/jazz', () =>
+        HttpResponse.json(event('jazz', 'Jazz night')),
+      ),
+    );
+    const { router } = renderApp('/login');
+    const user = userEvent.setup();
+    await screen.findByRole('heading', { name: 'Sign in' });
+    const box = screen.getByRole('combobox', { name: 'Search events' });
+
+    await user.type(box, 'j');
+    expect(box).toHaveAttribute('aria-expanded', 'false');
+    expect(requests).toBe(0);
+
+    await user.type(box, 'azz');
+    expect(
+      await screen.findByRole('option', { name: /Jazz night/ }),
+    ).toBeVisible();
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+
+    await user.keyboard('{Escape}');
+    expect(box).toHaveAttribute('aria-expanded', 'false');
+    expect(box).toHaveValue('jazz');
+
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Jazz night' }),
+    ).toBeVisible();
+    expect(router.state.location.pathname).toBe('/events/jazz');
+    expect(box).toHaveValue('');
+  });
+
   it('searches every page from the header and can be cleared', async () => {
     const names = ['Jazz night', 'Rock night'];
     server.use(
@@ -78,7 +126,7 @@ describe('event search', () => {
     const user = userEvent.setup();
     await screen.findByRole('heading', { name: 'Sign in' });
 
-    const box = await screen.findByRole('searchbox', { name: 'Search events' });
+    const box = await screen.findByRole('combobox', { name: 'Search events' });
     await user.type(box, 'rock{Enter}');
 
     expect(await screen.findByText('1 event found')).toBeVisible();
