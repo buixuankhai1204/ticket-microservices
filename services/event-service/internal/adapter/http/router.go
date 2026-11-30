@@ -21,6 +21,7 @@ func NewRouter(h *Handler, health *HealthHandler, admin *AdminAuth, mw ...Middle
 	mux.HandleFunc("POST /api/v1/events", admin.Require(h.CreateEvent))
 	mux.HandleFunc("GET /api/v1/events/{eventID}", h.GetEvent)
 	mux.HandleFunc("GET /api/v1/events/{eventID}/seats", h.ListEventSeats)
+	mux.HandleFunc("GET /api/v1/events/{eventID}/sections", h.ListEventSections)
 
 	return Chain(mux, mw...)
 }

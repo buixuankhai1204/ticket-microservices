@@ -15,23 +15,26 @@ import (
 const maxCreateEventBodyBytes = 1 << 20
 
 type Handler struct {
-	listEvents     *usecase.ListEventsUseCase
-	getEvent       *usecase.GetEventUseCase
-	listEventSeats *usecase.ListEventSeatsUseCase
-	createNewEvent *usecase.CreateNewEventUseCase
+	listEvents        *usecase.ListEventsUseCase
+	getEvent          *usecase.GetEventUseCase
+	listEventSeats    *usecase.ListEventSeatsUseCase
+	listEventSections *usecase.ListEventSectionsUseCase
+	createNewEvent    *usecase.CreateNewEventUseCase
 }
 
 func NewHandler(
 	listEvents *usecase.ListEventsUseCase,
 	getEvent *usecase.GetEventUseCase,
 	listEventSeats *usecase.ListEventSeatsUseCase,
+	listEventSections *usecase.ListEventSectionsUseCase,
 	createNewEvent *usecase.CreateNewEventUseCase,
 ) *Handler {
 	return &Handler{
-		listEvents:     listEvents,
-		getEvent:       getEvent,
-		listEventSeats: listEventSeats,
-		createNewEvent: createNewEvent,
+		listEvents:        listEvents,
+		getEvent:          getEvent,
+		listEventSeats:    listEventSeats,
+		listEventSections: listEventSections,
+		createNewEvent:    createNewEvent,
 	}
 }
 
@@ -135,18 +138,63 @@ func (h *Handler) GetEvent(w http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary		List an event's seats
-// @Description	The seat map for one event, ordered by section/row/number. Paginated with limit/offset.
+// @Description	The seat map for one event, ordered by section/row/number, optionally narrowed to one section. Paginated with limit/offset.
+// @Tags			events
+// @Produce		json
+// @Param			eventID	path		string	true	"event UUID"
+// @Param			section	query		string	false	"only seats of the section with exactly this name"
+// @Param			limit	query		int		false	"page size (default 20, max 100)"
+// @Param			offset	query		int		false	"rows to skip (default 0)"
+// @Success		200		{object}	PaginatedSeatsResponse
+// @Failure		400		{object}	ErrorResponse	"eventID is not a UUID, invalid section, or invalid limit/offset"
+// @Failure		404		{object}	ErrorResponse	"no such event"
+// @Failure		500		{object}	ErrorResponse	"internal server error"
+// @Router			/events/{eventID}/seats [get]
+func (h *Handler) ListEventSeats(w http.ResponseWriter, r *http.Request) {
+	eventID, err := uuid.Parse(r.PathValue("eventID"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "eventID must be a valid UUID")
+		return
+	}
+
+	q := r.URL.Query()
+	p, ok := parsePagination(w, q)
+	if !ok {
+		return
+	}
+
+	var section *string
+	if values, present := q["section"]; present {
+		section = &values[0]
+	}
+	filter, err := domain.NewSeatFilter(section)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+
+	seats, total, err := h.listEventSeats.Execute(r.Context(), eventID, filter, p)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, ToPaginatedSeatsResponse(seats, p, total))
+}
+
+// @Summary		List an event's sections
+// @Description	One row per section of the event's seat map, ordered by name: how many seats it has, how many are available and its lowest seat price. Paginated with limit/offset.
 // @Tags			events
 // @Produce		json
 // @Param			eventID	path		string	true	"event UUID"
 // @Param			limit	query		int		false	"page size (default 20, max 100)"
 // @Param			offset	query		int		false	"rows to skip (default 0)"
-// @Success		200		{object}	PaginatedSeatsResponse
+// @Success		200		{object}	PaginatedSectionsResponse
 // @Failure		400		{object}	ErrorResponse	"eventID is not a UUID, or invalid limit/offset"
 // @Failure		404		{object}	ErrorResponse	"no such event"
 // @Failure		500		{object}	ErrorResponse	"internal server error"
-// @Router			/events/{eventID}/seats [get]
-func (h *Handler) ListEventSeats(w http.ResponseWriter, r *http.Request) {
+// @Router			/events/{eventID}/sections [get]
+func (h *Handler) ListEventSections(w http.ResponseWriter, r *http.Request) {
 	eventID, err := uuid.Parse(r.PathValue("eventID"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "eventID must be a valid UUID")
@@ -158,13 +206,13 @@ func (h *Handler) ListEventSeats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	seats, total, err := h.listEventSeats.Execute(r.Context(), eventID, p)
+	sections, total, err := h.listEventSections.Execute(r.Context(), eventID, p)
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, ToPaginatedSeatsResponse(seats, p, total))
+	writeJSON(w, http.StatusOK, ToPaginatedSectionsResponse(sections, p, total))
 }
 
 func parsePagination(w http.ResponseWriter, q map[string][]string) (domain.Pagination, bool) {
@@ -208,6 +256,7 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, domain.ErrInvalidPagination),
+		errors.Is(err, domain.ErrInvalidSeatFilter),
 		errors.Is(err, domain.ErrInvalidEvent),
 		errors.Is(err, domain.ErrInvalidSeat),
 		errors.Is(err, domain.ErrInvalidLayout),

@@ -5,6 +5,7 @@ package tests
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -94,11 +95,11 @@ func TestAnEventAndItsSeatMapAreStoredTogetherAndReadBackInPositionOrder(t *test
 			t.Fatalf("GetEvent = (%+v, %v)", got, err)
 		}
 
-		page, total, err := repo.ListSeatsForEvent(bg, tx, event.ID, domain.Pagination{Limit: 4, Offset: 0})
+		page, total, err := repo.ListSeatsForEvent(bg, tx, event.ID, domain.SeatFilter{}, domain.Pagination{Limit: 4, Offset: 0})
 		if err != nil || total != len(seats) || len(page) != 4 {
 			t.Fatalf("first page = (%d rows, total %d, %v), want 4 of %d", len(page), total, err, len(seats))
 		}
-		rest, _, err := repo.ListSeatsForEvent(bg, tx, event.ID, domain.Pagination{Limit: 4, Offset: 4})
+		rest, _, err := repo.ListSeatsForEvent(bg, tx, event.ID, domain.SeatFilter{}, domain.Pagination{Limit: 4, Offset: 4})
 		if err != nil || len(rest) != 2 {
 			t.Fatalf("second page = (%d rows, %v), want 2", len(rest), err)
 		}
@@ -112,6 +113,56 @@ func TestAnEventAndItsSeatMapAreStoredTogetherAndReadBackInPositionOrder(t *test
 	})
 }
 
+func TestSectionsAreSummarisedAndTheSeatListCanBeNarrowedToOne(t *testing.T) {
+	t.Parallel()
+	pool := common.NewDatabase(t)
+	start, end := upcoming()
+	cheap := int64(150)
+	event, seats, err := domain.NewEventWithSeats("Gala", "", "Hall", start, end, domain.LayoutSpec{
+		Sections: []domain.SectionSpec{
+			{Name: "Floor", Rows: 2, SeatsPerRow: 2, PriceMinor: 200},
+			{Name: "Balcony", Rows: 1, SeatsPerRow: 3, PriceMinor: 300},
+		},
+		Exceptions: []domain.SeatException{{Section: "Floor", Row: "2", Number: "1", PriceMinor: &cheap}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _ := seedEvent(t, pool, "Other", start, end, 1, 5)
+
+	inTx(t, pool, func(tx pgx.Tx) {
+		if err := repo.CreateEventWithSeats(bg, tx, *event, seats); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.UpdateSeatsStatus(bg, tx, ids(seats[:1]), domain.SeatBooked); err != nil {
+			t.Fatal(err)
+		}
+
+		sections, total, err := repo.ListSectionsForEvent(bg, tx, event.ID, domain.Pagination{Limit: 10})
+		want := []domain.SectionSummary{
+			{Name: "Balcony", TotalSeats: 3, AvailableSeats: 3, MinPriceMinor: 300},
+			{Name: "Floor", TotalSeats: 4, AvailableSeats: 3, MinPriceMinor: 150},
+		}
+		if err != nil || total != 2 || !slices.Equal(sections, want) {
+			t.Fatalf("sections = (%+v, total %d, %v), want %+v", sections, total, err, want)
+		}
+		second, total, err := repo.ListSectionsForEvent(bg, tx, event.ID, domain.Pagination{Limit: 1, Offset: 1})
+		if err != nil || total != 2 || !slices.Equal(second, want[1:]) {
+			t.Fatalf("second page of sections = (%+v, total %d, %v)", second, total, err)
+		}
+
+		floor := "Floor"
+		page, total, err := repo.ListSeatsForEvent(bg, tx, event.ID, domain.SeatFilter{Section: &floor}, domain.Pagination{Limit: 3})
+		if err != nil || total != 4 || len(page) != 3 || page[0].Section != floor || page[2].Section != floor {
+			t.Fatalf("Floor seats = (%+v, total %d, %v)", page, total, err)
+		}
+		_, total, err = repo.ListSeatsForEvent(bg, tx, other.ID, domain.SeatFilter{Section: &floor}, domain.Pagination{Limit: 3})
+		if err != nil || total != 0 {
+			t.Fatalf("a section of another event = (total %d, %v), want none", total, err)
+		}
+	})
+}
+
 func TestAnUnknownEventIsNotFoundForEveryRead(t *testing.T) {
 	t.Parallel()
 	pool := common.NewDatabase(t)
@@ -121,8 +172,11 @@ func TestAnUnknownEventIsNotFoundForEveryRead(t *testing.T) {
 		if _, err := repo.GetEvent(bg, tx, unknown); !errors.Is(err, domain.ErrNotFound) {
 			t.Fatalf("GetEvent err = %v", err)
 		}
-		if _, _, err := repo.ListSeatsForEvent(bg, tx, unknown, domain.Pagination{Limit: 10}); !errors.Is(err, domain.ErrNotFound) {
+		if _, _, err := repo.ListSeatsForEvent(bg, tx, unknown, domain.SeatFilter{}, domain.Pagination{Limit: 10}); !errors.Is(err, domain.ErrNotFound) {
 			t.Fatalf("ListSeatsForEvent err = %v", err)
+		}
+		if _, _, err := repo.ListSectionsForEvent(bg, tx, unknown, domain.Pagination{Limit: 10}); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("ListSectionsForEvent err = %v", err)
 		}
 		if _, err := repo.LockSeatsForReservation(bg, tx, unknown, []uuid.UUID{uuid.New()}); !errors.Is(err, domain.ErrNotFound) {
 			t.Fatalf("LockSeatsForReservation err = %v", err)

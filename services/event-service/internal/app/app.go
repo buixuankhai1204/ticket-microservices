@@ -35,13 +35,14 @@ func New(pool *pgxpool.Pool, cfg config.Config, log logger.Logger) *App {
 	listEvents := usecase.NewListEventsUseCase(pool, repo)
 	getEvent := usecase.NewGetEventUseCase(pool, repo)
 	listEventSeats := usecase.NewListEventSeatsUseCase(pool, repo)
+	listEventSections := usecase.NewListEventSectionsUseCase(pool, repo)
 	createNewEvent := usecase.NewCreateNewEventUseCase(pool, repo)
 	reserveSeat := usecase.NewReserveSeatUseCase(pool, repo)
 	finalizeSeat := usecase.NewFinalizeSeatUseCase(pool, repo)
 	releaseSeat := usecase.NewReleaseSeatUseCase(pool, repo)
 	reportStaleHolds := usecase.NewReportStaleHoldsUseCase(pool, repo, cfg.SeatHoldTimeoutSecs)
 
-	handler := httpadapter.NewHandler(listEvents, getEvent, listEventSeats, createNewEvent)
+	handler := httpadapter.NewHandler(listEvents, getEvent, listEventSeats, listEventSections, createNewEvent)
 	health := httpadapter.NewHealthHandler(pool)
 	adminAuth := httpadapter.NewAdminAuth(cfg.JWTPublicKey, cfg.JWTIssuer, cfg.EventAdminUserIDs)
 	router := httpadapter.NewRouter(handler, health, adminAuth,

@@ -183,7 +183,7 @@ const docTemplate = `{
         },
         "/events/{eventID}/seats": {
             "get": {
-                "description": "The seat map for one event, ordered by section/row/number. Paginated with limit/offset.",
+                "description": "The seat map for one event, ordered by section/row/number, optionally narrowed to one section. Paginated with limit/offset.",
                 "produces": [
                     "application/json"
                 ],
@@ -191,6 +191,71 @@ const docTemplate = `{
                     "events"
                 ],
                 "summary": "List an event's seats",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "event UUID",
+                        "name": "eventID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "only seats of the section with exactly this name",
+                        "name": "section",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "page size (default 20, max 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "rows to skip (default 0)",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/http.PaginatedSeatsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "eventID is not a UUID, invalid section, or invalid limit/offset",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such event",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "internal server error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/events/{eventID}/sections": {
+            "get": {
+                "description": "One row per section of the event's seat map, ordered by name: how many seats it has, how many are available and its lowest seat price. Paginated with limit/offset.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "events"
+                ],
+                "summary": "List an event's sections",
                 "parameters": [
                     {
                         "type": "string",
@@ -216,7 +281,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/http.PaginatedSeatsResponse"
+                            "$ref": "#/definitions/http.PaginatedSectionsResponse"
                         }
                     },
                     "400": {
@@ -375,6 +440,20 @@ const docTemplate = `{
                 }
             }
         },
+        "http.PaginatedSectionsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/http.SectionResponse"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/http.PaginationMeta"
+                }
+            }
+        },
         "http.PaginationMeta": {
             "type": "object",
             "properties": {
@@ -431,6 +510,23 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "seats_per_row": {
+                    "type": "integer"
+                }
+            }
+        },
+        "http.SectionResponse": {
+            "type": "object",
+            "properties": {
+                "available_seats": {
+                    "type": "integer"
+                },
+                "min_price_minor": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "total_seats": {
                     "type": "integer"
                 }
             }

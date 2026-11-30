@@ -19,14 +19,14 @@ func NewListEventSeatsUseCase(db port.Transactor, repo port.Repository) *ListEve
 	return &ListEventSeatsUseCase{db: db, repo: repo}
 }
 
-func (uc *ListEventSeatsUseCase) Execute(ctx context.Context, eventID uuid.UUID, p domain.Pagination) ([]domain.Seat, int, error) {
+func (uc *ListEventSeatsUseCase) Execute(ctx context.Context, eventID uuid.UUID, f domain.SeatFilter, p domain.Pagination) ([]domain.Seat, int, error) {
 	tx, err := uc.db.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, 0, &domain.RepositoryError{Err: err}
 	}
 	defer tx.Rollback(ctx)
 
-	seats, total, err := uc.repo.ListSeatsForEvent(ctx, tx, eventID, p)
+	seats, total, err := uc.repo.ListSeatsForEvent(ctx, tx, eventID, f, p)
 	if err != nil {
 		return nil, 0, err
 	}

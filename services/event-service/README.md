@@ -49,7 +49,8 @@ step has them to call.
 | `GET` | `/api/v1/events` | List events, newest first. Query: `upcoming=true`, `limit` (default 20, max 100), `offset` (default 0) |
 | `POST` | `/api/v1/events` | **Admin JWT required.** Create an event **and its seat map** in one transaction. Body: event fields + a `layout` (see below). `201` returns the event + `seat_count`; `400` malformed body / invalid event / invalid or too-large layout / no seats; `401` missing or invalid token; `403` not an admin; `413` body over 1 MiB |
 | `GET` | `/api/v1/events/{eventID}` | One event by UUID |
-| `GET` | `/api/v1/events/{eventID}/seats` | Seat map for one event, paginated (404 if the event does not exist) |
+| `GET` | `/api/v1/events/{eventID}/seats` | Seat map for one event, paginated (404 if the event does not exist). Query: `section` (exact name) |
+| `GET` | `/api/v1/events/{eventID}/sections` | One row per section: `name`, `total_seats`, `available_seats`, `min_price_minor`; paginated, ordered by name |
 
 ### `POST /api/v1/events` — seat layout
 
