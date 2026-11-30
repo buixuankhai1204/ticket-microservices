@@ -12,7 +12,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/api/v1/bookings", get(list_bookings).post(create_booking))
-        .route("/api/v1/bookings/:id", get(get_booking))
-        .route("/api/v1/bookings/:id/cancel", post(cancel_own_booking))
+        .route("/api/v1/bookings/{id}", get(get_booking))
+        .route("/api/v1/bookings/{id}/cancel", post(cancel_own_booking))
         .with_state(state)
 }

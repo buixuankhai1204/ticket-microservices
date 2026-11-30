@@ -24,7 +24,6 @@ pub struct AuthUser {
     pub user_id: Uuid,
 }
 
-#[axum::async_trait]
 impl FromRequestParts<Arc<AppState>> for AuthUser {
     type Rejection = (StatusCode, Json<ErrorResponse>);
 
@@ -60,7 +59,6 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
 
 pub struct AdminUser;
 
-#[axum::async_trait]
 impl FromRequestParts<Arc<AppState>> for AdminUser {
     type Rejection = (StatusCode, Json<ErrorResponse>);
 

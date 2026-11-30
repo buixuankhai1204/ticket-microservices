@@ -20,7 +20,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 thiserror = "2"
 jsonwebtoken = { version = "10", features = ["aws_lc_rs"] }
-utoipa = { version = "4", features = ["axum_extras", "uuid", "chrono"] }
+utoipa = { version = "6", features = ["axum_extras", "uuid", "chrono"] }
 utoipa-swagger-ui = { version = "10", features = ["axum"] }
 
 [dev-dependencies]

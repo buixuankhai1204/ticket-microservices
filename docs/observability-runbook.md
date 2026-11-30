@@ -212,7 +212,7 @@ Reading them correctly:
   reset on restart; both functions handle the reset.
 - **A latency percentile is computed from histogram buckets**, so it is only as precise as the
   bucket edges (5 ms to 10 s here). A p99 of exactly `10` means "at least the top bucket".
-- **The `path` label is the route pattern** (`/api/v1/bookings/:id`), never a raw URL, so a
+- **The `path` label is the route pattern** (`/api/v1/bookings/{id}`), never a raw URL, so a
   UUID in a path cannot blow up the number of series.
 - **No data is not zero.** A counter with labels does not exist until its first request after a
   restart, so a quiet service shows nothing, not `0`. An alert in `nodata` is not a healthy

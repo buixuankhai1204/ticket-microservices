@@ -16,7 +16,7 @@ allowed-tools: Read, Write, Edit, Bash, Glob, Grep
 
 ## Arguments
 `$ARGUMENTS` — `<service-name> <UseCaseName>` plus **at least one trigger**:
-- `http:<METHOD>:<path>` — a REST endpoint, e.g. `http:PATCH:/api/v1/events/:id/seats`.
+- `http:<METHOD>:<path>` — a REST endpoint, e.g. `http:PATCH:/api/v1/events/{id}/seats`.
 - `consume:<EventName>:<topic>` — run the use case from a consumed event, e.g.
   `consume:BookingRequested:booking.events`. A compensating step uses this.
 - `publish:<EventName>:<aggregate_type>` — *also* emit an event through the outbox, e.g.
