@@ -1,6 +1,6 @@
 services:
   postgres-user:
-    image: postgres:19-alpine
+    image: postgres:16-alpine
     # wal_level=logical is required for the Debezium connector to tail the
     # outbox_events WAL via a logical replication slot (see kafka-connect).
     command:
@@ -137,7 +137,7 @@ services:
       - ticket-network
 
   outbox-ready:
-    image: postgres:19-alpine
+    image: postgres:16-alpine
     depends_on:
       postgres-user:
         condition: service_healthy
@@ -233,7 +233,7 @@ services:
       - ticket-network
 
   postgres-analytics:
-    image: postgres:19-alpine
+    image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${ANALYTICS_DB_USER:-analytics_service}
       POSTGRES_PASSWORD: ${ANALYTICS_DB_PASSWORD:-analytics_service}
@@ -285,7 +285,7 @@ services:
       - ticket-network
 
   postgres-event:
-    image: postgres:19-alpine
+    image: postgres:16-alpine
     # wal_level=logical: event-service publishes seat-reservation saga events via
     # the Debezium CDC outbox (docs/sagas/seat-reservation.md §9), tailing this
     # DB's WAL through a logical replication slot.
@@ -345,7 +345,7 @@ services:
       - ticket-network
 
   postgres-booking:
-    image: postgres:19-alpine
+    image: postgres:16-alpine
     # wal_level=logical: booking-service publishes seat-reservation saga events
     # via the Debezium CDC outbox (docs/sagas/seat-reservation.md §9), which
     # tails this DB's WAL through a logical replication slot. Set now so the
@@ -405,7 +405,7 @@ services:
       - ticket-network
 
   postgres-product:
-    image: postgres:19-alpine
+    image: postgres:16-alpine
     command:
       - "postgres"
       - "-c"
