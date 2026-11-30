@@ -2,8 +2,6 @@ import { z } from 'zod';
 import { PRODUCT_CATEGORIES } from '@/shared/catalog/product';
 import { parseAmount } from '@/shared/lib/amount';
 
-const length = (value: string) => [...value].length;
-
 export const productFormSchema = z
   .object({
     sku: z
@@ -17,10 +15,8 @@ export const productFormSchema = z
       .string()
       .trim()
       .min(1, 'Enter a name.')
-      .refine((value) => length(value) <= 120, 'Use at most 120 characters.'),
-    description: z
-      .string()
-      .refine((value) => length(value) <= 1000, 'Use at most 1000 characters.'),
+      .max(120, 'Use at most 120 characters.'),
+    description: z.string().max(1000, 'Use at most 1000 characters.'),
     category: z.enum(PRODUCT_CATEGORIES),
     currency: z
       .string()
