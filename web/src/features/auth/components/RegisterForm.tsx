@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { Button } from '@/shared/ui/Button';
 import { ErrorState } from '@/shared/ui/ErrorState';
+import { PasswordField } from '@/shared/ui/PasswordField';
 import { Notice } from '@/shared/ui/Notice';
 import { TextField } from '@/shared/ui/TextField';
 import { useCreateAccount } from '../api/auth';
@@ -52,9 +53,8 @@ export function RegisterForm() {
         required
         {...register('email')}
       />
-      <TextField
+      <PasswordField
         label="Password"
-        type="password"
         autoComplete="new-password"
         hint={PASSWORD_RULE}
         error={errors.password?.message}
