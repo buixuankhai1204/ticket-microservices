@@ -4,10 +4,13 @@ import { ErrorState } from '@/shared/ui/ErrorState';
 import { Notice } from '@/shared/ui/Notice';
 import { LoadingState } from '@/shared/ui/Skeleton';
 import { MAX_SEAT_MAP_SIZE, useSeatMap } from '../api/seats';
-import { SeatGrid } from './SeatGrid';
+import { SeatGrid, type SeatChoice } from './SeatGrid';
 import { SeatLegend } from './SeatLegend';
 
-export function SeatMap({ eventId }: { eventId: string }) {
+export function SeatMap({
+  eventId,
+  ...choice
+}: SeatChoice & { eventId: string }) {
   const { data: seats, error, isPending, refetch } = useSeatMap(eventId);
 
   if (isPending) {
@@ -37,7 +40,7 @@ export function SeatMap({ eventId }: { eventId: string }) {
         />
       )}
       <SeatLegend />
-      <SeatGrid seats={seats} />
+      <SeatGrid seats={seats} {...choice} />
     </div>
   );
 }
