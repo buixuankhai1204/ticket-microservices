@@ -40,7 +40,7 @@ export function BookingStatus({
   }
   return (
     <Notice>
-      <span className="mr-2 inline-block size-3 animate-spin rounded-full border-2 border-indigo-700 border-t-transparent align-middle" />
+      <span className="mr-2 inline-block size-3 animate-spin rounded-full border-2 border-indigo-700 border-t-transparent align-middle motion-reduce:animate-none" />
       Reserving your seats…
     </Notice>
   );

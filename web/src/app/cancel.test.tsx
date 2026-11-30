@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
@@ -56,6 +56,11 @@ describe('cancelling a booking', () => {
     expect(dialog.getByText(/add-on orders.*cancelled too/)).toBeVisible();
     await user.click(dialog.getByRole('button', { name: 'Keep booking' }));
     expect(cancellations).toBe(0);
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Cancel booking' }),
+      ).toHaveFocus(),
+    );
 
     await user.click(screen.getByRole('button', { name: 'Cancel booking' }));
     await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
@@ -67,6 +72,7 @@ describe('cancelling a booking', () => {
       screen.queryByRole('button', { name: 'Cancel booking' }),
     ).not.toBeInTheDocument();
     expect(cancellations).toBe(1);
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
     expect(seatRequests).toBe(2);
     expect(client.getQueryState([...bookingKeys.lists, 0])?.isInvalidated).toBe(
       true,

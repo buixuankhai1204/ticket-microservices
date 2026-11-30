@@ -102,11 +102,13 @@ export function ProductForm({ product, onSaved }: ProductFormProps) {
         readOnly={Boolean(product)}
         hint={product ? 'The SKU cannot be changed.' : undefined}
         error={errors.sku?.message}
+        required
         {...register('sku')}
       />
       <TextField
         label="Name"
         error={errors.name?.message}
+        required
         {...register('name')}
       />
       <TextAreaField
@@ -127,12 +129,14 @@ export function ProductForm({ product, onSaved }: ProductFormProps) {
           label="Price"
           inputMode="decimal"
           error={errors.price?.message}
+          required
           {...register('price')}
         />
         <TextField
           label="Currency"
           readOnly={Boolean(product)}
           error={errors.currency?.message}
+          required
           {...register('currency')}
         />
       </div>

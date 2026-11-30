@@ -46,6 +46,7 @@ export function RegisterForm() {
         type="email"
         autoComplete="email"
         error={errors.email?.message}
+        required
         {...register('email')}
       />
       <TextField
@@ -54,6 +55,7 @@ export function RegisterForm() {
         autoComplete="new-password"
         hint={PASSWORD_RULE}
         error={errors.password?.message}
+        required
         {...register('password')}
       />
       <Button type="submit" disabled={createAccount.isPending}>

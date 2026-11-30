@@ -96,11 +96,13 @@ export function CreateEventForm({
       <TextField
         label="Name"
         error={errors.name?.message}
+        required
         {...register('name')}
       />
       <TextField
         label="Venue"
         error={errors.venue?.message}
+        required
         {...register('venue')}
       />
       <TextAreaField
@@ -114,6 +116,7 @@ export function CreateEventForm({
           type="datetime-local"
           hint={`Your time zone: ${deviceTimeZone()}.`}
           error={errors.startsAt?.message}
+          required
           {...register('startsAt')}
         />
         <TextField
@@ -121,6 +124,7 @@ export function CreateEventForm({
           type="datetime-local"
           hint={`Your time zone: ${deviceTimeZone()}.`}
           error={errors.endsAt?.message}
+          required
           {...register('endsAt')}
         />
       </div>
@@ -136,24 +140,28 @@ export function CreateEventForm({
             <TextField
               label="Section name"
               error={errors.sections?.[index]?.name?.message}
+              required
               {...register(`sections.${index}.name`)}
             />
             <TextField
               label="Rows"
               inputMode="numeric"
               error={errors.sections?.[index]?.rows?.message}
+              required
               {...register(`sections.${index}.rows`)}
             />
             <TextField
               label="Seats per row"
               inputMode="numeric"
               error={errors.sections?.[index]?.seatsPerRow?.message}
+              required
               {...register(`sections.${index}.seatsPerRow`)}
             />
             <TextField
               label={`Price (${SEAT_CURRENCY})`}
               inputMode="decimal"
               error={errors.sections?.[index]?.price?.message}
+              required
               {...register(`sections.${index}.price`)}
             />
             <Button
@@ -190,18 +198,21 @@ export function CreateEventForm({
                 { value: '', label: 'Choose' },
                 ...sectionNames.map((name) => ({ value: name, label: name })),
               ]}
+              required
               {...register(`exceptions.${index}.section`)}
             />
             <TextField
               label="Row"
               inputMode="numeric"
               error={errors.exceptions?.[index]?.row?.message}
+              required
               {...register(`exceptions.${index}.row`)}
             />
             <TextField
               label="Seat"
               inputMode="numeric"
               error={errors.exceptions?.[index]?.number?.message}
+              required
               {...register(`exceptions.${index}.number`)}
             />
             <SelectField
@@ -216,6 +227,7 @@ export function CreateEventForm({
               label={`New price (${SEAT_CURRENCY})`}
               inputMode="decimal"
               disabled={exceptionValues[index]?.change !== 'price'}
+              required={exceptionValues[index]?.change === 'price'}
               error={errors.exceptions?.[index]?.price?.message}
               {...register(`exceptions.${index}.price`)}
             />

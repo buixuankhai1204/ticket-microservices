@@ -161,6 +161,7 @@ export function SetStockForm({
         label="Product"
         options={productOptions([...byId.values()])}
         error={errors.productId?.message}
+        required
         {...register('productId', {
           onChange: (picked: ChangeEvent<HTMLSelectElement>) => {
             const current = currentValues(
@@ -176,6 +177,7 @@ export function SetStockForm({
         label="Total stock"
         inputMode="numeric"
         error={errors.total?.message}
+        required
         {...register('total')}
       />
       <TextField
@@ -244,17 +246,20 @@ export function AdjustStockForm({
         label="Product"
         options={productOptions(entries.map((entry) => entry.product))}
         error={errors.productId?.message}
+        required
         {...register('productId')}
       />
       <TextField
         label="Change"
         hint="For example 10 or -5."
         error={errors.delta?.message}
+        required
         {...register('delta')}
       />
       <TextField
         label="Reason"
         error={errors.reason?.message}
+        required
         {...register('reason')}
       />
       <Outcome error={change.error} saved={change.data} />

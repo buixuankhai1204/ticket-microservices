@@ -40,6 +40,7 @@ export function LoginForm() {
         type="email"
         autoComplete="email"
         error={errors.email?.message}
+        required
         {...register('email')}
       />
       <TextField
@@ -47,6 +48,7 @@ export function LoginForm() {
         type="password"
         autoComplete="current-password"
         error={errors.password?.message}
+        required
         {...register('password')}
       />
       <Button type="submit" disabled={signIn.isPending}>
