@@ -9,6 +9,7 @@ import { useAdminAccess } from '@/shared/config/useAdminAccess';
 import { cn } from '@/shared/ui/cn';
 import { AccountMenu } from './AccountMenu';
 import { useExpiryRedirect } from './useExpiryRedirect';
+import { useFocusOnPageChange } from './useFocusOnPageChange';
 
 const links = [
   { to: '/', label: 'Events' },
@@ -19,6 +20,7 @@ const links = [
 export function AppLayout() {
   const navigation = useNavigation();
   useExpiryRedirect();
+  const content = useFocusOnPageChange<HTMLElement>();
   const isAdmin = useAdminAccess().access === 'granted';
   const visibleLinks = isAdmin
     ? [...links, { to: '/admin', label: 'Admin' }]
@@ -69,8 +71,9 @@ export function AppLayout() {
       )}
       <main
         id="content"
+        ref={content}
         tabIndex={-1}
-        className="mx-auto w-full max-w-5xl flex-1 px-4 py-6"
+        className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 focus:outline-none"
       >
         <Outlet />
       </main>

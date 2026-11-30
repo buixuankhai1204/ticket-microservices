@@ -44,6 +44,7 @@ describe('event list', () => {
 
     await user.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByText('Show at 40')).toBeVisible();
+    expect(screen.getByRole('main')).not.toHaveFocus();
     expect(router.state.location.search).toBe('?upcoming=true&offset=40');
 
     await user.click(filter);
@@ -90,6 +91,7 @@ describe('event page', () => {
     expect(
       await screen.findByRole('heading', { name: 'Opening night' }),
     ).toBeVisible();
+    expect(screen.getByRole('main')).toHaveFocus();
     expect(screen.getByText('Doors at <b>18:00</b>')).toBeVisible();
     expect(await screen.findByText('This event has no seats')).toBeVisible();
 
