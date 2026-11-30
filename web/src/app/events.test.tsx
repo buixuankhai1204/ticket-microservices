@@ -85,7 +85,11 @@ describe('event search', () => {
     expect(screen.queryByText('Jazz night')).not.toBeInTheDocument();
     expect(router.state.location.search).toBe('?q=rock');
 
-    await user.click(screen.getByRole('link', { name: 'Clear search' }));
+    await user.click(screen.getByRole('radio', { name: 'Today' }));
+    expect(await screen.findByText('0 events found')).toBeVisible();
+    expect(router.state.location.search).toBe('?q=rock&when=today');
+
+    await user.click(screen.getByRole('link', { name: 'Clear filters' }));
     expect(
       await screen.findByRole('heading', { name: 'Events' }),
     ).toBeVisible();

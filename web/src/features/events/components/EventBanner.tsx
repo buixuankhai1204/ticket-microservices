@@ -1,0 +1,53 @@
+import { Link } from 'react-router';
+import { formatEventTime } from '@/shared/lib/dates';
+import { DateBlock } from '@/shared/ui/DateBlock';
+import { PageHeading } from '@/shared/ui/PageHeading';
+import type { TicketEvent } from '../api/events';
+import { hasEnded } from '../model/ended';
+import { CalendarButton } from './CalendarButton';
+import { PosterArt } from './PosterArt';
+import { ShareButton } from './ShareButton';
+
+export function EventBanner({ event }: { event: TicketEvent }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <nav aria-label="Breadcrumb" className="text-sm">
+        <ol className="flex flex-wrap gap-2">
+          <li>
+            <Link to="/" className="underline">
+              Home
+            </Link>
+          </li>
+          <li aria-hidden="true">/</li>
+          <li aria-current="page" className="break-all text-slate-600">
+            {event.name}
+          </li>
+        </ol>
+      </nav>
+      <div className="relative isolate overflow-hidden rounded-2xl text-white">
+        <PosterArt seed={event.id} className="absolute inset-0 -z-20" />
+        <div className="absolute inset-0 -z-10 bg-black/55" />
+        <div className="flex flex-wrap items-start gap-4 p-5 sm:p-8">
+          <DateBlock iso={event.starts_at} />
+          <div className="flex min-w-0 flex-1 basis-56 flex-col gap-3">
+            <PageHeading title={event.name} />
+            <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+              <dt className="font-semibold">Venue</dt>
+              <dd className="break-words">{event.venue}</dd>
+              <dt className="font-semibold">Starts</dt>
+              <dd>{formatEventTime(event.starts_at)}</dd>
+              <dt className="font-semibold">Ends</dt>
+              <dd>{formatEventTime(event.ends_at)}</dd>
+            </dl>
+            <div className="flex flex-wrap gap-2">
+              {!hasEnded(event) && (
+                <CalendarButton event={event} variant="inverse" />
+              )}
+              <ShareButton event={event} variant="outlineInverse" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
