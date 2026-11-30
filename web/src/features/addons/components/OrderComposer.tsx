@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { isOutcomeUnknown } from '@/shared/api/errors';
 import { formatMoney } from '@/shared/lib/money';
+import { useIsMounted } from '@/shared/lib/useIsMounted';
 import { Button } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorState } from '@/shared/ui/ErrorState';
@@ -38,6 +39,7 @@ export function OrderComposer({
   const menu = useEventMenu(eventId);
   const [cart, setCart] = useState<Cart>({});
   const sent = useRef(false);
+  const stillHere = useIsMounted();
   const stockChanged = () =>
     void client.invalidateQueries({ queryKey: menuKey(eventId) });
 
@@ -53,7 +55,9 @@ export function OrderComposer({
     onError: (error) => {
       if (isOutcomeUnknown(error)) {
         void client.invalidateQueries({ queryKey: orderKeys.lists });
-        onUnknownOutcome();
+        if (stillHere()) {
+          onUnknownOutcome();
+        }
       } else {
         stockChanged();
       }

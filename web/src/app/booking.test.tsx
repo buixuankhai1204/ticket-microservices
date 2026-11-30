@@ -1,7 +1,8 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
+import { bookingKeys } from '@/features/bookings/api/bookings';
 import { testBooking } from '@/features/bookings/testing/booking';
 import { testSeat } from '@/features/seats/testing/seat';
 import { sessionStore } from '@/shared/session/sessionStore';
@@ -87,6 +88,42 @@ describe('booking seats', () => {
     await user.click(screen.getByRole('button', { name: 'Book 1 seat' }));
 
     await waitFor(() => expect(sent).toHaveLength(sentSoFar + 1));
+  });
+
+  it('leaves the user where they are when the answer comes after they left', async () => {
+    sessionStore.signIn(testToken());
+    eventWithSeats();
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.post('*/api/v1/bookings', async () => {
+        await held;
+        return HttpResponse.json(testBooking({ seat_ids: ['A 1 2'] }), {
+          status: 202,
+        });
+      }),
+      http.get('*/api/v1/bookings', () =>
+        HttpResponse.json({
+          data: [],
+          pagination: { limit: 20, offset: 0, total: 0, has_more: false },
+        }),
+      ),
+    );
+    const { router, client } = renderApp('/events/event-1');
+
+    await chooseSeatAndBook();
+    await act(() => router.navigate('/bookings'));
+    answer();
+
+    await waitFor(() =>
+      expect(
+        client.getQueryData(bookingKeys.detail('booking-1')),
+      ).toBeDefined(),
+    );
+    expect(router.state.location.pathname).toBe('/bookings');
+    expect(sessionStorage.getItem('tickets.selection.event-1')).toBeNull();
   });
 
   it.each([
