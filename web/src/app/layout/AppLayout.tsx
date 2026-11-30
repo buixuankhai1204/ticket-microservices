@@ -65,7 +65,7 @@ export function AppLayout() {
         </div>
       </header>
       {navigation.state === 'loading' && (
-        <output className="block h-1 animate-pulse bg-indigo-600">
+        <output className="block h-1 animate-pulse bg-indigo-600 motion-reduce:animate-none">
           <span className="sr-only">Loading page</span>
         </output>
       )}
