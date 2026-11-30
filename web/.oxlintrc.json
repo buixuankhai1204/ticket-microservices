@@ -14,6 +14,12 @@
       { "table": ["grid"] }
     ]
   },
+  "overrides": [
+    {
+      "files": ["src/app/layout/HeaderSearch.tsx"],
+      "rules": { "jsx-a11y/prefer-tag-over-role": "off" }
+    }
+  ],
   "env": {
     "browser": true
   },

@@ -88,8 +88,9 @@ export function useRecentEvents() {
   });
 }
 
-export function useAllEvents(upcoming: boolean) {
+export function useAllEvents(upcoming: boolean, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: [...eventsKey, 'all', { upcoming }],
     queryFn: async ({ signal }) => {
       let total = 0;
