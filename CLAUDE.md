@@ -394,6 +394,9 @@ web/src/
   `typecheck`, `test` (vitest), `build` and `check:bundle` (first-load JavaScript under
   180 kB gzip). `.github/workflows/web.yml` runs all of them on pull requests that touch `web/`.
 - Tests follow the same rule as the services: few and high-value, next to the code.
+- **End to end:** `scripts/run-web-e2e.sh` starts a separate Compose project on shifted ports,
+  seeds it through an admin it configures, runs the Playwright flow in `web/e2e/` and removes
+  the project (`E2E_KEEP_STACK=1` keeps it).
 - **Serving:** `npm run dev` proxies `/api` to Kong on `localhost:8000` (`API_PROXY_TARGET`
   overrides it). Compose builds `web/Dockerfile` (nginx) and Kong serves it on `/`, so the app
   and the API share one origin. Response headers, including the Content-Security-Policy, are in

@@ -1,0 +1,100 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
+import { seedEventWithAddOn } from './support/seed';
+
+const SAGA = { timeout: 150_000 };
+const PROPAGATION = { timeout: 60_000, intervals: [1_000, 2_000, 5_000] };
+
+async function fillCredentials(page: Page, email: string, password: string) {
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(password);
+}
+
+async function eventuallyAfterReload(page: Page, check: () => Promise<void>) {
+  await expect(async () => {
+    await page.reload();
+    await check();
+  }).toPass(PROPAGATION);
+}
+
+test('register, book, order an add-on and cancel', async ({
+  page,
+  request,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (error) => problems.push(error.message));
+  page.on('console', (message) => {
+    if (message.text().includes('Content Security Policy')) {
+      problems.push(message.text());
+    }
+  });
+  const { eventId, eventName, productName } = await seedEventWithAddOn(request);
+  const email = `e2e-${randomUUID()}@example.com`;
+  const password = randomUUID();
+  const seat = (number: number) =>
+    page.getByRole('button', {
+      name: new RegExp(`^Floor, row 1, seat ${number},`),
+    });
+
+  await test.step('register', async () => {
+    await page.goto('/register');
+    await fillCredentials(page, email, password);
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page.getByRole('link', { name: email })).toBeVisible();
+  });
+
+  await test.step('sign out and in again', async () => {
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByRole('link', { name: 'Sign in' }).click();
+    await fillCredentials(page, email, password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByRole('link', { name: email })).toBeVisible();
+  });
+
+  await test.step('book two seats and reach confirmed', async () => {
+    await page.goto('/');
+    await page.getByRole('link', { name: eventName }).click();
+    await seat(1).click();
+    await seat(2).click();
+    await expect(page.getByText('Total for 2 seats: $50.00')).toBeVisible();
+    await page.getByRole('button', { name: 'Book 2 seats' }).click();
+    await expect(page.getByText('Your booking is confirmed.')).toBeVisible(
+      SAGA,
+    );
+    await expect(page.getByText('Floor, row 1, seat 2')).toBeVisible();
+  });
+  const bookingUrl = page.url();
+
+  await test.step('order an add-on', async () => {
+    const add = page.getByRole('button', { name: `Add one ${productName}` });
+    await add.click();
+    await add.click();
+    await page.getByRole('button', { name: 'Place order' }).click();
+    await expect(page.getByText('Order placed for $8.00.')).toBeVisible(SAGA);
+    await page.getByRole('link', { name: 'View order' }).click();
+    await expect(page.getByText('Placed', { exact: true })).toBeVisible();
+  });
+  const orderUrl = page.url();
+
+  await test.step('cancel the booking', async () => {
+    await page.goto(bookingUrl);
+    await page.getByRole('button', { name: 'Cancel booking' }).click();
+    await page.getByRole('button', { name: 'Yes, cancel it' }).click();
+    await expect(page.getByText('You cancelled this booking.')).toBeVisible();
+  });
+
+  await test.step('the order and the seats follow', async () => {
+    await page.goto(orderUrl);
+    await eventuallyAfterReload(page, () =>
+      expect(
+        page.getByText('Cancelled because the booking was cancelled.'),
+      ).toBeVisible({ timeout: 2_000 }),
+    );
+    await page.goto(`/events/${eventId}`);
+    await eventuallyAfterReload(page, () =>
+      expect(seat(1)).toHaveAccessibleName(/available$/, { timeout: 2_000 }),
+    );
+  });
+
+  expect(problems).toEqual([]);
+});
