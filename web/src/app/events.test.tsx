@@ -5,6 +5,15 @@ import { describe, expect, it } from 'vitest';
 import { server } from '@/shared/testing/server';
 import { renderApp } from './testing/renderApp';
 
+const event = (id: string, name: string) => ({
+  id,
+  name,
+  description: 'Doors at <b>18:00</b>',
+  venue: 'Hall',
+  starts_at: '2027-01-01T19:00:00Z',
+  ends_at: '2027-01-01T21:00:00Z',
+});
+
 describe('event list', () => {
   it('keeps the page and the filter in the address', async () => {
     const asked: string[] = [];
@@ -14,16 +23,7 @@ describe('event list', () => {
         asked.push(search);
         const offset = Number(searchParams.get('offset'));
         return HttpResponse.json({
-          data: [
-            {
-              id: `event-${offset}`,
-              name: `Show at ${offset}`,
-              description: '',
-              venue: 'Hall',
-              starts_at: '2027-01-01T19:00:00Z',
-              ends_at: '2027-01-01T21:00:00Z',
-            },
-          ],
+          data: [event(`event-${offset}`, `Show at ${offset}`)],
           pagination: {
             limit: 20,
             offset,
@@ -49,5 +49,38 @@ describe('event list', () => {
     expect(await screen.findByText('Show at 0')).toBeVisible();
     expect(router.state.location.search).toBe('');
     expect(asked.at(-1)).toBe('?limit=20&offset=0');
+  });
+});
+
+describe('event page', () => {
+  it('opens from the list and says when an event does not exist', async () => {
+    server.use(
+      http.get('*/api/v1/events', () =>
+        HttpResponse.json({
+          data: [event('event-1', 'Opening night')],
+          pagination: { limit: 20, offset: 0, total: 1, has_more: false },
+        }),
+      ),
+      http.get('*/api/v1/events/event-1', () =>
+        HttpResponse.json(event('event-1', 'Opening night')),
+      ),
+      http.get('*/api/v1/events/gone', () =>
+        HttpResponse.json({ error: 'not found' }, { status: 404 }),
+      ),
+    );
+    const { router } = renderApp('/');
+
+    await userEvent.click(
+      await screen.findByRole('link', { name: /Opening night/ }),
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'Opening night' }),
+    ).toBeVisible();
+    expect(screen.getByText('Doors at <b>18:00</b>')).toBeVisible();
+
+    await router.navigate('/events/gone');
+    expect(
+      await screen.findByRole('heading', { name: 'Page not found' }),
+    ).toBeVisible();
   });
 });
