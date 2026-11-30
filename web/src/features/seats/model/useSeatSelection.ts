@@ -32,7 +32,14 @@ export function useSeatSelection(eventId: string, seats: Seat[] | undefined) {
   }
 
   useEffect(() => {
-    sessionStorage.setItem(storageKey(eventId), JSON.stringify(selection.ids));
+    if (selection.ids.length > 0) {
+      sessionStorage.setItem(
+        storageKey(eventId),
+        JSON.stringify(selection.ids),
+      );
+    } else {
+      sessionStorage.removeItem(storageKey(eventId));
+    }
   }, [eventId, selection.ids]);
 
   const find = (ids: string[]) =>
@@ -45,7 +52,10 @@ export function useSeatSelection(eventId: string, seats: Seat[] | undefined) {
     full: selection.full,
     toggle: (seatId: string) =>
       setSelection((current) => toggleSeat(current, seatId)),
-    clear: () => setSelection(selectionOf([])),
+    clear: () => {
+      sessionStorage.removeItem(storageKey(eventId));
+      setSelection(selectionOf([]));
+    },
   };
 }
 
