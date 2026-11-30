@@ -4,12 +4,12 @@ export const MAX_SELECTED_SEATS = 10;
 
 export interface Selection {
   ids: string[];
-  lostIds: string[];
+  lost: Seat[];
   full: boolean;
 }
 
 export function selectionOf(ids: string[]): Selection {
-  return { ids, lostIds: [], full: false };
+  return { ids, lost: [], full: false };
 }
 
 export function toggleSeat(selection: Selection, seatId: string): Selection {
@@ -22,17 +22,21 @@ export function toggleSeat(selection: Selection, seatId: string): Selection {
   return selectionOf([...selection.ids, seatId]);
 }
 
-export function dropTakenSeats(selection: Selection, seats: Seat[]): Selection {
-  const available = new Set(
-    seats.filter((seat) => seat.status === 'available').map((seat) => seat.id),
-  );
-  const taken = selection.ids.filter((id) => !available.has(id));
+export function dropTakenSeats(
+  selection: Selection,
+  known: ReadonlyMap<string, Seat>,
+  complete: boolean,
+): Selection {
+  const taken = selection.ids.filter((id) => {
+    const seat = known.get(id);
+    return seat ? seat.status !== 'available' : complete;
+  });
   if (taken.length === 0) {
     return selection;
   }
   return {
-    ids: selection.ids.filter((id) => available.has(id)),
-    lostIds: [...selection.lostIds, ...taken],
+    ids: selection.ids.filter((id) => !taken.includes(id)),
+    lost: [...selection.lost, ...taken.flatMap((id) => known.get(id) ?? [])],
     full: false,
   };
 }

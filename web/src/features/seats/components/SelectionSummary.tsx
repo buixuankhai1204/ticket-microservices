@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import { formatMoney } from '@/shared/lib/money';
 import { Button } from '@/shared/ui/Button';
+import { ErrorState } from '@/shared/ui/ErrorState';
 import { Notice } from '@/shared/ui/Notice';
+import { LoadingState } from '@/shared/ui/Skeleton';
 import type { Seat } from '../api/seats';
 import { SEAT_CURRENCY } from '@/shared/lib/seatCurrency';
 import { MAX_SELECTED_SEATS } from '../model/selection';
@@ -16,7 +18,8 @@ interface SelectionSummaryProps {
 }
 
 export function SelectionSummary({ selection, action }: SelectionSummaryProps) {
-  const { selectedSeats, lostSeats, full, toggle } = selection;
+  const { selectedSeats, selectedIds, lostSeats, full, toggle } = selection;
+  const loading = selectedSeats.length < selectedIds.size;
   const total = selectedSeats.reduce((sum, seat) => sum + seat.price_minor, 0);
 
   return (
@@ -38,8 +41,14 @@ export function SelectionSummary({ selection, action }: SelectionSummaryProps) {
           You can select up to {MAX_SELECTED_SEATS} seats.
         </Notice>
       )}
-      {selectedSeats.length === 0 ? (
+      {selectedIds.size === 0 ? (
         <p className="text-sm text-slate-600">Choose seats on the map.</p>
+      ) : loading ? (
+        selection.error ? (
+          <ErrorState error={selection.error} onRetry={selection.retry} />
+        ) : (
+          <LoadingState label="Loading your selected seats" />
+        )
       ) : (
         <>
           <ul className="divide-y divide-slate-200 text-sm">

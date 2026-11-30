@@ -36,11 +36,12 @@ describe('cancelling a booking', () => {
       http.get('*/api/v1/events/event-1', () =>
         HttpResponse.json({ error: 'not found' }, { status: 404 }),
       ),
-      http.get('*/api/v1/events/event-1/seats', () => {
+      http.get('*/api/v1/events/event-1/seats', ({ request }) => {
         seatRequests += 1;
+        expect(new URL(request.url).searchParams.get('ids')).toBe('A 1 2');
         return HttpResponse.json({
-          data: [testSeat('A 1 1'), testSeat('A 1 2')],
-          pagination: { limit: 100, offset: 0, total: 2, has_more: false },
+          data: [testSeat('A 1 2')],
+          pagination: { limit: 100, offset: 0, total: 1, has_more: false },
         });
       }),
     );

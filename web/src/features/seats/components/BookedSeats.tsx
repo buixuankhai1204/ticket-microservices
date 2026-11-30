@@ -1,9 +1,9 @@
-import { TooManyItemsError } from '@/shared/api/fetchAllPages';
 import { formatMoney } from '@/shared/lib/money';
+import { SEAT_CURRENCY } from '@/shared/lib/seatCurrency';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { LoadingState } from '@/shared/ui/Skeleton';
-import { useSeatMap } from '../api/seats';
-import { SEAT_CURRENCY } from '@/shared/lib/seatCurrency';
+import { useSeatsByIds } from '../api/seats';
+import { compareSeats } from '../model/layout';
 
 interface BookedSeatsProps {
   eventId: string;
@@ -11,23 +11,16 @@ interface BookedSeatsProps {
 }
 
 export function BookedSeats({ eventId, seatIds }: BookedSeatsProps) {
-  const { data, error, isPending, refetch } = useSeatMap(eventId);
+  const { data, error, isPending, refetch } = useSeatsByIds(eventId, seatIds);
 
   if (isPending) {
     return <LoadingState label="Loading seat details" />;
   }
   if (!data) {
-    return error instanceof TooManyItemsError ? (
-      <p className="text-sm">
-        {seatIds.length} {seatIds.length === 1 ? 'seat' : 'seats'}. Seat details
-        are not available for venues this large yet.
-      </p>
-    ) : (
-      <ErrorState error={error} onRetry={() => refetch()} />
-    );
+    return <ErrorState error={error} onRetry={() => refetch()} />;
   }
 
-  const seats = data.filter((seat) => seatIds.includes(seat.id));
+  const seats = data.toSorted(compareSeats);
   const total = seats.reduce((sum, seat) => sum + seat.price_minor, 0);
 
   return (
