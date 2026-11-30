@@ -1,0 +1,19 @@
+import { ApiError, describeError } from '@/shared/api/errors';
+
+const conflicts: Record<string, string> = {
+  'insufficient stock':
+    'There is not enough stock for part of your order. The menu has been updated.',
+  'product not available':
+    'An item is no longer sold for this event. The menu has been updated.',
+  'booking not confirmed':
+    'The shop has not received your confirmation yet. Try again in a moment.',
+  'booking cancelled':
+    'This booking is cancelled, so it cannot take new orders.',
+};
+
+export function describeOrderError(error: unknown): string {
+  if (error instanceof ApiError && error.status === 409) {
+    return conflicts[error.message] ?? describeError(error);
+  }
+  return describeError(error);
+}
