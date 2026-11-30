@@ -94,6 +94,12 @@ describe('event search', () => {
       await screen.findByRole('heading', { name: 'Events' }),
     ).toBeVisible();
     expect(box).toHaveValue('');
+
+    await user.click(screen.getByRole('radio', { name: 'Today' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Events today' }),
+    ).toBeVisible();
+    expect(screen.getByRole('radio', { name: 'Today' })).toHaveFocus();
   });
 });
 
