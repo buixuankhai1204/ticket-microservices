@@ -183,7 +183,7 @@ const docTemplate = `{
         },
         "/events/{eventID}/seats": {
             "get": {
-                "description": "The seat map for one event, ordered by section/row/number, optionally narrowed to one section. Paginated with limit/offset.",
+                "description": "The seat map for one event, ordered by section/row/number, optionally narrowed to one section and/or to given seats. Ids that are not seats of this event are left out. Paginated with limit/offset.",
                 "produces": [
                     "application/json"
                 ],
@@ -203,6 +203,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "only seats of the section with exactly this name",
                         "name": "section",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "only these seats: comma-separated seat UUIDs, at most 100",
+                        "name": "ids",
                         "in": "query"
                     },
                     {
@@ -226,7 +232,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "eventID is not a UUID, invalid section, or invalid limit/offset",
+                        "description": "eventID is not a UUID, invalid section or ids, or invalid limit/offset",
                         "schema": {
                             "$ref": "#/definitions/http.ErrorResponse"
                         }

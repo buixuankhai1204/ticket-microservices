@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -138,15 +139,16 @@ func (h *Handler) GetEvent(w http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary		List an event's seats
-// @Description	The seat map for one event, ordered by section/row/number, optionally narrowed to one section. Paginated with limit/offset.
+// @Description	The seat map for one event, ordered by section/row/number, optionally narrowed to one section and/or to given seats. Ids that are not seats of this event are left out. Paginated with limit/offset.
 // @Tags			events
 // @Produce		json
 // @Param			eventID	path		string	true	"event UUID"
 // @Param			section	query		string	false	"only seats of the section with exactly this name"
+// @Param			ids		query		string	false	"only these seats: comma-separated seat UUIDs, at most 100"
 // @Param			limit	query		int		false	"page size (default 20, max 100)"
 // @Param			offset	query		int		false	"rows to skip (default 0)"
 // @Success		200		{object}	PaginatedSeatsResponse
-// @Failure		400		{object}	ErrorResponse	"eventID is not a UUID, invalid section, or invalid limit/offset"
+// @Failure		400		{object}	ErrorResponse	"eventID is not a UUID, invalid section or ids, or invalid limit/offset"
 // @Failure		404		{object}	ErrorResponse	"no such event"
 // @Failure		500		{object}	ErrorResponse	"internal server error"
 // @Router			/events/{eventID}/seats [get]
@@ -167,7 +169,11 @@ func (h *Handler) ListEventSeats(w http.ResponseWriter, r *http.Request) {
 	if values, present := q["section"]; present {
 		section = &values[0]
 	}
-	filter, err := domain.NewSeatFilter(section)
+	ids, ok := parseSeatIDs(w, q)
+	if !ok {
+		return
+	}
+	filter, err := domain.NewSeatFilter(section, ids)
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -213,6 +219,23 @@ func (h *Handler) ListEventSections(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, ToPaginatedSectionsResponse(sections, p, total))
+}
+
+func parseSeatIDs(w http.ResponseWriter, q map[string][]string) ([]uuid.UUID, bool) {
+	values, present := q["ids"]
+	if !present {
+		return nil, true
+	}
+	var ids []uuid.UUID
+	for _, raw := range strings.Split(strings.Join(values, ","), ",") {
+		id, err := uuid.Parse(strings.TrimSpace(raw))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "ids must be a comma-separated list of seat UUIDs")
+			return nil, false
+		}
+		ids = append(ids, id)
+	}
+	return ids, true
 }
 
 func parsePagination(w http.ResponseWriter, q map[string][]string) (domain.Pagination, bool) {

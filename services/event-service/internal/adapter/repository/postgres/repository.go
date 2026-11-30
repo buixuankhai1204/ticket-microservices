@@ -137,6 +137,10 @@ func seatPredicate(eventID uuid.UUID, f domain.SeatFilter) (string, []any) {
 		args = append(args, *f.Section)
 		conditions = append(conditions, fmt.Sprintf("section = $%d", len(args)))
 	}
+	if f.IDs != nil {
+		args = append(args, f.IDs)
+		conditions = append(conditions, fmt.Sprintf("id = ANY($%d)", len(args)))
+	}
 	return strings.Join(conditions, " AND "), args
 }
 

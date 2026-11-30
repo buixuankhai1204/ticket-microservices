@@ -128,7 +128,7 @@ func TestSectionsAreSummarisedAndTheSeatListCanBeNarrowedToOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, _ := seedEvent(t, pool, "Other", start, end, 1, 5)
+	other, otherSeats := seedEvent(t, pool, "Other", start, end, 1, 5)
 
 	inTx(t, pool, func(tx pgx.Tx) {
 		if err := repo.CreateEventWithSeats(bg, tx, *event, seats); err != nil {
@@ -155,6 +155,15 @@ func TestSectionsAreSummarisedAndTheSeatListCanBeNarrowedToOne(t *testing.T) {
 		page, total, err := repo.ListSeatsForEvent(bg, tx, event.ID, domain.SeatFilter{Section: &floor}, domain.Pagination{Limit: 3})
 		if err != nil || total != 4 || len(page) != 3 || page[0].Section != floor || page[2].Section != floor {
 			t.Fatalf("Floor seats = (%+v, total %d, %v)", page, total, err)
+		}
+		wanted := []uuid.UUID{seats[1].ID, seats[5].ID}
+		picked, total, err := repo.ListSeatsForEvent(bg, tx, event.ID, domain.SeatFilter{IDs: append(wanted, otherSeats[0].ID, uuid.New())}, domain.Pagination{Limit: 10})
+		if err != nil || total != 2 || len(picked) != 2 || picked[0].ID != seats[5].ID || picked[1].ID != seats[1].ID {
+			t.Fatalf("seats by id = (%+v, total %d, %v), want the two of this event in position order", picked, total, err)
+		}
+		_, total, err = repo.ListSeatsForEvent(bg, tx, event.ID, domain.SeatFilter{Section: &floor, IDs: wanted}, domain.Pagination{Limit: 10})
+		if err != nil || total != 1 {
+			t.Fatalf("ids within a section = (total %d, %v), want 1", total, err)
 		}
 		_, total, err = repo.ListSeatsForEvent(bg, tx, other.ID, domain.SeatFilter{Section: &floor}, domain.Pagination{Limit: 3})
 		if err != nil || total != 0 {
