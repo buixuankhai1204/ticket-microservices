@@ -24,6 +24,12 @@ server {
         return 404 '{"error":"not found"}';
     }
 
+    location = /config.json {
+        default_type application/json;
+        expires -1;
+        return 200 '{"adminUserIds":"${WEB_ADMIN_USER_IDS}"}';
+    }
+
     location /assets/ {
         expires 1y;
         try_files $uri =404;

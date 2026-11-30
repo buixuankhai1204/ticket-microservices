@@ -5,6 +5,7 @@ import {
   ScrollRestoration,
   useNavigation,
 } from 'react-router';
+import { useAdminAccess } from '@/shared/config/useAdminAccess';
 import { cn } from '@/shared/ui/cn';
 import { AccountMenu } from './AccountMenu';
 import { useExpiryRedirect } from './useExpiryRedirect';
@@ -18,6 +19,10 @@ const links = [
 export function AppLayout() {
   const navigation = useNavigation();
   useExpiryRedirect();
+  const isAdmin = useAdminAccess() === 'granted';
+  const visibleLinks = isAdmin
+    ? [...links, { to: '/admin', label: 'Admin' }]
+    : links;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -34,7 +39,7 @@ export function AppLayout() {
           </Link>
           <nav aria-label="Main">
             <ul className="flex flex-wrap gap-1">
-              {links.map((link) => (
+              {visibleLinks.map((link) => (
                 <li key={link.to}>
                   <NavLink
                     to={link.to}

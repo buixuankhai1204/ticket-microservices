@@ -398,6 +398,9 @@ web/src/
   overrides it). Compose builds `web/Dockerfile` (nginx) and Kong serves it on `/`, so the app
   and the API share one origin. Response headers, including the Content-Security-Policy, are in
   `web/nginx.conf.template`; a script from another origin or an inline script is blocked.
+- **Admin screens:** tokens carry no role, so the app shows `/admin` to the ids in
+  `WEB_ADMIN_USER_IDS`, served at runtime as `/config.json` (the dev server reads the same
+  variable). The services stay the authority; every admin screen handles 403.
 - **Keep `web-routes` matching on the path only.** Kong ranks a route with more match rules
   above a longer path, so adding `methods` to it would take requests from the API routes that
   match on the path alone.
