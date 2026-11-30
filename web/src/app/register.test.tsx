@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
@@ -11,6 +11,12 @@ describe('registration', () => {
   it('shows what the server refuses, then signs the new user in', async () => {
     const attempts: string[] = [];
     server.use(
+      http.get('*/api/v1/events', () =>
+        HttpResponse.json({
+          data: [],
+          pagination: { limit: 20, offset: 0, total: 0, has_more: false },
+        }),
+      ),
       http.post('*/api/v1/auth/register', async ({ request }) => {
         const body = (await request.json()) as { email: string };
         attempts.push(body.email);
@@ -50,7 +56,7 @@ describe('registration', () => {
     await user.click(submit);
 
     expect(await screen.findByText('new@example.com')).toBeVisible();
-    expect(router.state.location.pathname).toBe('/');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
     expect(attempts.at(-1)).toBe('new@example.com');
     expect(sessionStore.token()).not.toBeNull();
   });
