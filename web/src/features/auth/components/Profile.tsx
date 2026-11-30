@@ -22,7 +22,7 @@ export function Profile({ userId }: { userId: string }) {
           onRetry={() => refetch()}
         />
       )}
-      <dl className="grid gap-x-6 gap-y-2 rounded-lg border border-slate-200 bg-white p-4 text-sm sm:grid-cols-[max-content_1fr]">
+      <dl className="grid max-w-2xl gap-x-6 gap-y-2 rounded-xl border border-slate-200 bg-white p-4 text-sm sm:grid-cols-[max-content_1fr]">
         <dt className="font-semibold">Email</dt>
         <dd className="break-all">{data.email}</dd>
         <dt className="font-semibold">User ID</dt>

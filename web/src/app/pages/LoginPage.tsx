@@ -4,6 +4,7 @@ import { safeNext } from '@/shared/session/redirect';
 import { useSessionState } from '@/shared/session/useSession';
 import { Notice } from '@/shared/ui/Notice';
 import { PageHeading } from '@/shared/ui/PageHeading';
+import { AccountShell } from './AccountShell';
 
 export function LoginPage() {
   const [params] = useSearchParams();
@@ -14,7 +15,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-sm flex-col gap-4">
+    <AccountShell>
       <PageHeading title="Sign in" />
       {endedBy === 'expired' && (
         <Notice tone="warning">
@@ -28,6 +29,6 @@ export function LoginPage() {
           Create an account
         </Link>
       </p>
-    </div>
+    </AccountShell>
   );
 }

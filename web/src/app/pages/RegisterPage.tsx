@@ -3,6 +3,7 @@ import { RegisterForm } from '@/features/auth/components/RegisterForm';
 import { safeNext } from '@/shared/session/redirect';
 import { useSession } from '@/shared/session/useSession';
 import { PageHeading } from '@/shared/ui/PageHeading';
+import { AccountShell } from './AccountShell';
 
 export function RegisterPage() {
   const [params] = useSearchParams();
@@ -13,7 +14,7 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-sm flex-col gap-4">
+    <AccountShell>
       <PageHeading title="Create an account" />
       <RegisterForm />
       <p className="text-sm">
@@ -22,6 +23,6 @@ export function RegisterPage() {
           Sign in
         </Link>
       </p>
-    </div>
+    </AccountShell>
   );
 }

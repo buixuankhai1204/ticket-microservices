@@ -17,3 +17,16 @@
     padding-bottom: 8rem;
   }
 }
+
+@media print {
+  body:has([data-print-area])
+    :not(:has([data-print-area]), [data-print-area], [data-print-area] *),
+  [data-print-area] button {
+    display: none !important;
+  }
+
+  body:has([data-print-area]) {
+    padding-bottom: 0;
+    background: white;
+  }
+}

@@ -7,6 +7,7 @@ import { PosterArt } from '@/shared/ui/PosterArt';
 import { hasEnded } from '@/features/events/model/ended';
 import { BookedSeats } from '@/features/seats/components/BookedSeats';
 import { formatDateTime, formatEventTime } from '@/shared/lib/dates';
+import { Button } from '@/shared/ui/Button';
 import { DateBlock } from '@/shared/ui/DateBlock';
 
 export function TicketStub({ booking }: { booking: Booking }) {
@@ -14,6 +15,7 @@ export function TicketStub({ booking }: { booking: Booking }) {
 
   return (
     <section
+      data-print-area
       aria-label="Booking details"
       className="max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white"
     >
@@ -47,9 +49,14 @@ export function TicketStub({ booking }: { booking: Booking }) {
         </dl>
         <h2 className="font-semibold">Seats</h2>
         <BookedSeats eventId={booking.event_id} seatIds={booking.seat_ids} />
-        {booking.status === 'confirmed' && event && !hasEnded(event) && (
-          <div>
-            <CalendarButton event={event} variant="secondary" />
+        {booking.status === 'confirmed' && (
+          <div className="flex flex-wrap gap-2">
+            {event && !hasEnded(event) && (
+              <CalendarButton event={event} variant="secondary" />
+            )}
+            <Button variant="secondary" onClick={() => window.print()}>
+              Print ticket
+            </Button>
           </div>
         )}
       </div>
