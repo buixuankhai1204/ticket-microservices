@@ -17,5 +17,5 @@ export function RequireSession() {
       />
     );
   }
-  return <Outlet />;
+  return <Outlet key={session.userId} />;
 }
