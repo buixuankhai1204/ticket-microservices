@@ -26,7 +26,7 @@ utoipa = { version = "6", features = ["axum_extras", "uuid"] }
 utoipa-swagger-ui = { version = "10", features = ["axum"] }
 
 [dev-dependencies]
-base64 = "0.22"
+base64 = "0.23"
 mockall = "0.13"
 pact_consumer = "1.4"
 pact_verifier = { version = "1.5", default-features = false, features = ["datetime"] }
