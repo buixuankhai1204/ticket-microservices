@@ -12,11 +12,9 @@ import {
   AdjustStockForm,
   SetStockForm,
 } from '@/features/admin/components/StockForms';
-import { useRecentEvents } from '@/features/events/api/events';
-import { ErrorState } from '@/shared/ui/ErrorState';
 import { PageHeading } from '@/shared/ui/PageHeading';
-import { SelectField } from '@/shared/ui/SelectField';
 import { LoadingState } from '@/shared/ui/Skeleton';
+import { EventPicker } from './EventPicker';
 
 function EventStock({ eventId }: { eventId: string }) {
   const client = useQueryClient();
@@ -72,30 +70,16 @@ function EventStock({ eventId }: { eventId: string }) {
 export function InventoryPage() {
   const [params, setParams] = useSearchParams();
   const eventId = params.get('event') ?? '';
-  const events = useRecentEvents();
 
   return (
     <div className="flex flex-col gap-4">
       <PageHeading title="Stock" />
-      {events.error && (
-        <ErrorState error={events.error} onRetry={() => events.refetch()} />
-      )}
-      <SelectField
-        label="Event"
-        hint="The 100 newest events."
+      <EventPicker
         value={eventId}
-        onChange={(change) =>
-          setParams(change.target.value ? { event: change.target.value } : {})
-        }
-        options={[
-          { value: '', label: 'Choose an event' },
-          ...(events.data ?? []).map((event) => ({
-            value: event.id,
-            label: event.name,
-          })),
-        ]}
-      />
-      {eventId && <EventStock key={eventId} eventId={eventId} />}
+        onChange={(chosen) => setParams(chosen ? { event: chosen } : {})}
+      >
+        <EventStock key={eventId} eventId={eventId} />
+      </EventPicker>
     </div>
   );
 }

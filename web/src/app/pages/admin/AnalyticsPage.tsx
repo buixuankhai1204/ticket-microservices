@@ -1,18 +1,65 @@
+import { useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { z } from 'zod';
 import { EventStats } from '@/features/admin/components/EventStats';
 import { UserRegistration } from '@/features/admin/components/UserRegistration';
-import { useRecentEvents } from '@/features/events/api/events';
 import { Button } from '@/shared/ui/Button';
-import { ErrorState } from '@/shared/ui/ErrorState';
 import { PageHeading } from '@/shared/ui/PageHeading';
-import { SelectField } from '@/shared/ui/SelectField';
 import { TextField } from '@/shared/ui/TextField';
+import { EventPicker } from './EventPicker';
+
+const USER_ID_HELP =
+  'Enter a user ID such as 123e4567-e89b-12d3-a456-426614174000.';
+
+const isUserId = (value: string) => z.guid().safeParse(value).success;
+
+function UserLookup({
+  userId,
+  onLookUp,
+}: {
+  userId: string;
+  onLookUp: (userId: string) => void;
+}) {
+  const [rejected, setRejected] = useState(userId !== '' && !isUserId(userId));
+
+  return (
+    <>
+      <form
+        noValidate
+        className="flex flex-wrap items-start gap-3"
+        onSubmit={(submitted) => {
+          submitted.preventDefault();
+          const entered = String(
+            new FormData(submitted.currentTarget).get('user') ?? '',
+          ).trim();
+          const usable = entered === '' || isUserId(entered);
+          setRejected(!usable);
+          if (usable) {
+            onLookUp(entered);
+          }
+        }}
+      >
+        <div className="min-w-64 flex-1">
+          <TextField
+            label="User ID"
+            name="user"
+            defaultValue={userId}
+            error={rejected ? USER_ID_HELP : undefined}
+          />
+        </div>
+        <Button type="submit" className="mt-6">
+          Look up
+        </Button>
+      </form>
+      {isUserId(userId) && <UserRegistration userId={userId} />}
+    </>
+  );
+}
 
 export function AnalyticsPage() {
   const [params, setParams] = useSearchParams();
   const eventId = params.get('event') ?? '';
   const userId = params.get('user') ?? '';
-  const events = useRecentEvents();
 
   const show = (name: string, value: string) => {
     setParams((current) => {
@@ -32,42 +79,18 @@ export function AnalyticsPage() {
 
       <section aria-label="Event bookings" className="flex flex-col gap-3">
         <h2 className="text-xl font-semibold">Event bookings</h2>
-        {events.error && (
-          <ErrorState error={events.error} onRetry={() => events.refetch()} />
-        )}
-        <SelectField
-          label="Event"
-          hint="The 100 newest events."
-          value={eventId}
-          onChange={(change) => show('event', change.target.value)}
-          options={[
-            { value: '', label: 'Choose an event' },
-            ...(events.data ?? []).map((event) => ({
-              value: event.id,
-              label: event.name,
-            })),
-          ]}
-        />
-        {eventId && <EventStats eventId={eventId} />}
+        <EventPicker value={eventId} onChange={(id) => show('event', id)}>
+          <EventStats eventId={eventId} />
+        </EventPicker>
       </section>
 
       <section aria-label="User registration" className="flex flex-col gap-3">
         <h2 className="text-xl font-semibold">User registration</h2>
-        <form
+        <UserLookup
           key={userId}
-          className="flex flex-wrap items-end gap-3"
-          onSubmit={(submitted) => {
-            submitted.preventDefault();
-            const entered = new FormData(submitted.currentTarget).get('user');
-            show('user', String(entered ?? '').trim());
-          }}
-        >
-          <div className="min-w-64 flex-1">
-            <TextField label="User ID" name="user" defaultValue={userId} />
-          </div>
-          <Button type="submit">Look up</Button>
-        </form>
-        {userId && <UserRegistration userId={userId} />}
+          userId={userId}
+          onLookUp={(id) => show('user', id)}
+        />
       </section>
     </div>
   );

@@ -41,8 +41,9 @@ export function useEventList({ upcoming, offset }: EventListQuery) {
   });
 }
 
-export function useEvent(eventId: string) {
+export function useEvent(eventId: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: [...eventsKey, eventId],
     queryFn: ({ signal }) =>
       request(`/events/${encodeURIComponent(eventId)}`, {
