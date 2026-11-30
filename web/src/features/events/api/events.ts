@@ -1,10 +1,12 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { hasStatus } from '@/shared/api/errors';
+import { fetchAllPages } from '@/shared/api/fetchAllPages';
 import { request } from '@/shared/api/http';
 import { pageOf } from '@/shared/api/page';
 
 export const EVENTS_PAGE_SIZE = 20;
+export const MAX_EVENTS_SEARCHED = 500;
 
 export const eventsKey = ['events'] as const;
 
@@ -68,6 +70,32 @@ export function useRecentEvents() {
         signal,
       });
       return page.data;
+    },
+  });
+}
+
+export function useAllEvents(upcoming: boolean) {
+  return useQuery({
+    queryKey: [...eventsKey, 'all', { upcoming }],
+    queryFn: async ({ signal }) => {
+      let total = 0;
+      const events = await fetchAllPages(
+        async (offset) => {
+          const page = await request('/events', {
+            query: { limit: 100, offset, upcoming: upcoming || undefined },
+            schema: pageOf(eventSchema),
+            signal,
+          });
+          total = page.pagination.total;
+          const searched = Math.min(total, MAX_EVENTS_SEARCHED);
+          return {
+            ...page,
+            pagination: { ...page.pagination, total: searched },
+          };
+        },
+        { keyOf: (event) => event.id },
+      );
+      return { events, total };
     },
   });
 }

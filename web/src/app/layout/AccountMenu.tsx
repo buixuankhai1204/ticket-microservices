@@ -15,11 +15,14 @@ export function AccountMenu() {
       ? safeNext(new URLSearchParams(search).get('next'))
       : `${pathname}${search}`;
     return (
-      <div className="ml-auto flex flex-wrap items-center gap-2">
-        <Link to={loginPath(destination)} className={buttonClass('secondary')}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Link
+          to={loginPath(destination)}
+          className={buttonClass('outlineInverse')}
+        >
           Sign in
         </Link>
-        <Link to={registerPath(destination)} className={buttonClass('primary')}>
+        <Link to={registerPath(destination)} className={buttonClass('inverse')}>
           Register
         </Link>
       </div>
@@ -27,12 +30,15 @@ export function AccountMenu() {
   }
 
   return (
-    <div className="ml-auto flex flex-wrap items-center gap-3">
-      <Link to="/profile" className="text-sm break-all underline">
+    <div className="flex flex-wrap items-center gap-3">
+      <Link
+        to="/profile"
+        className="text-sm break-all underline focus-visible:outline-2 focus-visible:outline-white"
+      >
         {session.email}
       </Link>
       <Button
-        variant="secondary"
+        variant="outlineInverse"
         onClick={() => {
           sessionStore.signOut();
           navigate('/');
