@@ -140,7 +140,7 @@ const SeatButton = memo(function SeatButton({
       }}
       onFocus={() => onFocusAt({ row, column })}
       className={cn(
-        'size-9 rounded border focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slate-900',
+        'size-(--seat,2.25rem) rounded border focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slate-900',
         look.className,
       )}
     >

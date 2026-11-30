@@ -1,14 +1,19 @@
+import { useState } from 'react';
 import { formatMoney } from '@/shared/lib/money';
 import { SEAT_CURRENCY } from '@/shared/lib/seatCurrency';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorState } from '@/shared/ui/ErrorState';
+import { Button } from '@/shared/ui/Button';
 import { Notice } from '@/shared/ui/Notice';
 import { SelectField } from '@/shared/ui/SelectField';
 import { LoadingState } from '@/shared/ui/Skeleton';
 import { MAX_SEATS_SHOWN, type Section } from '../api/seats';
+import { sectionsOf } from '../model/availability';
 import type { VenueSeats } from '../model/useVenueSeats';
 import { SeatGrid, type SeatChoice } from './SeatGrid';
 import { SeatLegend } from './SeatLegend';
+import { SeatZoom } from './SeatZoom';
+import { VenueOverview } from './VenueOverview';
 
 function sectionLabel(section: Section): string {
   const price = formatMoney(section.min_price_minor, SEAT_CURRENCY);
@@ -40,6 +45,11 @@ function SectionMap({ venue, ...choice }: SeatChoice & { venue: VenueSeats }) {
   const data = sectionSeats.data;
   return (
     <div className="flex flex-col gap-4">
+      <VenueOverview
+        sections={orderedSections}
+        chosen={section}
+        onChoose={venue.chooseSection}
+      />
       <SelectField
         label="Section"
         hint="This venue is shown one section at a time."
@@ -60,7 +70,9 @@ function SectionMap({ venue, ...choice }: SeatChoice & { venue: VenueSeats }) {
       )}
       {data &&
         (data.seats ? (
-          <SeatGrid key={section} seats={data.seats} {...choice} />
+          <SeatZoom>
+            <SeatGrid key={section} seats={data.seats} {...choice} />
+          </SeatZoom>
         ) : (
           <Notice tone="warning">
             This section has {data.total.toLocaleString()} seats. The seat map
@@ -76,6 +88,7 @@ export function SeatMap({
   ...choice
 }: SeatChoice & { venue: VenueSeats }) {
   const { data, error, isPending, refetch } = venue.map;
+  const [focus, setFocus] = useState<string>();
 
   if (isPending) {
     return <LoadingState label="Loading the seat map" />;
@@ -90,11 +103,38 @@ export function SeatMap({
     return <EmptyState title="This event has no seats" />;
   }
 
+  const sections = sectionsOf(data.seats);
+
   return (
     <div className="flex flex-col gap-4">
       {error && <RefreshError error={error} retry={() => void refetch()} />}
+      {sections.length > 1 && (
+        <VenueOverview
+          sections={sections}
+          chosen={focus}
+          onChoose={(name) => setFocus(name === focus ? undefined : name)}
+        />
+      )}
+      {focus && (
+        <Button
+          variant="ghost"
+          className="self-start"
+          onClick={() => setFocus(undefined)}
+        >
+          Show all sections
+        </Button>
+      )}
       <SeatLegend />
-      <SeatGrid seats={data.seats} {...choice} />
+      <SeatZoom>
+        <SeatGrid
+          seats={
+            focus
+              ? data.seats.filter((seat) => seat.section === focus)
+              : data.seats
+          }
+          {...choice}
+        />
+      </SeatZoom>
     </div>
   );
 }
