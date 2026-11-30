@@ -72,7 +72,7 @@ if [ -n "$RUST_FILES" ]; then
   fi
 fi
 
-TS_FILES=$(echo "$STAGED" | grep -E '\.ts$|package\.json$' || true)
+TS_FILES=$(echo "$STAGED" | grep -E '\.tsx?$|package\.json$' || true)
 if [ -n "$TS_FILES" ]; then
   if command -v npm >/dev/null 2>&1; then
     NODE_DIRS=$(echo "$TS_FILES" | while read -r f; do
