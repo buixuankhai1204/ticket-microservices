@@ -1,9 +1,19 @@
+const formatters = new Map<string, Intl.NumberFormat>();
+
+function formatterFor(currency: string, locale?: string): Intl.NumberFormat {
+  const key = `${locale ?? ''} ${currency}`;
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, { style: 'currency', currency });
+    formatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 export function minorUnitDigits(currency: string): number {
-  const options = new Intl.NumberFormat('en', {
-    style: 'currency',
-    currency,
-  }).resolvedOptions();
-  return options.maximumFractionDigits ?? 2;
+  return (
+    formatterFor(currency, 'en').resolvedOptions().maximumFractionDigits ?? 2
+  );
 }
 
 export function formatMoney(
@@ -11,8 +21,7 @@ export function formatMoney(
   currency: string,
   locale?: string,
 ): string {
-  return new Intl.NumberFormat(locale, {
-    style: 'currency',
-    currency,
-  }).format(minor / 10 ** minorUnitDigits(currency));
+  return formatterFor(currency, locale).format(
+    minor / 10 ** minorUnitDigits(currency),
+  );
 }

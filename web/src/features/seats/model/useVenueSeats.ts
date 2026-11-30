@@ -19,6 +19,9 @@ export function useVenueSeats(eventId: string) {
   const [chosen, setChosen] = useState<string>();
   const opening =
     ordered?.find((section) => section.available_seats > 0) ?? ordered?.[0];
+  if (large && chosen === undefined && opening) {
+    setChosen(opening.name);
+  }
   const section = large ? (chosen ?? opening?.name) : undefined;
   const sectionSeats = useSectionSeats(eventId, section);
 
