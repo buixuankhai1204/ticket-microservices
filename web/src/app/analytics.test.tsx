@@ -36,16 +36,24 @@ describe('analytics', () => {
       ),
       http.get('*/api/v1/analytics/events/quiet', missing),
       http.get('*/api/v1/analytics/events/secret', refused),
-      http.get('*/api/v1/analytics/users/known', () =>
-        HttpResponse.json({
-          user_id: 'known',
-          email: 'known@example.com',
-          registered_at: '2026-11-01T10:00:00Z',
-          recorded_at: '2026-11-01T10:00:01Z',
-        }),
+      http.get(
+        '*/api/v1/analytics/users/11111111-1111-4111-8111-000000000001',
+        () =>
+          HttpResponse.json({
+            user_id: '11111111-1111-4111-8111-000000000001',
+            email: 'known@example.com',
+            registered_at: '2026-11-01T10:00:00Z',
+            recorded_at: '2026-11-01T10:00:01Z',
+          }),
       ),
-      http.get('*/api/v1/analytics/users/unknown', missing),
-      http.get('*/api/v1/analytics/users/secret', refused),
+      http.get(
+        '*/api/v1/analytics/users/11111111-1111-4111-8111-000000000002',
+        missing,
+      ),
+      http.get(
+        '*/api/v1/analytics/users/11111111-1111-4111-8111-000000000003',
+        refused,
+      ),
     );
     renderApp('/admin/analytics');
     const user = userEvent.setup();
@@ -64,6 +72,10 @@ describe('analytics', () => {
       await user.click(registration.getByRole('button', { name: 'Look up' }));
     };
 
+    await lookUp('not-an-id');
+    expect(registration.getByText(/Enter a user ID such as/)).toBeVisible();
+    expect(registration.queryByRole('alert')).not.toBeInTheDocument();
+
     await chooseEvent('sold');
     expect(await bookings.findByText('7')).toBeVisible();
     expect(bookings.getByText('2')).toBeVisible();
@@ -72,11 +84,11 @@ describe('analytics', () => {
     await chooseEvent('secret');
     expect(await bookings.findByText(/no access/)).toBeVisible();
 
-    await lookUp('known');
+    await lookUp('11111111-1111-4111-8111-000000000001');
     expect(await registration.findByText('known@example.com')).toBeVisible();
-    await lookUp('unknown');
+    await lookUp('11111111-1111-4111-8111-000000000002');
     expect(await registration.findByText('No data yet')).toBeVisible();
-    await lookUp('secret');
+    await lookUp('11111111-1111-4111-8111-000000000003');
     expect(await registration.findByText(/no access/)).toBeVisible();
   });
 });

@@ -1,11 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useCallback, useRef, useState, type ChangeEvent } from 'react';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { isOutcomeUnknown } from '@/shared/api/errors';
 import { deviceTimeZone } from '@/shared/lib/dates';
 import { SEAT_CURRENCY } from '@/shared/lib/seatCurrency';
 import { Button } from '@/shared/ui/Button';
+import { LeaveGuard } from '@/shared/ui/LeaveGuard';
 import { SelectField } from '@/shared/ui/SelectField';
 import { TextAreaField } from '@/shared/ui/TextAreaField';
 import { TextField } from '@/shared/ui/TextField';
@@ -48,7 +49,8 @@ export function CreateEventForm({
     register,
     control,
     handleSubmit,
-    formState: { errors },
+    setValue,
+    formState: { errors, isDirty },
   } = useForm({
     resolver: zodResolver(eventFormSchema),
     defaultValues: empty,
@@ -60,9 +62,15 @@ export function CreateEventForm({
     name: ['sections', 'exceptions'],
   });
   const sending = useRef(false);
+  const saved = useRef(false);
+  const [followers, setFollowers] = useState<number[]>([]);
+  const unsaved = useCallback(() => isDirty && !saved.current, [isDirty]);
   const create = useMutation({
     mutationFn: createEvent,
-    onSuccess: onCreated,
+    onSuccess: (created) => {
+      saved.current = true;
+      onCreated(created);
+    },
     onError: (error) => {
       if (isOutcomeUnknown(error)) {
         onUnknownOutcome?.();
@@ -79,6 +87,20 @@ export function CreateEventForm({
   const sectionsError =
     errors.sections?.root?.message ?? errors.sections?.message;
   const busy = create.isPending || create.isSuccess;
+
+  const followSection = (index: number) => {
+    const name = sectionValues[index]?.name.trim();
+    setFollowers(
+      exceptionValues.flatMap((each, position) =>
+        name && each.section === name ? [position] : [],
+      ),
+    );
+  };
+  const renameFollowers = (name: string) => {
+    followers.forEach((position) =>
+      setValue(`exceptions.${position}.section`, name.trim()),
+    );
+  };
 
   const send = (event: NewEventRequest) => {
     if (!sending.current) {
@@ -141,7 +163,11 @@ export function CreateEventForm({
               label="Section name"
               error={errors.sections?.[index]?.name?.message}
               required
-              {...register(`sections.${index}.name`)}
+              {...register(`sections.${index}.name`, {
+                onChange: (typed: ChangeEvent<HTMLInputElement>) =>
+                  renameFollowers(typed.target.value),
+              })}
+              onFocus={() => followSection(index)}
             />
             <TextField
               label="Rows"
@@ -200,6 +226,7 @@ export function CreateEventForm({
               ]}
               required
               {...register(`exceptions.${index}.section`)}
+              value={exceptionValues[index]?.section ?? ''}
             />
             <TextField
               label="Row"
@@ -273,6 +300,7 @@ export function CreateEventForm({
       <Button type="submit" className="self-start" disabled={busy}>
         {busy ? 'Creating…' : 'Create event'}
       </Button>
+      <LeaveGuard unsaved={unsaved} />
     </form>
   );
 }

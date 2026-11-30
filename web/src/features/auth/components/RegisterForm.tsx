@@ -11,7 +11,10 @@ const PASSWORD_RULE = 'Use 8 to 128 characters.';
 
 const schema = z.object({
   email: z.string().trim().pipe(z.email('Enter a valid email address.')),
-  password: z.string().min(8, PASSWORD_RULE).max(128, PASSWORD_RULE),
+  password: z.string().refine((value) => {
+    const characters = [...value].length;
+    return characters >= 8 && characters <= 128;
+  }, PASSWORD_RULE),
 });
 
 export function RegisterForm() {

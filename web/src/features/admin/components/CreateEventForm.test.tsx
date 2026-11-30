@@ -1,6 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithClient } from '@/shared/testing/renderWithClient';
 import { server } from '@/shared/testing/server';
@@ -19,7 +20,10 @@ describe('CreateEventForm', () => {
       }),
     );
     const onCreated = vi.fn();
-    renderWithClient(<CreateEventForm onCreated={onCreated} />);
+    const router = createMemoryRouter([
+      { path: '/', element: <CreateEventForm onCreated={onCreated} /> },
+    ]);
+    renderWithClient(<RouterProvider router={router} />);
     const user = userEvent.setup();
     const type = (label: string, text: string) =>
       user.type(screen.getByLabelText(label), text);
@@ -36,6 +40,11 @@ describe('CreateEventForm', () => {
     await type('Price (USD)', '19.99');
     await user.click(screen.getByRole('button', { name: 'Add seat change' }));
     await user.selectOptions(screen.getByLabelText('Section'), 'Floor');
+    await type('Section name', ' A');
+    expect(screen.getByLabelText('Section')).toHaveValue('Floor A');
+    await user.clear(screen.getByLabelText('Section name'));
+    await type('Section name', 'Floor');
+    expect(screen.getByLabelText('Section')).toHaveValue('Floor');
     await type('Row', '4');
     await type('Seat', '1');
     expect(screen.getByRole('status')).toHaveTextContent('12');
