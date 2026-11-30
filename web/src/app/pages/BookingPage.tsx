@@ -77,7 +77,11 @@ export function BookingPage() {
                 />
               </section>
             )}
-            <CancelBooking booking={booking} onCancelled={cancelled} />
+            <CancelBooking
+              booking={booking}
+              onCancelled={cancelled}
+              onUnconfirmed={cancelled}
+            />
           </>
         )}
       </FollowedBooking>
