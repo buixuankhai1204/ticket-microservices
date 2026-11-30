@@ -1,11 +1,10 @@
-import { z } from 'zod';
 import { forgetSavedChoices } from './savedChoices';
 import { readSession, type Session } from './token';
 
 const STORAGE_KEY = 'tickets.token';
 const OWNER_KEY = 'tickets.owner';
 const CLOCK_KEY = 'tickets.clock';
-const CHANNEL_NAME = 'tickets.session';
+const ENDED_KEY = 'tickets.ended';
 const TOLERATED_SKEW_MS = 30_000;
 
 export interface SessionState {
@@ -15,19 +14,10 @@ export interface SessionState {
 
 type Listener = () => void;
 
-const signedOutSchema = z.object({
-  userId: z.string(),
-  expiresAt: z.number(),
-});
-
 let state: SessionState = { session: null, endedBy: null };
 let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 const changeListeners = new Set<Listener>();
 const expiryListeners = new Set<Listener>();
-const otherTabs =
-  typeof BroadcastChannel === 'function'
-    ? new BroadcastChannel(CHANNEL_NAME)
-    : null;
 
 function listen(listeners: Set<Listener>, listener: Listener): () => void {
   listeners.add(listener);
@@ -48,15 +38,33 @@ function usableSession(
   return expiresAt > Date.now() ? { ...claimed, expiresAt } : null;
 }
 
+function storedSession(): Session | null {
+  return usableSession(
+    localStorage.getItem(STORAGE_KEY),
+    Number(localStorage.getItem(CLOCK_KEY)) || 0,
+  );
+}
+
+function claimSavedChoices(userId: string): void {
+  const owner = sessionStorage.getItem(OWNER_KEY);
+  if (owner !== null && owner !== userId) {
+    forgetSavedChoices();
+  }
+  sessionStorage.setItem(OWNER_KEY, userId);
+}
+
 function replace(next: SessionState): void {
   clearTimeout(expiryTimer);
+  const previous = state.session?.token;
   state = next;
   if (next.session) {
-    sessionStorage.setItem(STORAGE_KEY, next.session.token);
+    claimSavedChoices(next.session.userId);
+    localStorage.setItem(STORAGE_KEY, next.session.token);
     expiryTimer = setTimeout(expire, next.session.expiresAt - Date.now());
-  } else {
-    sessionStorage.removeItem(STORAGE_KEY);
-    sessionStorage.removeItem(CLOCK_KEY);
+  } else if (localStorage.getItem(STORAGE_KEY) === previous) {
+    localStorage.setItem(ENDED_KEY, next.endedBy ?? 'expired');
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(CLOCK_KEY);
   }
   changeListeners.forEach((listener) => listener());
 }
@@ -75,14 +83,26 @@ function leave(): void {
   replace({ session: null, endedBy: 'signed_out' });
 }
 
-otherTabs?.addEventListener('message', (event: MessageEvent<unknown>) => {
-  const gone = signedOutSchema.safeParse(event.data).data;
-  if (
-    gone &&
-    state.session?.userId === gone.userId &&
-    state.session.expiresAt === gone.expiresAt
-  ) {
-    leave();
+function followOtherTabs(): void {
+  const stored = localStorage.getItem(STORAGE_KEY);
+  if (stored === (state.session?.token ?? null)) {
+    return;
+  }
+  const session = storedSession();
+  if (session) {
+    replace({ session, endedBy: null });
+  } else if (localStorage.getItem(ENDED_KEY) === 'signed_out') {
+    if (state.session) {
+      leave();
+    }
+  } else {
+    expire();
+  }
+}
+
+window.addEventListener('storage', (event) => {
+  if (event.key === STORAGE_KEY || event.key === null) {
+    followOtherTabs();
   }
 });
 
@@ -94,10 +114,11 @@ export const sessionStore = {
   onExpired: (listener: Listener) => listen(expiryListeners, listener),
 
   restore(): void {
-    const session = usableSession(
-      sessionStorage.getItem(STORAGE_KEY),
-      Number(sessionStorage.getItem(CLOCK_KEY)) || 0,
-    );
+    const session = storedSession();
+    if (!session) {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(CLOCK_KEY);
+    }
     replace({ session, endedBy: null });
   },
 
@@ -108,24 +129,14 @@ export const sessionStore = {
     if (!session) {
       return false;
     }
-    const owner = sessionStorage.getItem(OWNER_KEY);
-    if (owner !== null && owner !== session.userId) {
-      forgetSavedChoices();
-    }
-    sessionStorage.setItem(OWNER_KEY, session.userId);
-    sessionStorage.setItem(CLOCK_KEY, String(clockOffset));
+    localStorage.setItem(CLOCK_KEY, String(clockOffset));
     replace({ session, endedBy: null });
     return true;
   },
 
   signOut(): void {
-    const { session } = state;
-    if (session) {
+    if (state.session) {
       leave();
-      otherTabs?.postMessage({
-        userId: session.userId,
-        expiresAt: session.expiresAt,
-      });
     }
   },
 

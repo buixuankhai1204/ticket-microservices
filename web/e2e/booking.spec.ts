@@ -51,6 +51,21 @@ test('register, book, order an add-on and cancel', async ({
     await expect(page.getByRole('link', { name: email })).toBeVisible();
   });
 
+  await test.step('stay signed in across tabs', async () => {
+    const second = await page.context().newPage();
+    await second.goto('/bookings');
+    await expect(second.getByRole('link', { name: email })).toBeVisible();
+
+    await second.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
+
+    await page.getByRole('link', { name: 'Sign in' }).click();
+    await fillCredentials(page, email, password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(second.getByRole('link', { name: email })).toBeVisible();
+    await second.close();
+  });
+
   await test.step('book two seats and reach confirmed', async () => {
     await page.goto('/');
     await page.getByRole('link', { name: eventName }).click();

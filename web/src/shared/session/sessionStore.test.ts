@@ -31,7 +31,7 @@ describe('sessionStore', () => {
       session: null,
       endedBy: 'expired',
     });
-    expect(sessionStorage.getItem('tickets.token')).toBeNull();
+    expect(localStorage.getItem('tickets.token')).toBeNull();
     expect(expired).toHaveBeenCalledOnce();
   });
 
@@ -67,39 +67,59 @@ describe('sessionStore', () => {
     expect(sessionStore.token()).toBeNull();
   });
 
-  it('signs out when another tab ends the same session', async () => {
-    vi.useRealTimers();
-    sessionStore.signIn(testToken());
-    const session = sessionStore.getState().session;
-    const otherTab = new BroadcastChannel('tickets.session');
-    onTestFinished(() => otherTab.close());
+  it('follows sign in, sign out and expiry from another tab', () => {
+    const otherTab = (token: string | null, ended?: string) => {
+      if (ended) {
+        localStorage.setItem('tickets.ended', ended);
+      }
+      if (token) {
+        localStorage.setItem('tickets.token', token);
+      } else {
+        localStorage.removeItem('tickets.token');
+      }
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: 'tickets.token' }),
+      );
+    };
+    const expired = vi.fn();
+    onTestFinished(sessionStore.onExpired(expired));
 
-    otherTab.postMessage({ userId: session?.userId, expiresAt: 1 });
-    otherTab.postMessage({
-      userId: session?.userId,
-      expiresAt: session?.expiresAt,
-    });
+    const first = testToken({ expiresInSeconds: 60 });
+    otherTab(first);
+    expect(sessionStore.token()).toBe(first);
 
-    await vi.waitFor(() =>
-      expect(sessionStore.getState()).toEqual({
-        session: null,
-        endedBy: 'signed_out',
-      }),
-    );
+    otherTab(null, 'signed_out');
+    expect(sessionStore.getState().endedBy).toBe('signed_out');
+    expect(expired).not.toHaveBeenCalled();
+
+    otherTab(first);
+    otherTab(null, 'expired');
+    expect(sessionStore.getState().endedBy).toBe('expired');
+    expect(expired).toHaveBeenCalledOnce();
+  });
+
+  it('leaves a newer sign-in stored when an older one expires', () => {
+    sessionStore.signIn(testToken({ expiresInSeconds: 60 }));
+    const newer = testToken({ expiresInSeconds: 3600 });
+    localStorage.setItem('tickets.token', newer);
+
+    vi.advanceTimersByTime(60_000);
+
+    expect(localStorage.getItem('tickets.token')).toBe(newer);
   });
 
   it('restores a stored token only while it is still valid', () => {
     const token = testToken({ expiresInSeconds: 60 });
-    sessionStorage.setItem('tickets.token', token);
+    localStorage.setItem('tickets.token', token);
     sessionStore.restore();
     expect(sessionStore.token()).toBe(token);
 
     vi.setSystemTime(new Date('2026-01-01T00:02:00Z'));
-    sessionStorage.setItem('tickets.token', token);
+    localStorage.setItem('tickets.token', token);
     sessionStore.restore();
 
     expect(sessionStore.token()).toBeNull();
-    expect(sessionStorage.getItem('tickets.token')).toBeNull();
+    expect(localStorage.getItem('tickets.token')).toBeNull();
     expect(sessionStore.signIn(token)).toBe(false);
   });
 
