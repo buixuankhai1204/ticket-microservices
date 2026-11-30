@@ -32,6 +32,10 @@ type Event struct {
 	CreatedAt   time.Time
 }
 
+func (e Event) HasEnded(now time.Time) bool {
+	return !e.EndsAt.After(now)
+}
+
 func NewEvent(name, description, venue string, startsAt, endsAt time.Time) (*Event, error) {
 	if strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > MaxEventNameLength {
 		return nil, ErrInvalidEvent

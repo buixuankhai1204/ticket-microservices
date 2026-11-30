@@ -56,21 +56,36 @@ func (uc *ReserveSeatUseCase) Execute(ctx context.Context, ev domain.BookingRequ
 }
 
 func (uc *ReserveSeatUseCase) reserveOrFail(ctx context.Context, tx pgx.Tx, ev domain.BookingRequested, now time.Time) (domain.OutboxEvent, error) {
+	refuse := func(reason string) domain.OutboxEvent {
+		return domain.NewSeatReservationFailedEvent(ev.BookingID, ev.TicketedEventID, ev.SeatIDs, reason, now)
+	}
+
+	event, err := uc.repo.GetEvent(ctx, tx, ev.TicketedEventID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return refuse(domain.ReasonEventNotFound), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if event.HasEnded(now) {
+		return refuse(domain.ReasonEventEnded), nil
+	}
+
 	seats, err := uc.repo.LockSeatsForReservation(ctx, tx, ev.TicketedEventID, ev.SeatIDs)
 	if errors.Is(err, domain.ErrNotFound) {
-		return domain.NewSeatReservationFailedEvent(ev.BookingID, ev.TicketedEventID, ev.SeatIDs, domain.ReasonEventNotFound, now), nil
+		return refuse(domain.ReasonEventNotFound), nil
 	}
 	if err != nil {
 		return nil, err
 	}
 
 	if len(seats) != len(ev.SeatIDs) {
-		return domain.NewSeatReservationFailedEvent(ev.BookingID, ev.TicketedEventID, ev.SeatIDs, domain.ReasonSeatNotFound, now), nil
+		return refuse(domain.ReasonSeatNotFound), nil
 	}
 
 	for i := range seats {
 		if rErr := seats[i].Reserve(); rErr != nil {
-			return domain.NewSeatReservationFailedEvent(ev.BookingID, ev.TicketedEventID, ev.SeatIDs, domain.ReasonSeatUnavailable, now), nil
+			return refuse(domain.ReasonSeatUnavailable), nil
 		}
 	}
 

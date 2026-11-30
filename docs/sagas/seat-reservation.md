@@ -13,8 +13,8 @@ required, 300 req/min — `kong/kong.yml` `booking-routes`). booking-service
 creates a `booking`
 row in `pending` and announces `BookingRequested`. **event-service** (Go, port
 8082) reacts by row-locking the requested `seats` and moving them
-`available → reserved`, then announces `SeatReserved` — or, if any seat is not
-available / not found, `SeatReservationFailed`. booking-service reacts to that
+`available → reserved`, then announces `SeatReserved` — or, if the event is over
+or any seat is not available / not found, `SeatReservationFailed`. booking-service reacts to that
 outcome: `SeatReserved` drives the booking `pending → confirmed` and announces
 `BookingConfirmed`; `SeatReservationFailed` drives the compensation
 `pending → cancelled` and announces `BookingCancelled`. event-service then
@@ -34,7 +34,7 @@ partition preserves per-booking ordering across every hop.
 |---|---|---|---|---|
 | 1 | **booking-service** | **initiator** (`http:POST /api/v1/bookings`) | advisory lock on (user, event) → `409` if the user's `pending` and `confirmed` bookings for the event plus this one exceed 10 seats → insert `bookings` (`status='pending'`, `seat_ids`, `failure_reason=NULL`) + write/delete `outbox_events` | `BookingRequested` |
 | 1b | **booking-service** | **initiator** (`http:POST /api/v1/bookings/{id}/cancel`) — owner cancellation | `SELECT … FROM bookings WHERE id=$id AND user_id=$sub FOR UPDATE` → if `pending` or `confirmed`: `UPDATE bookings SET status='cancelled', failure_reason='user_cancelled'` + write/delete `outbox_events`; if already `cancelled`: no change | `BookingCancelled` |
-| 2 | **event-service** | reactor (`consume:BookingRequested`) | `processed_events` check → `SELECT … FROM seats WHERE id = ANY($seat_ids) FOR UPDATE` → if all `available`: `UPDATE seats SET status='reserved'` + insert `seat_reservations` (`status='held'`) + write/delete `outbox_events`; else: write/delete `outbox_events` only | `SeatReserved` **or** `SeatReservationFailed` |
+| 2 | **event-service** | reactor (`consume:BookingRequested`) | `processed_events` check → read the event (missing or ended: refuse) → `SELECT … FROM seats WHERE id = ANY($seat_ids) FOR UPDATE` → if all `available`: `UPDATE seats SET status='reserved'` + insert `seat_reservations` (`status='held'`) + write/delete `outbox_events`; else: write/delete `outbox_events` only | `SeatReserved` **or** `SeatReservationFailed` |
 | 3a | **booking-service** | reactor (`consume:SeatReserved`) | `processed_events` check → `SELECT … FROM bookings WHERE id=$booking_id FOR UPDATE` → if `status='pending'`: `UPDATE bookings SET status='confirmed'` + write/delete `outbox_events` | `BookingConfirmed` |
 | 3b | **booking-service** | reactor (`consume:SeatReservationFailed`) — **compensation** | `processed_events` check → `SELECT … bookings … FOR UPDATE` → if `status='pending'`: `UPDATE bookings SET status='cancelled', failure_reason=$reason` + write/delete `outbox_events` | `BookingCancelled` |
 | 4a | **event-service** | reactor (`consume:BookingConfirmed`) — finalize | `processed_events` check → `SELECT … FROM seat_reservations WHERE booking_id=$booking_id FOR UPDATE` → if `status='held'`: `UPDATE seats SET status='booked' WHERE id = ANY($seat_ids)` + `UPDATE seat_reservations SET status='finalized'`; if `released` (the owner's cancellation overtook this event): no change | — (terminal) |
@@ -58,7 +58,7 @@ event being booked (named distinctly so it never collides with the saga
 |---|---|---|---|---|---|---|---|
 | `BookingRequested` | `booking` | `booking.events` | `booking_id` | booking-service (outbox/CDC) | `event-service-BookingRequested` | **effectively-once** — the consumer performs a seat state transition (`available→reserved`) that is harmful if replayed, and a lost event strands the booking in `pending` until the reaper; at-least-once + `processed_events` dedupe on `event_id` = exactly-once processing. | `event_id` uuid, `booking_id` uuid, `user_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `requested_at` string(RFC3339) |
 | `SeatReserved` | `seat_reservation` | `seat_reservation.events` | `booking_id` | event-service (outbox/CDC) | `booking-service-SeatReserved` | **effectively-once** — drives `booking pending→confirmed` and re-emits `BookingConfirmed`; a duplicate would double-confirm / double-emit, a loss strands `pending`. Dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `reserved_at` string(RFC3339) |
-| `SeatReservationFailed` | `seat_reservation` | `seat_reservation.events` | `booking_id` | event-service (outbox/CDC) | `booking-service-SeatReservationFailed` | **effectively-once** — drives the `pending→cancelled` compensation; a duplicate would double-cancel / double-emit, a loss strands `pending`. Dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `reason` string (`seat_unavailable`\|`seat_not_found`\|`event_not_found`), `failed_at` string(RFC3339) |
+| `SeatReservationFailed` | `seat_reservation` | `seat_reservation.events` | `booking_id` | event-service (outbox/CDC) | `booking-service-SeatReservationFailed` | **effectively-once** — drives the `pending→cancelled` compensation; a duplicate would double-cancel / double-emit, a loss strands `pending`. Dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `reason` string (`seat_unavailable`\|`seat_not_found`\|`event_not_found`\|`event_ended`), `failed_at` string(RFC3339) |
 | `BookingConfirmed` | `booking` | `booking.events` | `booking_id` | booking-service (outbox/CDC) | `event-service-BookingConfirmed`, `analytics-service-BookingConfirmed` | **effectively-once** — event-service does `reserved→booked` (harmful if replayed); analytics inserts a `booking_outcomes` row under a `UNIQUE(booking_id)`. Both dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `user_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `occurred_at` string(RFC3339) |
 | `BookingCancelled` | `booking` | `booking.events` | `booking_id` | booking-service (outbox/CDC) | `event-service-BookingCancelled`, `analytics-service-BookingCancelled` | **effectively-once** — event-service releases the held seats (`reserved→available`); analytics inserts a `booking_outcomes` row under `UNIQUE(booking_id)`. Both dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `user_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `reason` string (`seat_unavailable`\|`reservation_timeout`\|`confirm_failed`\|`user_cancelled`), `occurred_at` string(RFC3339) |
 
@@ -121,13 +121,15 @@ Terminal: `bookings.status='confirmed'`, all `seat_ids` at `status='booked'`,
 
 ## 5. Failure sequences
 
-### 5.1 A requested seat is unavailable (already `reserved`/`booked`, or wrong event)
+### 5.1 The seats cannot be reserved (taken, wrong event, or the event is over)
 
-- **Fails at:** step 2, event-service. The `SELECT … seats … FOR UPDATE` shows at
+- **Fails at:** step 2, event-service. First the event is read: if it does not
+  exist, or its `ends_at` is not after the time of processing, nothing else is
+  read. Otherwise the `SELECT … seats … FOR UPDATE` shows at
   least one seat not `available` (held/booked by another booking), or a
   `seat_id` does not exist, or a seat's `event_id` ≠ `ticketed_event_id`.
 - **Emitted instead:** `SeatReservationFailed` with `reason` ∈
-  `{seat_unavailable, seat_not_found, event_not_found}`. **No seat rows change**
+  `{seat_unavailable, seat_not_found, event_not_found, event_ended}`. **No seat rows change**
   and **no `seat_reservations` row is written** — only the outbox row, plus
   `processed_events` for the incoming `BookingRequested`. The transaction still
   commits (this is a *permanent domain outcome*, not an error), so the offset is
