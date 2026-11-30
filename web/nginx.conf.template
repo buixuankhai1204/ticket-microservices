@@ -1,3 +1,8 @@
+map $uri $cache_control {
+    default "no-cache";
+    ~^/assets/ "public, max-age=31536000, immutable";
+}
+
 server {
     listen 8080;
     server_name _;
@@ -9,9 +14,12 @@ server {
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "no-referrer" always;
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    add_header Cache-Control $cache_control;
 
     gzip on;
     gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 6;
     gzip_types text/css application/javascript application/json image/svg+xml;
 
     location = /api {
@@ -26,17 +34,18 @@ server {
 
     location = /config.json {
         default_type application/json;
-        expires -1;
         return 200 '{"adminUserIds":"${WEB_ADMIN_USER_IDS}"}';
     }
 
     location /assets/ {
-        expires 1y;
         try_files $uri =404;
     }
 
+    location = /favicon.ico {
+        return 404;
+    }
+
     location / {
-        expires -1;
         try_files $uri /index.html;
     }
 }
