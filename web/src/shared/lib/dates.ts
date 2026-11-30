@@ -12,6 +12,24 @@ const zonedDateTime = new Intl.DateTimeFormat(undefined, {
   timeZoneName: 'short',
 });
 
+const cardTime = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short',
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+});
+
+export function formatCardTime(iso: string): string {
+  return cardTime.format(new Date(iso));
+}
+
+export function isToday(iso: string, now = Date.now()): boolean {
+  return new Date(iso).toDateString() === new Date(now).toDateString();
+}
+
 export function formatDateTime(iso: string): string {
   return dateTime.format(new Date(iso));
 }

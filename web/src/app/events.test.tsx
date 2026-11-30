@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
@@ -21,7 +21,9 @@ describe('event list', () => {
     server.use(
       http.get('*/api/v1/events', ({ request }) => {
         const { search, searchParams } = new URL(request.url);
-        asked.push(search);
+        if (searchParams.get('limit') === '20') {
+          asked.push(search);
+        }
         const offset = Number(searchParams.get('offset'));
         return HttpResponse.json({
           data: [event(`event-${offset}`, `Show at ${offset}`)],
@@ -48,7 +50,8 @@ describe('event list', () => {
     expect(router.state.location.search).toBe('?upcoming=true&offset=40');
 
     await user.click(filter);
-    expect(await screen.findByText('Show at 0')).toBeVisible();
+    const all = within(screen.getByRole('region', { name: 'All events' }));
+    expect(await all.findByText('Show at 0')).toBeVisible();
     expect(router.state.location.search).toBe('');
     expect(asked.at(-1)).toBe('?limit=20&offset=0');
   });
@@ -121,11 +124,14 @@ describe('event page', () => {
     );
     const { router } = renderApp('/');
 
+    const all = within(
+      await screen.findByRole('region', { name: 'All events' }),
+    );
     await userEvent.click(
-      await screen.findByRole('link', { name: /Opening night/ }),
+      await all.findByRole('link', { name: /Opening night/ }),
     );
     expect(
-      await screen.findByRole('heading', { name: 'Opening night' }),
+      await screen.findByRole('heading', { level: 1, name: 'Opening night' }),
     ).toBeVisible();
     expect(screen.getByRole('main')).toHaveFocus();
     expect(screen.getByText('Doors at <b>18:00</b>')).toBeVisible();

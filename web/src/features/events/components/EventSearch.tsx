@@ -3,14 +3,13 @@ import { ErrorState } from '@/shared/ui/ErrorState';
 import { Notice } from '@/shared/ui/Notice';
 import { Pagination } from '@/shared/ui/Pagination';
 import { RefreshError } from '@/shared/ui/RefreshError';
-import { LoadingState } from '@/shared/ui/Skeleton';
 import {
   EVENTS_PAGE_SIZE,
   MAX_EVENTS_SEARCHED,
   useAllEvents,
 } from '../api/events';
 import { matchesQuery, soonestFirst } from '../model/search';
-import { EventCard } from './EventCard';
+import { EventGrid, EventGridSkeleton } from './EventGrid';
 
 interface EventSearchProps {
   query: string;
@@ -28,7 +27,7 @@ export function EventSearch({
   const { data, error, isPending, refetch } = useAllEvents(upcoming);
 
   if (isPending) {
-    return <LoadingState label="Searching events" />;
+    return <EventGridSkeleton label="Searching events" />;
   }
   if (!data) {
     return <ErrorState error={error} onRetry={() => refetch()} />;
@@ -62,13 +61,7 @@ export function EventSearch({
           Try a shorter search or another venue.
         </EmptyState>
       ) : (
-        <ul className="grid gap-3 sm:grid-cols-2">
-          {found.slice(offset, offset + EVENTS_PAGE_SIZE).map((event) => (
-            <li key={event.id} className="min-w-0">
-              <EventCard event={event} />
-            </li>
-          ))}
-        </ul>
+        <EventGrid events={found.slice(offset, offset + EVENTS_PAGE_SIZE)} />
       )}
       <Pagination
         page={{
