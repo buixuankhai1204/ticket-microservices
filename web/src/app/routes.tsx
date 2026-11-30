@@ -53,6 +53,27 @@ const pages: RouteObject[] = [
             }),
           },
           {
+            path: 'products',
+            lazy: async () => ({
+              Component: (await import('./pages/admin/ProductsPage'))
+                .ProductsPage,
+            }),
+          },
+          {
+            path: 'products/new',
+            lazy: async () => ({
+              Component: (await import('./pages/admin/ProductEditorPage'))
+                .NewProductPage,
+            }),
+          },
+          {
+            path: 'products/:productId',
+            lazy: async () => ({
+              Component: (await import('./pages/admin/ProductEditorPage'))
+                .EditProductPage,
+            }),
+          },
+          {
             path: 'events/new',
             lazy: async () => ({
               Component: (await import('./pages/admin/CreateEventPage'))
