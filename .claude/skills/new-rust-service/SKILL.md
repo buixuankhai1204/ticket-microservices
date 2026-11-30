@@ -122,4 +122,4 @@ Non-root user. Commit `Cargo.lock` and `COPY Cargo.toml Cargo.lock ./`.
 
 Do not add a message queue, cache, or circuit breaker here. Use `/add-caching`,
 `/add-resilience`, `/add-observability` once there's real logic, and `/new-rust-api-endpoint`
-(after `/design-saga` for anything cross-service) to add operations.
+(after writing the `docs/sagas/` design for anything cross-service) to add operations.

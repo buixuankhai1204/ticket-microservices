@@ -1,6 +1,6 @@
 ---
 name: saga-consistency-reviewer
-description: Read-only, whole-repo audit of the Kafka choreography saga wiring across every service — builds the publish/consume graph from code + kafka-init topics + debezium connectors and flags orphan events, missing topics/DLQs/connectors, missing compensations, non-idempotent consumers, partition-wedge risk, sagas that can stick in a pending state, and choreography that has outgrown its pattern. Use after wiring any publish:/consume: step, after /design-saga, and before a release.
+description: Read-only, whole-repo audit of the Kafka choreography saga wiring across every service — builds the publish/consume graph from code + kafka-init topics + debezium connectors and flags orphan events, missing topics/DLQs/connectors, missing compensations, non-idempotent consumers, partition-wedge risk, sagas that can stick in a pending state, and choreography that has outgrown its pattern. Use after wiring any publish:/consume: step, after writing or changing a design in docs/sagas/, and before a release.
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
