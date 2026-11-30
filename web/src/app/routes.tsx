@@ -1,0 +1,36 @@
+import type { RouteObject } from 'react-router';
+import { LoadingState } from '@/shared/ui/Skeleton';
+import { AppLayout } from './layout/AppLayout';
+import { RouteError } from './layout/RouteError';
+import { NotFoundPage } from './pages/NotFoundPage';
+
+const pages: RouteObject[] = [
+  {
+    index: true,
+    lazy: async () => ({
+      Component: (await import('./pages/EventsPage')).EventsPage,
+    }),
+  },
+  {
+    path: 'bookings',
+    lazy: async () => ({
+      Component: (await import('./pages/BookingsPage')).BookingsPage,
+    }),
+  },
+  {
+    path: 'orders',
+    lazy: async () => ({
+      Component: (await import('./pages/OrdersPage')).OrdersPage,
+    }),
+  },
+  { path: '*', Component: NotFoundPage },
+];
+
+export const routes: RouteObject[] = [
+  {
+    Component: AppLayout,
+    ErrorBoundary: RouteError,
+    HydrateFallback: LoadingState,
+    children: [{ ErrorBoundary: RouteError, children: pages }],
+  },
+];
