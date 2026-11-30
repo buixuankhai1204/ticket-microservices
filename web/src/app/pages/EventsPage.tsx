@@ -1,8 +1,10 @@
 import { Link, useSearchParams } from 'react-router';
 import { DateFilter } from '@/features/events/components/DateFilter';
+import { DateRangeFields } from '@/features/events/components/DateRangeFields';
 import { EventList } from '@/features/events/components/EventList';
 import { EventSearch } from '@/features/events/components/EventSearch';
 import { EventShowcase } from '@/features/events/components/EventShowcase';
+import { readSort } from '@/features/events/model/sorting';
 import { readWhen, type When } from '@/features/events/model/when';
 import { useOffsetParam } from '@/shared/lib/useOffsetParam';
 import { buttonClass } from '@/shared/ui/Button';
@@ -12,6 +14,7 @@ const dateTitles: Record<Exclude<When, 'any'>, string> = {
   today: 'Events today',
   weekend: 'Events this weekend',
   month: 'Events in the next 30 days',
+  range: 'Events on chosen dates',
 };
 
 export function EventsPage() {
@@ -20,6 +23,11 @@ export function EventsPage() {
   const upcoming = params.get('upcoming') === 'true';
   const query = params.get('q')?.trim() ?? '';
   const when = readWhen(params.get('when'));
+  const sort = readSort(params.get('sort'));
+  const range = {
+    from: params.get('from') ?? '',
+    to: params.get('to') ?? '',
+  };
 
   const setFilter = (name: string, value: string | null) =>
     setParams((current) => {
@@ -74,10 +82,21 @@ export function EventsPage() {
         {dates}
         {query && when === 'any' && upcomingOnly}
       </div>
+      {when === 'range' && (
+        <DateRangeFields
+          range={range}
+          onChange={(end, day) => setFilter(end, day || null)}
+        />
+      )}
       {filtering ? (
         <EventSearch
           query={query}
           when={when}
+          range={range}
+          sort={sort}
+          onSortChange={(next) =>
+            setFilter('sort', next === 'soonest' ? null : next)
+          }
           upcoming={upcoming}
           offset={offset}
           onOffsetChange={setOffset}
