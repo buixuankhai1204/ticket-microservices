@@ -1,4 +1,5 @@
 import { useParams } from 'react-router';
+import { EventMenu } from '@/features/addons/components/EventMenu';
 import { isMissingEvent, useEvent } from '@/features/events/api/events';
 import { EventDetails } from '@/features/events/components/EventDetails';
 import { ErrorState } from '@/shared/ui/ErrorState';
@@ -29,6 +30,12 @@ export function EventPage() {
         <EventDetails event={event} />
       </div>
       <EventSeats key={event.id} eventId={event.id} />
+      <section aria-labelledby="menu-heading" className="flex flex-col gap-3">
+        <h2 id="menu-heading" className="text-xl font-semibold">
+          Food, drinks and more
+        </h2>
+        <EventMenu eventId={event.id} />
+      </section>
     </div>
   );
 }

@@ -1,5 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
+import { menuKey } from '@/features/addons/api/menu';
+import { orderKeys } from '@/features/addons/api/orders';
+import { OrderComposer } from '@/features/addons/components/OrderComposer';
 import type { Booking } from '@/features/bookings/api/bookings';
 import { BookingBadge } from '@/features/bookings/components/BookingBadge';
 import { CancelBooking } from '@/features/bookings/components/CancelBooking';
@@ -13,8 +16,14 @@ import { PageHeading } from '@/shared/ui/PageHeading';
 export function BookingPage() {
   const { bookingId = '' } = useParams();
   const client = useQueryClient();
+  const navigate = useNavigate();
   const seatsChanged = (booking: Booking) => {
     void client.invalidateQueries({ queryKey: seatMapKey(booking.event_id) });
+  };
+  const cancelled = (booking: Booking) => {
+    seatsChanged(booking);
+    void client.invalidateQueries({ queryKey: menuKey(booking.event_id) });
+    void client.invalidateQueries({ queryKey: orderKeys.lists });
   };
 
   return (
@@ -49,7 +58,26 @@ export function BookingPage() {
                 seatIds={booking.seat_ids}
               />
             </section>
-            <CancelBooking booking={booking} onCancelled={seatsChanged} />
+            {booking.status === 'confirmed' && (
+              <section
+                aria-labelledby="addons-heading"
+                className="flex flex-col gap-3"
+              >
+                <h2 id="addons-heading" className="text-xl font-semibold">
+                  Add food, drinks and more
+                </h2>
+                <OrderComposer
+                  bookingId={booking.id}
+                  eventId={booking.event_id}
+                  onUnknownOutcome={() => {
+                    void navigate('/orders', {
+                      state: { unknownOrder: true },
+                    });
+                  }}
+                />
+              </section>
+            )}
+            <CancelBooking booking={booking} onCancelled={cancelled} />
           </>
         )}
       </FollowedBooking>

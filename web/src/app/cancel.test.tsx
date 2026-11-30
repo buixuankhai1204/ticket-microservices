@@ -8,6 +8,7 @@ import { testSeat } from '@/features/seats/testing/seat';
 import { sessionStore } from '@/shared/session/sessionStore';
 import { server } from '@/shared/testing/server';
 import { testToken } from '@/shared/testing/token';
+import { emptyMenu } from './testing/emptyMenu';
 import { renderApp } from './testing/renderApp';
 
 describe('cancelling a booking', () => {
@@ -16,6 +17,7 @@ describe('cancelling a booking', () => {
     let seatRequests = 0;
     let cancellations = 0;
     server.use(
+      emptyMenu(),
       http.get('*/api/v1/bookings/booking-1', () =>
         HttpResponse.json(
           testBooking({ status: 'confirmed', seat_ids: ['A 1 2'] }),
