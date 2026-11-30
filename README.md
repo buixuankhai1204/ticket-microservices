@@ -11,6 +11,7 @@ synchronous service-to-service calls.
 | [`event-service`](services/event-service) | Go | 8082 | events, seat layouts, performers — paginated reads |
 | [`booking-service`](services/booking-service) | Rust / axum | 8083 | create, list, get and cancel bookings (10 seats per user per event) — publishes `BookingRequested`, drives the seat-reservation saga |
 | [`analytics-service`](services/analytics-service) | Go | 8084 | consumes saga events into read models |
+| [`web`](web) | TypeScript / React | 8080 | the web app, served by Kong at <http://localhost:8000> |
 
 Every cross-service route above is also declared in [`kong/kong.yml`](kong/kong.yml) —
 that file is the source of truth for paths, ports, JWT requirements, and rate limits.

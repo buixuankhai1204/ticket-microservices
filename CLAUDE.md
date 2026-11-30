@@ -43,6 +43,7 @@ Planned services, each expected to be its own deployable unit reachable at
 | `booking-service` | 8083 | `/api/v1/bookings` (300 req/min) | JWT (`exp` claim verified) |
 | `analytics-service` | 8084 | `/api/v1/analytics` (60 req/min) | JWT (`exp` claim verified), signature re-checked in-service; admins only (`ANALYTICS_ADMIN_USER_IDS`) |
 | `product-service` | 8086 | `/api/v1/products` — `GET` public (600 req/min), `POST`/`PUT` JWT (60 req/min); admin writes also gated in-service by `PRODUCT_ADMIN_USER_IDS`; `/api/v1/product-orders` (300 req/min) | JWT (`exp` claim verified) on writes and on all orders |
+| `web` | 8080 | `/` (1200 req/min) — the static web app | none |
 
 All routes use `strip_path: false`, so each service must handle the full `/api/v1/...` prefix
 itself rather than expecting it stripped.
@@ -392,6 +393,13 @@ web/src/
 - **Checks:** in `web/`, `npm run lint` (oxlint + boundaries), `format:check` (prettier),
   `typecheck`, `test` (vitest) and `build`.
 - Tests follow the same rule as the services: few and high-value, next to the code.
+- **Serving:** `npm run dev` proxies `/api` to Kong on `localhost:8000` (`API_PROXY_TARGET`
+  overrides it). Compose builds `web/Dockerfile` (nginx) and Kong serves it on `/`, so the app
+  and the API share one origin. Response headers, including the Content-Security-Policy, are in
+  `web/nginx.conf.template`; a script from another origin or an inline script is blocked.
+- **Keep `web-routes` matching on the path only.** Kong ranks a route with more match rules
+  above a longer path, so adding `methods` to it would take requests from the API routes that
+  match on the path alone.
 
 ## Claude Code tooling set up for this repo
 

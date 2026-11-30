@@ -44,6 +44,7 @@ updates:
       - /services/event-service
       - /services/product-service
       - /services/user-service
+      - /web
     schedule:
       interval: weekly
     groups:
