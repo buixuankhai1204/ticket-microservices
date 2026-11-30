@@ -1,11 +1,12 @@
 import { useParams } from 'react-router';
 import { EventMenu } from '@/features/addons/components/EventMenu';
 import { isMissingEvent, useEvent } from '@/features/events/api/events';
-import { EventDetails } from '@/features/events/components/EventDetails';
+import { EventAbout } from '@/features/events/components/EventAbout';
+import { EventBanner } from '@/features/events/components/EventBanner';
 import { hasEnded } from '@/features/events/model/ended';
+import { SeatAvailability } from '@/features/seats/components/SeatAvailability';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { Notice } from '@/shared/ui/Notice';
-import { PageHeading } from '@/shared/ui/PageHeading';
 import { LoadingState } from '@/shared/ui/Skeleton';
 import { EventSeats } from './event/EventSeats';
 import { NotFoundPage } from './NotFoundPage';
@@ -27,16 +28,14 @@ export function EventPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <PageHeading title={event.name} />
-        <EventDetails event={event} />
-      </div>
+      <EventBanner event={event} />
       {hasEnded(event) ? (
         <Notice tone="warning">
           This event has ended, so it can no longer be booked.
         </Notice>
       ) : (
         <>
+          <SeatAvailability eventId={event.id} />
           <EventSeats key={event.id} eventId={event.id} />
           <section
             aria-labelledby="menu-heading"
@@ -49,6 +48,7 @@ export function EventPage() {
           </section>
         </>
       )}
+      <EventAbout description={event.description} />
     </div>
   );
 }
