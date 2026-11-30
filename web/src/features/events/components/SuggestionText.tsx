@@ -1,6 +1,6 @@
 import { formatCardTime } from '@/shared/lib/dates';
 import type { TicketEvent } from '../api/events';
-import { PosterArt } from './PosterArt';
+import { PosterArt } from '@/shared/ui/PosterArt';
 
 export function SuggestionText({ event }: { event: TicketEvent }) {
   return (

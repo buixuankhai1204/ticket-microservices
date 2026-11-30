@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 import { formatCardTime } from '@/shared/lib/dates';
 import { buttonClass } from '@/shared/ui/Button';
 import type { TicketEvent } from '../api/events';
-import { PosterArt } from './PosterArt';
+import { PosterArt } from '@/shared/ui/PosterArt';
 
 export function FeaturedEvent({ event }: { event: TicketEvent }) {
   return (

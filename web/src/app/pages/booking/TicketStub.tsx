@@ -3,7 +3,7 @@ import { BookingBadge } from '@/features/bookings/components/BookingBadge';
 import { useEvent } from '@/features/events/api/events';
 import { CalendarButton } from '@/features/events/components/CalendarButton';
 import { EventName } from '@/features/events/components/EventName';
-import { PosterArt } from '@/features/events/components/PosterArt';
+import { PosterArt } from '@/shared/ui/PosterArt';
 import { hasEnded } from '@/features/events/model/ended';
 import { BookedSeats } from '@/features/seats/components/BookedSeats';
 import { formatDateTime, formatEventTime } from '@/shared/lib/dates';
