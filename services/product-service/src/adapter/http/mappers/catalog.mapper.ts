@@ -2,6 +2,7 @@ import type { EventInventory } from '../../../domain/event-inventory.js';
 import type { MenuItem } from '../../../domain/menu-item.js';
 import type { Product } from '../../../domain/product.js';
 import type {
+  InventoryEntryResponse,
   InventoryResponse,
   MenuItemResponse,
 } from '../dto/inventory.dto.js';
@@ -46,5 +47,15 @@ export function toMenuItemResponse(item: MenuItem): MenuItemResponse {
     currency: item.product.currency,
     stock_available: item.inventory.stockAvailable,
     in_stock: item.inStock,
+  };
+}
+
+export function toInventoryEntryResponse(
+  item: MenuItem,
+): InventoryEntryResponse {
+  return {
+    ...toInventoryResponse(item.inventory),
+    unit_price_minor: item.unitPriceMinor,
+    product: toProductResponse(item.product),
   };
 }

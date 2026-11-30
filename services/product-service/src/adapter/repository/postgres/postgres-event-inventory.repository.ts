@@ -119,16 +119,38 @@ export class PostgresEventInventoryRepository extends EventInventoryRepository {
     throw new InsufficientStockError();
   }
 
-  async listMenu(
+  listMenu(
     tx: TxContext,
     ticketedEventId: string,
     pagination: Pagination,
+  ): Promise<Page<MenuItem>> {
+    return this.listForEvent(
+      tx,
+      ticketedEventId,
+      pagination,
+      `AND i.status = 'active' AND p.status = 'active'`,
+    );
+  }
+
+  listAll(
+    tx: TxContext,
+    ticketedEventId: string,
+    pagination: Pagination,
+  ): Promise<Page<MenuItem>> {
+    return this.listForEvent(tx, ticketedEventId, pagination, '');
+  }
+
+  private async listForEvent(
+    tx: TxContext,
+    ticketedEventId: string,
+    pagination: Pagination,
+    condition: string,
   ): Promise<Page<MenuItem>> {
     const countRows = await queryRows(
       tx,
       `SELECT COUNT(*)::int AS total
        FROM event_inventory i JOIN products p ON p.id = i.product_id
-       WHERE i.ticketed_event_id = $1 AND i.status = 'active' AND p.status = 'active'`,
+       WHERE i.ticketed_event_id = $1 ${condition}`,
       [ticketedEventId],
     );
     const rows = await queryRows(
@@ -140,7 +162,7 @@ export class PostgresEventInventoryRepository extends EventInventoryRepository {
               p.category AS p_category, p.price_minor AS p_price_minor, p.currency AS p_currency,
               p.status AS p_status, p.created_at AS p_created_at, p.updated_at AS p_updated_at
        FROM event_inventory i JOIN products p ON p.id = i.product_id
-       WHERE i.ticketed_event_id = $1 AND i.status = 'active' AND p.status = 'active'
+       WHERE i.ticketed_event_id = $1 ${condition}
        ORDER BY p.category, p.name, p.id
        LIMIT $2 OFFSET $3`,
       [ticketedEventId, pagination.limit, pagination.offset],

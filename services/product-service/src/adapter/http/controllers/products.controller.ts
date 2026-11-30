@@ -19,10 +19,12 @@ import { AdjustStockUseCase } from '../../../usecase/adjust-stock.usecase.js';
 import { CreateProductUseCase } from '../../../usecase/create-product.usecase.js';
 import { GetEventMenuUseCase } from '../../../usecase/get-event-menu.usecase.js';
 import { GetProductUseCase } from '../../../usecase/get-product.usecase.js';
+import { ListEventInventoryUseCase } from '../../../usecase/list-event-inventory.usecase.js';
 import { ListProductsUseCase } from '../../../usecase/list-products.usecase.js';
 import { UpdateProductUseCase } from '../../../usecase/update-product.usecase.js';
 import { UpsertEventInventoryUseCase } from '../../../usecase/upsert-event-inventory.usecase.js';
 import {
+  InventoryEntryResponse,
   InventoryResponse,
   MenuItemResponse,
   StockAdjustmentDto,
@@ -39,6 +41,7 @@ import {
 import { AdminGuard } from '../guards/admin.guard.js';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard.js';
 import {
+  toInventoryEntryResponse,
   toInventoryResponse,
   toMenuItemResponse,
   toProductResponse,
@@ -57,6 +60,7 @@ export class ProductsController {
     private readonly getProduct: GetProductUseCase,
     private readonly listProducts: ListProductsUseCase,
     private readonly getEventMenu: GetEventMenuUseCase,
+    private readonly listEventInventory: ListEventInventoryUseCase,
     private readonly upsertInventory: UpsertEventInventoryUseCase,
     private readonly adjustStock: AdjustStockUseCase,
   ) {}
@@ -82,6 +86,22 @@ export class ProductsController {
       offset: query.offset,
     });
     return toPageResponse(page, pagination, toMenuItemResponse);
+  }
+
+  @Get('events/:ticketedEventId/inventory')
+  @Header('Cache-Control', 'no-store')
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @ApiBearerAuth()
+  async inventory(
+    @Param('ticketedEventId', ParseUUIDPipe) ticketedEventId: string,
+    @Query() query: PaginationQueryDto,
+  ): Promise<PageResponse<InventoryEntryResponse>> {
+    const { page, pagination } = await this.listEventInventory.execute({
+      ticketedEventId,
+      limit: query.limit,
+      offset: query.offset,
+    });
+    return toPageResponse(page, pagination, toInventoryEntryResponse);
   }
 
   @Get(':productId')

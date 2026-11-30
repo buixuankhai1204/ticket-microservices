@@ -176,3 +176,13 @@ stock and publishes `ProductOrderCancelled`. Expected status: `200` with the can
 curl -i -X DELETE "$GATEWAY_URL/api/v1/product-orders/00000000-0000-0000-0000-000000000000" \
   -H "Authorization: Bearer $JWT_TOKEN"
 ```
+
+### List an event's inventory (admin)
+
+Every product on the event, on sale or not, with `stock_total` and `stock_available`. Paginated
+with `limit`/`offset`. Expected status: `200`, `400`, `401`, `403`.
+
+```bash
+curl -i "$GATEWAY_URL/api/v1/products/events/00000000-0000-0000-0000-000000000000/inventory?limit=20&offset=0" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```

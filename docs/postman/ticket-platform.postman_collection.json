@@ -176,6 +176,44 @@
           "response": []
         },
         {
+          "name": "List event inventory (admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/products/events/00000000-0000-0000-0000-000000000000/inventory?limit=20&offset=0",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "events",
+                "00000000-0000-0000-0000-000000000000",
+                "inventory"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Admin only. Every inventory row of the event, on sale or not, with total and available stock."
+          },
+          "response": []
+        },
+        {
           "name": "Create product (admin)",
           "request": {
             "method": "POST",
