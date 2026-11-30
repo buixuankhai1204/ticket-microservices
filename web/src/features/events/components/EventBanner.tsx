@@ -5,7 +5,7 @@ import { PageHeading } from '@/shared/ui/PageHeading';
 import type { TicketEvent } from '../api/events';
 import { hasEnded } from '../model/ended';
 import { CalendarButton } from './CalendarButton';
-import { PosterArt } from './PosterArt';
+import { PosterArt } from '@/shared/ui/PosterArt';
 import { ShareButton } from './ShareButton';
 
 export function EventBanner({ event }: { event: TicketEvent }) {

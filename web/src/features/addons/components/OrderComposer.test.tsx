@@ -107,6 +107,43 @@ describe('OrderComposer', () => {
     expect(screen.queryByText(/not enough stock/)).not.toBeInTheDocument();
   });
 
+  it('keeps hidden items in the total while a category is shown', async () => {
+    server.use(
+      http.get('*/api/v1/products/events/event-1/menu', () => {
+        const cola = testMenuItem('cola');
+        const pie = testMenuItem('pie');
+        return HttpResponse.json({
+          data: [
+            cola,
+            { ...pie, product: { ...pie.product, category: 'food' } },
+          ],
+          pagination: { limit: 100, offset: 0, total: 2, has_more: false },
+        });
+      }),
+    );
+    renderWithClient(
+      <MemoryRouter>
+        <OrderComposer
+          bookingId="booking-1"
+          eventId="event-1"
+          onUnknownOutcome={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Add one cola' }),
+    );
+    await user.click(screen.getByRole('radio', { name: 'Food' }));
+    await user.click(screen.getByRole('button', { name: 'Add one pie' }));
+
+    expect(
+      screen.queryByRole('button', { name: 'Add one cola' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('Order total: $9.00')).toBeVisible();
+  });
+
   it('never resends when it cannot know the outcome', async () => {
     const seen = shop(() => new HttpResponse(null, { status: 502 }));
     const { onUnknownOutcome } = await orderTwoColas();

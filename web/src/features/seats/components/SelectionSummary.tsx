@@ -4,6 +4,7 @@ import { Button } from '@/shared/ui/Button';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { Notice } from '@/shared/ui/Notice';
 import { LoadingState } from '@/shared/ui/Skeleton';
+import { StickyBar } from '@/shared/ui/StickyBar';
 import type { Seat } from '../api/seats';
 import { SEAT_CURRENCY } from '@/shared/lib/seatCurrency';
 import { MAX_SELECTED_SEATS } from '../model/selection';
@@ -71,17 +72,14 @@ export function SelectionSummary({ selection, action }: SelectionSummaryProps) {
               </li>
             ))}
           </ul>
-          <div
-            data-sticky-bar
-            className="flex flex-wrap items-center justify-between gap-2 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:max-h-48 max-lg:overflow-y-auto max-lg:border-t max-lg:border-slate-300 max-lg:bg-white max-lg:p-3 max-lg:shadow-lg"
-          >
+          <StickyBar>
             <p className="font-semibold">
               Total for {selectedSeats.length}{' '}
               {selectedSeats.length === 1 ? 'seat' : 'seats'}:{' '}
               {formatMoney(total, SEAT_CURRENCY)}
             </p>
             {action}
-          </div>
+          </StickyBar>
         </>
       )}
     </section>
