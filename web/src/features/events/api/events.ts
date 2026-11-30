@@ -6,6 +6,8 @@ import { pageOf } from '@/shared/api/page';
 
 export const EVENTS_PAGE_SIZE = 20;
 
+export const eventsKey = ['events'] as const;
+
 const eventSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -24,7 +26,7 @@ interface EventListQuery {
 
 export function useEventList({ upcoming, offset }: EventListQuery) {
   return useQuery({
-    queryKey: ['events', 'list', { upcoming, offset }],
+    queryKey: [...eventsKey, 'list', { upcoming, offset }],
     queryFn: ({ signal }) =>
       request('/events', {
         query: {
@@ -41,7 +43,7 @@ export function useEventList({ upcoming, offset }: EventListQuery) {
 
 export function useEvent(eventId: string) {
   return useQuery({
-    queryKey: ['events', eventId],
+    queryKey: [...eventsKey, eventId],
     queryFn: ({ signal }) =>
       request(`/events/${encodeURIComponent(eventId)}`, {
         schema: eventSchema,
