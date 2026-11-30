@@ -9,18 +9,24 @@ export interface Credentials {
   password: string;
 }
 
-export function login(credentials: Credentials) {
-  return request('/auth/login', {
+export async function login(credentials: Credentials) {
+  let serverTime: number | undefined;
+  const { token } = await request('/auth/login', {
     method: 'POST',
     body: credentials,
     anonymous: true,
     schema: z.object({ token: z.string() }),
+    onResponse: (response) => {
+      const sentAt = Date.parse(response.headers.get('Date') ?? '');
+      serverTime = Number.isNaN(sentAt) ? undefined : sentAt;
+    },
   });
+  return { token, serverTime };
 }
 
 export async function signIn(credentials: Credentials): Promise<void> {
-  const { token } = await login(credentials);
-  if (!sessionStore.signIn(token)) {
+  const { token, serverTime } = await login(credentials);
+  if (!sessionStore.signIn(token, serverTime)) {
     throw new ApiError({
       kind: 'invalid_response',
       message: 'the token cannot be used',

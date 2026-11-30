@@ -31,6 +31,7 @@ export interface RequestOptions<T> {
   signal?: AbortSignal;
   timeoutMs?: number;
   cache?: RequestCache;
+  onResponse?: (response: Response) => void;
 }
 
 const errorBody = z.object({
@@ -114,6 +115,7 @@ export async function request<T>(
     clearTimeout(timer);
   }
 
+  options.onResponse?.(response);
   const payload = parseJson(text);
   if (!response.ok) {
     if (response.status === 401 && token) {

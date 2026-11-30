@@ -8,6 +8,7 @@ import {
   vi,
 } from 'vitest';
 import { testToken } from '../testing/token';
+import { savedChoiceKey } from './savedChoices';
 import { sessionStore } from './sessionStore';
 
 describe('sessionStore', () => {
@@ -30,8 +31,61 @@ describe('sessionStore', () => {
       session: null,
       endedBy: 'expired',
     });
-    expect(sessionStorage).toHaveLength(0);
+    expect(sessionStorage.getItem('tickets.token')).toBeNull();
     expect(expired).toHaveBeenCalledOnce();
+  });
+
+  it('keeps saved seats through an expiry but not for another account', () => {
+    const mine = savedChoiceKey('event-1');
+    sessionStore.signIn(testToken({ expiresInSeconds: 60 }));
+    sessionStorage.setItem(mine, '["seat"]');
+
+    vi.advanceTimersByTime(60_000);
+    sessionStore.signIn(testToken({ expiresInSeconds: 60 }));
+    expect(sessionStorage.getItem(mine)).not.toBeNull();
+
+    sessionStore.signOut();
+    expect(sessionStorage.getItem(mine)).toBeNull();
+
+    sessionStore.signIn(testToken({ expiresInSeconds: 60 }));
+    sessionStorage.setItem(mine, '["seat"]');
+    vi.advanceTimersByTime(60_000);
+    sessionStore.signIn(testToken({ userId: 'someone-else' }));
+    expect(sessionStorage.getItem(mine)).toBeNull();
+  });
+
+  it('judges the token by the server clock when the device clock is wrong', () => {
+    const token = testToken({ expiresInSeconds: 3600 });
+    const serverTime = Date.now();
+    vi.setSystemTime(serverTime + 2 * 3_600_000);
+
+    expect(sessionStore.signIn(token, serverTime)).toBe(true);
+    sessionStore.restore();
+    expect(sessionStore.token()).toBe(token);
+
+    vi.advanceTimersByTime(3_600_000);
+    expect(sessionStore.token()).toBeNull();
+  });
+
+  it('signs out when another tab ends the same session', async () => {
+    vi.useRealTimers();
+    sessionStore.signIn(testToken());
+    const session = sessionStore.getState().session;
+    const otherTab = new BroadcastChannel('tickets.session');
+    onTestFinished(() => otherTab.close());
+
+    otherTab.postMessage({ userId: session?.userId, expiresAt: 1 });
+    otherTab.postMessage({
+      userId: session?.userId,
+      expiresAt: session?.expiresAt,
+    });
+
+    await vi.waitFor(() =>
+      expect(sessionStore.getState()).toEqual({
+        session: null,
+        endedBy: 'signed_out',
+      }),
+    );
   });
 
   it('restores a stored token only while it is still valid', () => {
@@ -45,7 +99,7 @@ describe('sessionStore', () => {
     sessionStore.restore();
 
     expect(sessionStore.token()).toBeNull();
-    expect(sessionStorage).toHaveLength(0);
+    expect(sessionStorage.getItem('tickets.token')).toBeNull();
     expect(sessionStore.signIn(token)).toBe(false);
   });
 
