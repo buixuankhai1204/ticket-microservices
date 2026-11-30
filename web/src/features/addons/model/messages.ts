@@ -17,3 +17,14 @@ export function describeOrderError(error: unknown): string {
   }
   return describeError(error);
 }
+
+const cancelReasons: Record<string, string> = {
+  customer_cancelled: 'You cancelled this order.',
+  booking_cancelled: 'Cancelled because the booking was cancelled.',
+};
+
+export function describeCancelReason(
+  reason: string | null | undefined,
+): string {
+  return (reason && cancelReasons[reason]) || 'This order was cancelled.';
+}

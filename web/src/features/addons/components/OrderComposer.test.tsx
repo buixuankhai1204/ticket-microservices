@@ -1,6 +1,7 @@
 import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithClient } from '@/shared/testing/renderWithClient';
 import { server } from '@/shared/testing/server';
@@ -34,11 +35,13 @@ function shop(...answers: (() => Response)[]) {
 async function orderTwoColas() {
   const onUnknownOutcome = vi.fn();
   renderWithClient(
-    <OrderComposer
-      bookingId="booking-1"
-      eventId="event-1"
-      onUnknownOutcome={onUnknownOutcome}
-    />,
+    <MemoryRouter>
+      <OrderComposer
+        bookingId="booking-1"
+        eventId="event-1"
+        onUnknownOutcome={onUnknownOutcome}
+      />
+    </MemoryRouter>,
   );
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   const add = await screen.findByRole('button', { name: 'Add one cola' });
@@ -65,7 +68,10 @@ describe('OrderComposer', () => {
 
     await wait(5_000);
 
-    expect(await screen.findByText('Order placed for $9.00.')).toBeVisible();
+    expect(
+      await screen.findByRole('link', { name: 'View order' }),
+    ).toHaveAttribute('href', '/orders/order-1');
+    expect(screen.getByText(/Order placed for \$9\.00\./)).toBeVisible();
     expect(seen.orders).toHaveLength(3);
     expect(seen.orders[0]).toEqual({
       booking_id: 'booking-1',

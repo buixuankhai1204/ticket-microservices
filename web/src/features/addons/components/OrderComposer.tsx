@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { isOutcomeUnknown } from '@/shared/api/errors';
 import { formatMoney } from '@/shared/lib/money';
 import { Button } from '@/shared/ui/Button';
@@ -140,7 +141,10 @@ export function OrderComposer({
       {order.data && lines.length === 0 && (
         <Notice tone="success">
           Order placed for{' '}
-          {formatMoney(order.data.total_minor, order.data.currency)}.
+          {formatMoney(order.data.total_minor, order.data.currency)}.{' '}
+          <Link to={`/orders/${order.data.id}`} className="underline">
+            View order
+          </Link>
         </Notice>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
