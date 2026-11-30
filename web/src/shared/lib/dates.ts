@@ -30,6 +30,27 @@ export function isToday(iso: string, now = Date.now()): boolean {
   return new Date(iso).toDateString() === new Date(now).toDateString();
 }
 
+const month = new Intl.DateTimeFormat(undefined, { month: 'short' });
+const weekdayTime = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+});
+
+export function dateParts(iso: string) {
+  const date = new Date(iso);
+  return {
+    month: month.format(date),
+    day: date.getDate(),
+    year: date.getFullYear(),
+  };
+}
+
+export function formatWeekdayTime(iso: string): string {
+  return weekdayTime.format(new Date(iso));
+}
+
 export function formatDateTime(iso: string): string {
   return dateTime.format(new Date(iso));
 }
