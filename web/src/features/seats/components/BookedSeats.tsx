@@ -3,7 +3,7 @@ import { formatMoney } from '@/shared/lib/money';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { LoadingState } from '@/shared/ui/Skeleton';
 import { useSeatMap } from '../api/seats';
-import { SEAT_CURRENCY } from '../model/currency';
+import { SEAT_CURRENCY } from '@/shared/lib/seatCurrency';
 
 interface BookedSeatsProps {
   eventId: string;

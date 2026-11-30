@@ -2,7 +2,7 @@ import { useState, type KeyboardEvent } from 'react';
 import { formatMoney } from '@/shared/lib/money';
 import { cn } from '@/shared/ui/cn';
 import type { Seat } from '../api/seats';
-import { SEAT_CURRENCY } from '../model/currency';
+import { SEAT_CURRENCY } from '@/shared/lib/seatCurrency';
 import {
   firstPosition,
   layoutSeats,

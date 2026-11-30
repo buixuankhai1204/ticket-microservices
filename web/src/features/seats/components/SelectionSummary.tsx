@@ -3,7 +3,7 @@ import { formatMoney } from '@/shared/lib/money';
 import { Button } from '@/shared/ui/Button';
 import { Notice } from '@/shared/ui/Notice';
 import type { Seat } from '../api/seats';
-import { SEAT_CURRENCY } from '../model/currency';
+import { SEAT_CURRENCY } from '@/shared/lib/seatCurrency';
 import { MAX_SELECTED_SEATS } from '../model/selection';
 import type { SeatSelection } from '../model/useSeatSelection';
 
