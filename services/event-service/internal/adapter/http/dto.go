@@ -45,6 +45,18 @@ type PaginatedSeatsResponse struct {
 	Pagination PaginationMeta `json:"pagination"`
 }
 
+type SectionResponse struct {
+	Name           string `json:"name"`
+	TotalSeats     int    `json:"total_seats"`
+	AvailableSeats int    `json:"available_seats"`
+	MinPriceMinor  int64  `json:"min_price_minor"`
+}
+
+type PaginatedSectionsResponse struct {
+	Data       []SectionResponse `json:"data"`
+	Pagination PaginationMeta    `json:"pagination"`
+}
+
 type SectionRequest struct {
 	Name        string `json:"name"`
 	Rows        int    `json:"rows"`
@@ -160,4 +172,21 @@ func ToPaginatedSeatsResponse(seats []domain.Seat, p domain.Pagination, total in
 		data = append(data, ToSeatResponse(s))
 	}
 	return PaginatedSeatsResponse{Data: data, Pagination: toPaginationMeta(p, len(data), total)}
+}
+
+func ToSectionResponse(s domain.SectionSummary) SectionResponse {
+	return SectionResponse{
+		Name:           s.Name,
+		TotalSeats:     s.TotalSeats,
+		AvailableSeats: s.AvailableSeats,
+		MinPriceMinor:  s.MinPriceMinor,
+	}
+}
+
+func ToPaginatedSectionsResponse(sections []domain.SectionSummary, p domain.Pagination, total int) PaginatedSectionsResponse {
+	data := make([]SectionResponse, 0, len(sections))
+	for _, s := range sections {
+		data = append(data, ToSectionResponse(s))
+	}
+	return PaginatedSectionsResponse{Data: data, Pagination: toPaginationMeta(p, len(data), total)}
 }

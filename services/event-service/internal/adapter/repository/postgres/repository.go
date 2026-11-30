@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -116,32 +117,55 @@ func (r *Repository) CreateEventWithSeats(ctx context.Context, tx pgx.Tx, e doma
 	return nil
 }
 
-func (r *Repository) ListSeatsForEvent(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, p domain.Pagination) ([]domain.Seat, int, error) {
+func requireEvent(ctx context.Context, tx pgx.Tx, eventID uuid.UUID) error {
 	var exists bool
 	if err := tx.QueryRow(ctx,
 		`SELECT EXISTS (SELECT 1 FROM events WHERE id = $1)`, eventID,
 	).Scan(&exists); err != nil {
-		return nil, 0, &domain.RepositoryError{Err: fmt.Errorf("check event exists: %w", err)}
+		return &domain.RepositoryError{Err: fmt.Errorf("check event exists: %w", err)}
 	}
 	if !exists {
-		return nil, 0, domain.ErrNotFound
+		return domain.ErrNotFound
 	}
+	return nil
+}
+
+func seatPredicate(eventID uuid.UUID, f domain.SeatFilter) (string, []any) {
+	conditions := []string{"event_id = $1"}
+	args := []any{eventID}
+	if f.Section != nil {
+		args = append(args, *f.Section)
+		conditions = append(conditions, fmt.Sprintf("section = $%d", len(args)))
+	}
+	if f.IDs != nil {
+		args = append(args, f.IDs)
+		conditions = append(conditions, fmt.Sprintf("id = ANY($%d)", len(args)))
+	}
+	return strings.Join(conditions, " AND "), args
+}
+
+func (r *Repository) ListSeatsForEvent(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, f domain.SeatFilter, p domain.Pagination) ([]domain.Seat, int, error) {
+	if err := requireEvent(ctx, tx, eventID); err != nil {
+		return nil, 0, err
+	}
+
+	where, args := seatPredicate(eventID, f)
 
 	var total int
 	if err := tx.QueryRow(ctx,
-		`SELECT COUNT(*) FROM seats WHERE event_id = $1`, eventID,
+		`SELECT COUNT(*) FROM seats WHERE `+where, args...,
 	).Scan(&total); err != nil {
 		return nil, 0, &domain.RepositoryError{Err: fmt.Errorf("count seats: %w", err)}
 	}
 
-	const query = `
+	query := fmt.Sprintf(`
 		SELECT id, event_id, section, row, number, status, price_minor
 		FROM seats
-		WHERE event_id = $1
+		WHERE %s
 		ORDER BY section, row, number, id
-		LIMIT $2 OFFSET $3`
+		LIMIT $%d OFFSET $%d`, where, len(args)+1, len(args)+2)
 
-	rows, err := tx.Query(ctx, query, eventID, p.Limit, p.Offset)
+	rows, err := tx.Query(ctx, query, append(args, p.Limit, p.Offset)...)
 	if err != nil {
 		return nil, 0, &domain.RepositoryError{Err: fmt.Errorf("query seats: %w", err)}
 	}
@@ -162,15 +186,50 @@ func (r *Repository) ListSeatsForEvent(ctx context.Context, tx pgx.Tx, eventID u
 	return seats, total, nil
 }
 
-func (r *Repository) LockSeatsForReservation(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, seatIDs []uuid.UUID) ([]domain.Seat, error) {
-	var exists bool
-	if err := tx.QueryRow(ctx,
-		`SELECT EXISTS (SELECT 1 FROM events WHERE id = $1)`, eventID,
-	).Scan(&exists); err != nil {
-		return nil, &domain.RepositoryError{Err: fmt.Errorf("check event exists: %w", err)}
+func (r *Repository) ListSectionsForEvent(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, p domain.Pagination) ([]domain.SectionSummary, int, error) {
+	if err := requireEvent(ctx, tx, eventID); err != nil {
+		return nil, 0, err
 	}
-	if !exists {
-		return nil, domain.ErrNotFound
+
+	var total int
+	if err := tx.QueryRow(ctx,
+		`SELECT COUNT(DISTINCT section) FROM seats WHERE event_id = $1`, eventID,
+	).Scan(&total); err != nil {
+		return nil, 0, &domain.RepositoryError{Err: fmt.Errorf("count sections: %w", err)}
+	}
+
+	const query = `
+		SELECT section, COUNT(*), COUNT(*) FILTER (WHERE status = $2), MIN(price_minor)
+		FROM seats
+		WHERE event_id = $1
+		GROUP BY section
+		ORDER BY section
+		LIMIT $3 OFFSET $4`
+
+	rows, err := tx.Query(ctx, query, eventID, domain.SeatAvailable, p.Limit, p.Offset)
+	if err != nil {
+		return nil, 0, &domain.RepositoryError{Err: fmt.Errorf("query sections: %w", err)}
+	}
+	defer rows.Close()
+
+	var sections []domain.SectionSummary
+	for rows.Next() {
+		var s domain.SectionSummary
+		if err := rows.Scan(&s.Name, &s.TotalSeats, &s.AvailableSeats, &s.MinPriceMinor); err != nil {
+			return nil, 0, &domain.RepositoryError{Err: fmt.Errorf("scan section: %w", err)}
+		}
+		sections = append(sections, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, &domain.RepositoryError{Err: fmt.Errorf("iterate sections: %w", err)}
+	}
+
+	return sections, total, nil
+}
+
+func (r *Repository) LockSeatsForReservation(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, seatIDs []uuid.UUID) ([]domain.Seat, error) {
+	if err := requireEvent(ctx, tx, eventID); err != nil {
+		return nil, err
 	}
 
 	const query = `

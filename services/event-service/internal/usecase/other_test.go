@@ -111,9 +111,9 @@ func TestReadsRunInAReadOnlyTransactionAndPassThroughWhatTheRepositoryReturns(t 
 	t.Run("list seats of an unknown event", func(t *testing.T) {
 		repo := NewMockRepository(gomock.NewController(t))
 		db := &FakeDB{}
-		repo.EXPECT().ListSeatsForEvent(gomock.Any(), inTx(db), eventID, p).Return(nil, 0, domain.ErrNotFound)
+		repo.EXPECT().ListSeatsForEvent(gomock.Any(), inTx(db), eventID, domain.SeatFilter{}, p).Return(nil, 0, domain.ErrNotFound)
 
-		_, _, err := usecase.NewListEventSeatsUseCase(db, repo).Execute(context.Background(), eventID, p)
+		_, _, err := usecase.NewListEventSeatsUseCase(db, repo).Execute(context.Background(), eventID, domain.SeatFilter{}, p)
 
 		if !errors.Is(err, domain.ErrNotFound) || !db.ReadOnly() || db.Committed() {
 			t.Fatalf("got err %v with calls %v, want ErrNotFound from a read-only transaction that rolled back", err, db.Calls())

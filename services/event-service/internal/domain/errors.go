@@ -15,6 +15,8 @@ var (
 
 	ErrInvalidPagination = errors.New("invalid pagination")
 
+	ErrInvalidSeatFilter = errors.New("invalid seat filter")
+
 	ErrEventRequiresSeats = errors.New("event requires at least one seat")
 
 	ErrInvalidLayout = errors.New("invalid seat layout")

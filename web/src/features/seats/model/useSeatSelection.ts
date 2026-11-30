@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
-import type { Seat } from '../api/seats';
+import { useSeatsByIds, type Seat } from '../api/seats';
+import { compareSeats } from './layout';
 import {
   dropTakenSeats,
   MAX_SELECTED_SEATS,
@@ -21,14 +22,27 @@ function load(eventId: string): string[] {
   }
 }
 
-export function useSeatSelection(eventId: string, seats: Seat[] | undefined) {
-  const [selection, setSelection] = useState(() => selectionOf(load(eventId)));
+interface SeatSource {
+  shown: Seat[] | undefined;
+  partial: boolean;
+}
 
-  if (seats) {
-    const current = dropTakenSeats(selection, seats);
-    if (current !== selection) {
-      setSelection(current);
-    }
+export function useSeatSelection(
+  eventId: string,
+  { shown, partial }: SeatSource,
+) {
+  const [selection, setSelection] = useState(() => selectionOf(load(eventId)));
+  const lookup = useSeatsByIds(eventId, partial ? selection.ids : []);
+  const known = new Map(
+    [...(lookup.data ?? []), ...(shown ?? [])].map((seat) => [seat.id, seat]),
+  );
+  const complete = partial
+    ? lookup.data !== undefined && !lookup.isPlaceholderData
+    : shown !== undefined;
+
+  const current = dropTakenSeats(selection, known, complete);
+  if (current !== selection) {
+    setSelection(current);
   }
 
   useEffect(() => {
@@ -42,16 +56,17 @@ export function useSeatSelection(eventId: string, seats: Seat[] | undefined) {
     }
   }, [eventId, selection.ids]);
 
-  const find = (ids: string[]) =>
-    seats?.filter((seat) => ids.includes(seat.id)) ?? [];
-
   return {
     selectedIds: new Set(selection.ids),
-    selectedSeats: find(selection.ids),
-    lostSeats: find(selection.lostIds),
+    selectedSeats: selection.ids
+      .flatMap((id) => known.get(id) ?? [])
+      .sort(compareSeats),
+    lostSeats: selection.lost,
     full: selection.full,
+    error: lookup.error,
+    retry: () => void lookup.refetch(),
     toggle: (seatId: string) =>
-      setSelection((current) => toggleSeat(current, seatId)),
+      setSelection((previous) => toggleSeat(previous, seatId)),
     clear: () => {
       sessionStorage.removeItem(storageKey(eventId));
       setSelection(selectionOf([]));

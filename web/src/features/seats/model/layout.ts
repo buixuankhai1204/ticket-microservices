@@ -18,6 +18,16 @@ export interface Position {
 
 const natural = new Intl.Collator(undefined, { numeric: true });
 
+export const compareNames = (a: string, b: string) => natural.compare(a, b);
+
+export function compareSeats(a: Seat, b: Seat): number {
+  return (
+    natural.compare(a.section, b.section) ||
+    natural.compare(a.row, b.row) ||
+    natural.compare(a.number, b.number)
+  );
+}
+
 function groupSorted(seats: Seat[], keyOf: (seat: Seat) => string) {
   const groups = new Map<string, Seat[]>();
   for (const seat of seats) {

@@ -86,6 +86,15 @@ definitions:
       pagination:
         $ref: '#/definitions/http.PaginationMeta'
     type: object
+  http.PaginatedSectionsResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/http.SectionResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/http.PaginationMeta'
+    type: object
   http.PaginationMeta:
     properties:
       has_more:
@@ -123,6 +132,17 @@ definitions:
       rows:
         type: integer
       seats_per_row:
+        type: integer
+    type: object
+  http.SectionResponse:
+    properties:
+      available_seats:
+        type: integer
+      min_price_minor:
+        type: integer
+      name:
+        type: string
+      total_seats:
         type: integer
     type: object
 info:
@@ -189,8 +209,8 @@ paths:
           schema:
             $ref: '#/definitions/http.CreateEventResponse'
         "400":
-          description: malformed body, invalid event or over-long text, invalid
-            or too-large layout, or no seats
+          description: malformed body, invalid event or over-long text, invalid or
+            too-large layout, or no seats
           schema:
             $ref: '#/definitions/http.ErrorResponse'
         "401":
@@ -247,8 +267,58 @@ paths:
       - events
   /events/{eventID}/seats:
     get:
-      description: The seat map for one event, ordered by section/row/number. Paginated
-        with limit/offset.
+      description: The seat map for one event, ordered by section/row/number, optionally
+        narrowed to one section and/or to given seats. Ids that are not seats of this
+        event are left out. Paginated with limit/offset.
+      parameters:
+      - description: event UUID
+        in: path
+        name: eventID
+        required: true
+        type: string
+      - description: only seats of the section with exactly this name
+        in: query
+        name: section
+        type: string
+      - description: 'only these seats: comma-separated seat UUIDs, at most 100'
+        in: query
+        name: ids
+        type: string
+      - description: page size (default 20, max 100)
+        in: query
+        name: limit
+        type: integer
+      - description: rows to skip (default 0)
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.PaginatedSeatsResponse'
+        "400":
+          description: eventID is not a UUID, invalid section or ids, or invalid limit/offset
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: no such event
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: internal server error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      summary: List an event's seats
+      tags:
+      - events
+  /events/{eventID}/sections:
+    get:
+      description: 'One row per section of the event''s seat map, ordered by name:
+        how many seats it has, how many are available and its lowest seat price. Paginated
+        with limit/offset.'
       parameters:
       - description: event UUID
         in: path
@@ -269,7 +339,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/http.PaginatedSeatsResponse'
+            $ref: '#/definitions/http.PaginatedSectionsResponse'
         "400":
           description: eventID is not a UUID, or invalid limit/offset
           schema:
@@ -282,7 +352,7 @@ paths:
           description: internal server error
           schema:
             $ref: '#/definitions/http.ErrorResponse'
-      summary: List an event's seats
+      summary: List an event's sections
       tags:
       - events
 securityDefinitions:

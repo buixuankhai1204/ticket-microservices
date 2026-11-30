@@ -16,7 +16,9 @@ type Repository interface {
 
 	CreateEventWithSeats(ctx context.Context, tx pgx.Tx, e domain.Event, seats []domain.Seat) error
 
-	ListSeatsForEvent(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, p domain.Pagination) (seats []domain.Seat, total int, err error)
+	ListSeatsForEvent(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, f domain.SeatFilter, p domain.Pagination) (seats []domain.Seat, total int, err error)
+
+	ListSectionsForEvent(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, p domain.Pagination) (sections []domain.SectionSummary, total int, err error)
 
 	LockSeatsForReservation(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, seatIDs []uuid.UUID) (seats []domain.Seat, err error)
 

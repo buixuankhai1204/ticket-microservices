@@ -264,6 +264,31 @@ func TestACreatedEventCanBeFetchedWithItsSeatsPaginated(t *testing.T) {
 	}
 }
 
+func TestASectionSummaryAndABookingsSeatsAreEachOneRequest(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	eventID := s.createEvent(2, 3)
+	all := s.seats(eventID)
+	base := "/api/v1/events/" + eventID.String()
+
+	status, _, body := s.call(http.MethodGet, base+"/sections", nil)
+	want := `{"data":[{"name":"A","total_seats":6,"available_seats":6,"min_price_minor":5000}],"pagination":{"limit":20,"offset":0,"total":1,"has_more":false}}`
+	if status != http.StatusOK || strings.TrimSpace(string(body)) != want {
+		t.Fatalf("sections = %d %s, want %s", status, body, want)
+	}
+
+	for name, query := range map[string]string{
+		"comma separated": "?ids=" + all[4].ID.String() + "," + all[1].ID.String(),
+		"repeated":        "?ids=" + all[4].ID.String() + "&ids=" + all[1].ID.String() + "&section=A",
+	} {
+		status, _, body = s.call(http.MethodGet, base+"/seats"+query, nil)
+		page := decode[seatPage](t, body)
+		if status != http.StatusOK || page.Pagination.Total != 2 || len(page.Data) != 2 || page.Data[0].ID != all[1].ID || page.Data[1].ID != all[4].ID {
+			t.Fatalf("%s ids = %d %s, want exactly those two seats", name, status, body)
+		}
+	}
+}
+
 func TestEventsComeBackNewestFirstInAPaginatedEnvelope(t *testing.T) {
 	t.Parallel()
 	s := newService(t)
@@ -339,6 +364,10 @@ func TestBadRequestsAreRejectedWithTheRightStatusAndPersistNothing(t *testing.T)
 		{"unknown event", http.MethodGet, "/api/v1/events/" + uuid.NewString(), nil, http.StatusNotFound},
 		{"seats of an unknown event", http.MethodGet, "/api/v1/events/" + uuid.NewString() + "/seats", nil, http.StatusNotFound},
 		{"event id that is not a uuid", http.MethodGet, "/api/v1/events/not-a-uuid", nil, http.StatusBadRequest},
+		{"sections of an unknown event", http.MethodGet, "/api/v1/events/" + uuid.NewString() + "/sections", nil, http.StatusNotFound},
+		{"empty seat id list", http.MethodGet, "/api/v1/events/" + uuid.NewString() + "/seats?ids=", nil, http.StatusBadRequest},
+		{"seat id that is not a uuid", http.MethodGet, "/api/v1/events/" + uuid.NewString() + "/seats?ids=" + uuid.NewString() + ",seven", nil, http.StatusBadRequest},
+		{"section name with a null byte", http.MethodGet, "/api/v1/events/" + uuid.NewString() + "/seats?section=a%00", nil, http.StatusBadRequest},
 		{"page size below one", http.MethodGet, "/api/v1/events?limit=0", nil, http.StatusBadRequest},
 		{"page size that is not a number", http.MethodGet, "/api/v1/events?limit=ten", nil, http.StatusBadRequest},
 		{"negative offset", http.MethodGet, "/api/v1/events?offset=-1", nil, http.StatusBadRequest},
