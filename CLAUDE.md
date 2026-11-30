@@ -386,7 +386,7 @@ web/src/
   `shared` imports only `shared`. A page that needs two features composes them in `app/`.
   `npm run lint` enforces it (`web/scripts/boundaries.mjs`).
 - **State:** data from an API lives in the query cache, never copied into component or global
-  state; the session is the only global client state; everything else stays local.
+  state; the session is the only global client state (toasts aside); everything else stays local.
 - Import from the source module (no `index.ts` barrel files); keep feature code in its feature
   and move it to `shared/` only when a second feature needs it.
 - **Checks:** in `web/`, `npm run lint` (oxlint + boundaries), `format:check` (prettier),
