@@ -74,8 +74,9 @@ describe('event search', () => {
         });
       }),
     );
-    const { router } = renderApp('/bookings/none');
+    const { router } = renderApp('/login');
     const user = userEvent.setup();
+    await screen.findByRole('heading', { name: 'Sign in' });
 
     const box = await screen.findByRole('searchbox', { name: 'Search events' });
     await user.type(box, 'rock{Enter}');
