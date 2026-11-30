@@ -550,7 +550,7 @@ services:
   # Grafana OSS, pre-provisioned with the Prometheus datasource above and the
   # "Service RED Metrics" dashboard (monitoring/grafana/provisioning/).
   grafana:
-    image: grafana/grafana-oss:11.3.0
+    image: grafana/grafana-oss:13.0.2
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
