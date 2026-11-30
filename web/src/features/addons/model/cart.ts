@@ -21,8 +21,28 @@ export function cartLines(cart: Cart, items: MenuItem[]): CartLine[] {
   });
 }
 
+export interface Shortfall {
+  productId: string;
+  name: string | null;
+  left: number;
+}
+
+export function shortfalls(cart: Cart, items: MenuItem[]): Shortfall[] {
+  const byId = new Map(items.map((item) => [item.product.id, item]));
+  return Object.entries(cart).flatMap(([productId, wanted]) => {
+    const item = byId.get(productId);
+    const left = item ? maxQuantity(item) : 0;
+    const name = item?.product.name ?? null;
+    return wanted > left ? [{ productId, name, left }] : [];
+  });
+}
+
 export function canAdd(cart: Cart, items: MenuItem[], item: MenuItem): boolean {
   const lines = cartLines(cart, items);
+  const currency = lines[0]?.item.currency;
+  if (currency !== undefined && currency !== item.currency) {
+    return false;
+  }
   const line = lines.find((each) => each.item.product.id === item.product.id);
   if (!line) {
     return lines.length < MAX_ORDER_LINES && maxQuantity(item) > 0;
@@ -53,11 +73,9 @@ export function changeQuantity(
   return next;
 }
 
-export function cartTotals(lines: CartLine[]): [string, number][] {
-  const totals = new Map<string, number>();
-  for (const { item, quantity } of lines) {
-    const sum = totals.get(item.currency) ?? 0;
-    totals.set(item.currency, sum + item.unit_price_minor * quantity);
-  }
-  return [...totals];
+export function cartTotal(lines: CartLine[]): number {
+  return lines.reduce(
+    (sum, { item, quantity }) => sum + item.unit_price_minor * quantity,
+    0,
+  );
 }

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { testMenuItem } from '../testing/menu';
-import { cartLines, changeQuantity, type Cart } from './cart';
+import {
+  canAdd,
+  cartLines,
+  changeQuantity,
+  shortfalls,
+  type Cart,
+} from './cart';
 
 const items = Array.from({ length: 21 }, (_, index) =>
   testMenuItem(`item-${index}`),
@@ -27,6 +33,20 @@ describe('cart', () => {
     expect(cart['item-20']).toBeUndefined();
   });
 
+  it('keeps an order to one currency', () => {
+    const menu = [
+      testMenuItem('cola'),
+      testMenuItem('wine', { currency: 'EUR' }),
+    ];
+    const [cola, wine] = menu as [(typeof menu)[0], (typeof menu)[0]];
+
+    const cart = changeQuantity({}, menu, cola, 1);
+
+    expect(canAdd(cart, menu, wine)).toBe(false);
+    expect(changeQuantity(cart, menu, wine, 1)).toEqual({ cola: 1 });
+    expect(canAdd(changeQuantity(cart, menu, cola, -1), menu, wine)).toBe(true);
+  });
+
   it('follows the stock when the menu changes', () => {
     const cart = add(add({}, 0, 8), 1, 2);
     const restocked = [
@@ -40,5 +60,21 @@ describe('cart', () => {
         line.quantity,
       ]),
     ).toEqual([['item-0', 3]]);
+    expect(shortfalls(cart, restocked)).toEqual([
+      { productId: 'item-0', name: 'item-0', left: 3 },
+      { productId: 'item-1', name: 'item-1', left: 0 },
+    ]);
+    expect(shortfalls(cart, [])).toHaveLength(2);
+    expect(
+      shortfalls(
+        changeQuantity(
+          cart,
+          restocked,
+          testMenuItem('item-0', { stock_available: 3 }),
+          -1,
+        ),
+        restocked,
+      ),
+    ).toEqual([]);
   });
 });
