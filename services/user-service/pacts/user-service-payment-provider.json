@@ -468,13 +468,113 @@
       },
       "transport": "http",
       "type": "Synchronous/HTTP"
+    },
+    {
+      "description": "a check of a payment method of another customer",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the payment method pm_card_someoneElse belongs to another customer"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "customer_id": "3f2b8c1e-5a47-4d0e-9a52-1c6f0e7d2b90",
+            "payment_method_id": "pm_card_someoneElse"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Authorization": [
+            "Bearer test-key"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.customer_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/payment_methods/verify"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "owned": false
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "description": "a check of a payment method the customer saved",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the payment method pm_card_visa belongs to the customer"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "customer_id": "3f2b8c1e-5a47-4d0e-9a52-1c6f0e7d2b90",
+            "payment_method_id": "pm_card_visa"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Authorization": [
+            "Bearer test-key"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.customer_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/v1/payment_methods/verify"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "owned": true
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
     }
   ],
   "metadata": {
     "pactRust": {
-      "consumer": "1.4.10",
-      "mockserver": "2.2.5",
-      "models": "1.3.15"
+      "consumer": "1.4.11",
+      "mockserver": "2.2.6",
+      "models": "1.3.17"
     },
     "pactSpecification": {
       "version": "4.0"

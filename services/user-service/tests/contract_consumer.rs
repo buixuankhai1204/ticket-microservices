@@ -5,7 +5,7 @@ use pact_consumer::prelude::*;
 use user_service::adapter::email::HttpEmailGateway;
 use user_service::adapter::payment::HttpPaymentGateway;
 use user_service::domain::{
-    ChargeRequest, DunningEmail, EmailGateway, PaymentError, PaymentGateway,
+    ChargeRequest, DunningEmail, EmailGateway, PaymentError, PaymentGateway, PaymentMethodError,
 };
 use uuid::Uuid;
 
@@ -49,6 +49,71 @@ fn charge_interaction(
         i.response.status(status).json_body(response);
         i
     });
+}
+
+fn ownership_interaction(
+    pact: &mut PactBuilder,
+    description: &str,
+    state: &str,
+    payment_method_id: &str,
+    owned: bool,
+) {
+    pact.interaction(description, "", |mut i| {
+        i.given(state);
+        i.request
+            .post()
+            .path("/v1/payment_methods/verify")
+            .header("Authorization", format!("Bearer {API_KEY}"))
+            .json_body(json_pattern!({
+                "customer_id": like!("3f2b8c1e-5a47-4d0e-9a52-1c6f0e7d2b90"),
+                "payment_method_id": payment_method_id
+            }));
+        i.response
+            .status(200)
+            .json_body(json_pattern!({ "owned": owned }));
+        i
+    });
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_payment_provider_ownership_api_means_what_the_gateway_assumes() {
+    let mut pact = PactBuilder::new_v4("user-service", "payment-provider");
+    pact.with_output_dir(PACT_DIR);
+    ownership_interaction(
+        &mut pact,
+        "a check of a payment method the customer saved",
+        "the payment method pm_card_visa belongs to the customer",
+        "pm_card_visa",
+        true,
+    );
+    ownership_interaction(
+        &mut pact,
+        "a check of a payment method of another customer",
+        "the payment method pm_card_someoneElse belongs to another customer",
+        "pm_card_someoneElse",
+        false,
+    );
+    let provider = pact.start_mock_server(None, None);
+    let gateway = HttpPaymentGateway::new(
+        provider.url().as_str(),
+        API_KEY.to_string(),
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    let customer = Uuid::parse_str("3f2b8c1e-5a47-4d0e-9a52-1c6f0e7d2b90").unwrap();
+
+    let own = gateway
+        .verify_payment_method(customer, "pm_card_visa")
+        .await;
+    let foreign = gateway
+        .verify_payment_method(customer, "pm_card_someoneElse")
+        .await;
+
+    assert!(own.is_ok(), "{own:?}");
+    assert!(
+        matches!(foreign, Err(PaymentMethodError::NotOwned)),
+        "{foreign:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

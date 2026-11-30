@@ -196,7 +196,7 @@ async fn the_compiled_binary_migrates_serves_the_api_and_exits_cleanly_on_sigter
         .fetch_one(&db.pool)
         .await
         .unwrap();
-    assert_eq!(migrations, 10);
+    assert_eq!(migrations, 11);
 
     let account = service.api.signup().await;
     let (status, profile) = service
@@ -339,6 +339,11 @@ async fn the_background_jobs_started_by_main_renew_a_due_subscription_on_their_o
         ResponseTemplate::new(201).set_body_json(json!({ "id": "ch_oop" })),
     )
     .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/payment_methods/verify"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "owned": true })))
+        .mount(&payment)
+        .await;
     let mut env = fast_jobs();
     env.push(("PAYMENT_PROVIDER_BASE_URL", payment.uri()));
     env.push(("PAYMENT_PROVIDER_API_KEY", "payment-key".to_string()));
@@ -369,7 +374,13 @@ async fn the_background_jobs_started_by_main_renew_a_due_subscription_on_their_o
             .unwrap()
             .to_string())
     );
-    let charges = payment.received_requests().await.unwrap();
+    let charges: Vec<_> = payment
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|request| request.url.path() == "/v1/charges")
+        .collect();
     assert_eq!(charges.len(), 1);
     assert_eq!(
         charges[0]

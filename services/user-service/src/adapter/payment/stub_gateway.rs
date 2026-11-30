@@ -1,7 +1,9 @@
 use async_trait::async_trait;
 use uuid::Uuid;
 
-use crate::domain::{ChargeOutcome, ChargeRequest, PaymentError, PaymentGateway};
+use crate::domain::{
+    ChargeOutcome, ChargeRequest, PaymentError, PaymentGateway, PaymentMethodError,
+};
 
 /// What the stub does on every `charge` call — selected by `PAYMENT_STUB_OUTCOME`
 /// so the happy path *and* the dunning / give-up paths can be driven without a
@@ -65,5 +67,14 @@ impl PaymentGateway for StubPaymentGateway {
                 "stub provider unavailable".to_string(),
             )),
         }
+    }
+
+    async fn verify_payment_method(
+        &self,
+        user_id: Uuid,
+        _payment_method_id: &str,
+    ) -> Result<(), PaymentMethodError> {
+        tracing::info!(%user_id, "stub payment gateway: payment method accepted without a check");
+        Ok(())
     }
 }

@@ -79,6 +79,26 @@ impl SubscriptionStatus {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    pub code: String,
+    pub billing_interval: BillingInterval,
+    pub price_minor: i64,
+    pub currency: String,
+}
+
+impl Plan {
+    pub fn normalize_code(value: &str) -> Result<String, UserError> {
+        let value = value.trim();
+        if value.is_empty() {
+            return Err(UserError::InvalidSubscription(
+                "plan_id must not be empty".to_string(),
+            ));
+        }
+        Ok(value.to_string())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Subscription {
     pub id: Uuid,
@@ -95,58 +115,40 @@ pub struct Subscription {
 }
 
 impl Subscription {
-    /// A brand-new `Active` subscription owned by `user_id`. The first renewal
-    /// falls due one billing interval from today (`current_period_end`).
-    pub fn new(
-        user_id: Uuid,
-        plan_id: String,
-        billing_interval: BillingInterval,
-        price_minor: i64,
-        currency: String,
-        payment_method_id: String,
-    ) -> Result<Self, UserError> {
-        let plan_id = plan_id.trim().to_string();
-        if plan_id.is_empty() {
-            return Err(UserError::InvalidSubscription(
-                "plan_id must not be empty".to_string(),
-            ));
-        }
-        if price_minor < 0 {
-            return Err(UserError::InvalidSubscription(
-                "price_minor must not be negative".to_string(),
-            ));
-        }
-        let currency = currency.trim().to_uppercase();
-        if currency.len() != 3 || !currency.chars().all(|c| c.is_ascii_alphabetic()) {
-            return Err(UserError::InvalidSubscription(
-                "currency must be a 3-letter ISO 4217 code".to_string(),
-            ));
-        }
-        let payment_method_id = payment_method_id.trim().to_string();
-        if payment_method_id.is_empty() {
-            return Err(UserError::InvalidSubscription(
-                "payment_method_id must not be empty".to_string(),
-            ));
-        }
+    pub fn new(user_id: Uuid, plan: &Plan, payment_method_id: String) -> Result<Self, UserError> {
+        let payment_method_id = Self::normalize_payment_method_id(&payment_method_id)?;
 
         let now = Utc::now();
-        let current_period_end = billing_interval.advance(now.date_naive()).ok_or_else(|| {
-            UserError::InvalidSubscription("period end is out of range".to_string())
-        })?;
+        let current_period_end =
+            plan.billing_interval
+                .advance(now.date_naive())
+                .ok_or_else(|| {
+                    UserError::InvalidSubscription("period end is out of range".to_string())
+                })?;
 
         Ok(Self {
             id: Uuid::new_v4(),
             user_id,
-            plan_id,
+            plan_id: plan.code.clone(),
             status: SubscriptionStatus::Active,
             current_period_end,
-            billing_interval,
-            price_minor,
-            currency,
+            billing_interval: plan.billing_interval,
+            price_minor: plan.price_minor,
+            currency: plan.currency.clone(),
             payment_method_id,
             created_at: now,
             updated_at: now,
         })
+    }
+
+    pub fn normalize_payment_method_id(value: &str) -> Result<String, UserError> {
+        let value = value.trim();
+        if value.is_empty() {
+            return Err(UserError::InvalidSubscription(
+                "payment_method_id must not be empty".to_string(),
+            ));
+        }
+        Ok(value.to_string())
     }
 
     /// Whether a renewal for this subscription's current period can be retried.
@@ -194,63 +196,40 @@ mod tests {
         assert_eq!(month.advance(NaiveDate::MAX), None);
     }
 
+    fn plan() -> Plan {
+        Plan {
+            code: "pro".to_string(),
+            billing_interval: BillingInterval::Year,
+            price_minor: 19990,
+            currency: "USD".to_string(),
+        }
+    }
+
     #[test]
-    fn new_normalizes_input_and_rejects_invalid_fields() {
-        let user_id = Uuid::new_v4();
-        let sub = Subscription::new(
-            user_id,
-            "  pro  ".to_string(),
-            BillingInterval::Month,
-            999,
-            " usd ".to_string(),
-            " pm_1 ".to_string(),
-        )
-        .unwrap();
-        assert_eq!(sub.plan_id, "pro");
-        assert_eq!(sub.currency, "USD");
+    fn a_new_subscription_takes_its_price_and_period_from_the_plan() {
+        let sub = Subscription::new(Uuid::new_v4(), &plan(), " pm_1 ".to_string()).unwrap();
+        assert_eq!(
+            (sub.plan_id.as_str(), sub.price_minor, sub.currency.as_str()),
+            ("pro", 19990, "USD")
+        );
         assert_eq!(sub.payment_method_id, "pm_1");
         assert_eq!(sub.status, SubscriptionStatus::Active);
         assert_eq!(
             sub.current_period_end,
-            BillingInterval::Month
+            BillingInterval::Year
                 .advance(sub.created_at.date_naive())
                 .unwrap()
         );
-
-        for (plan, price, currency, method) in [
-            ("", 1, "USD", "pm"),
-            ("pro", -1, "USD", "pm"),
-            ("pro", 1, "US", "pm"),
-            ("pro", 1, "USD", ""),
-        ] {
-            let err = Subscription::new(
-                user_id,
-                plan.to_string(),
-                BillingInterval::Month,
-                price,
-                currency.to_string(),
-                method.to_string(),
-            )
-            .unwrap_err();
-            assert!(
-                matches!(err, UserError::InvalidSubscription(_)),
-                "{plan}/{price}/{currency}/{method}"
-            );
-        }
+        assert!(matches!(
+            Subscription::new(Uuid::new_v4(), &plan(), "  ".to_string()),
+            Err(UserError::InvalidSubscription(_))
+        ));
     }
 
     #[test]
     fn a_retry_is_allowed_only_once_the_period_has_ended() {
         let today = date(2031, 3, 31);
-        let mut sub = Subscription::new(
-            Uuid::new_v4(),
-            "pro".to_string(),
-            BillingInterval::Month,
-            999,
-            "USD".to_string(),
-            "pm_1".to_string(),
-        )
-        .unwrap();
+        let mut sub = Subscription::new(Uuid::new_v4(), &plan(), "pm_1".to_string()).unwrap();
         for (period_end, allowed) in [
             (date(2031, 3, 30), true),
             (today, true),

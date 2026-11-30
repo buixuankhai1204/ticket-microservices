@@ -117,7 +117,7 @@ async fn a_customer_subscribes_and_only_they_can_see_and_retry_the_subscription(
     assert_eq!(others["pagination"]["total"], 0);
 
     let mut invalid = Api::subscription_request();
-    invalid["currency"] = Value::String("US".to_string());
+    invalid["plan_id"] = Value::String("enterprise".to_string());
     let (rejected, _) = api
         .post("/api/v1/subscriptions", Some(&owner.token), invalid)
         .await;

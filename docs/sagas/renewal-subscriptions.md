@@ -566,6 +566,20 @@ would walk every subscriber through dunning to `SubscriptionCanceled`.
 (default 900); `user-service` refuses to start otherwise, so the reaper cannot reset a row
 whose charge is still in flight.
 
+`POST {PAYMENT_PROVIDER_BASE_URL}/v1/payment_methods/verify` runs when a subscription is
+created, before any transaction: `Authorization: Bearer`, JSON body
+`{customer_id, payment_method_id}`. Only `200 {"owned": true}` confirms the method;
+`200 {"owned": false}` is a `400`. Any other status, body or transport error is a `503` and
+nothing is stored. It times out after 10 s, or `PAYMENT_TIMEOUT_SECS` if shorter. The stub
+adapter accepts every method.
+
+The price and currency come from the `plans` table
+(`20261129000003_create_plans.sql`, unique per code and billing interval, seeded with
+`basic` 999 / 9990 and `pro` 1999 / 19990 USD minor units per month / year). The create
+request carries only `plan_id`, `billing_interval` and `payment_method_id`. Rolling back:
+deploy the previous version after deleting the migration's `_sqlx_migrations` row, then
+`DROP TABLE plans`.
+
 `POST {EMAIL_PROVIDER_BASE_URL}/v1/emails`, headers `Idempotency-Key` (the
 `SubscriptionPaymentFailed` event id) and `Authorization: Bearer`, JSON body
 `{to_user_id, subscription_id, template, period_end, amount_minor, currency, dunning_attempt,
@@ -581,7 +595,7 @@ dunning_max}`. Any non-`2xx` response or transport error is `Err(EmailError)`, s
 
 - `…_create_subscriptions.sql` — `id UUID PK`, `user_id UUID NOT NULL` (= the
   `users.id` of the owner; owner-scoped queries filter on it), `plan_id TEXT NOT
-  NULL` (opaque plan identifier — no separate `plans` table this revision),
+  NULL` (the plan's code in `plans`, [above](#provider-http-contract-what-the-adapters-implement-and-the-gateway-tests-pin)),
   `status TEXT NOT NULL DEFAULT 'active' CHECK (status IN
   ('active','past_due','canceled','paused'))`, `current_period_end DATE NOT NULL`,
   `interval TEXT NOT NULL CHECK (interval IN ('month','year'))`, `price_minor

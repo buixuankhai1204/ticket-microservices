@@ -7,7 +7,8 @@ use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::domain::{
-    DomainEvent, Pagination, RenewalAttempt, Subscription, SubscriptionStatus, User, UserError,
+    BillingInterval, DomainEvent, Pagination, Plan, RenewalAttempt, Subscription,
+    SubscriptionStatus, User, UserError,
 };
 
 #[async_trait]
@@ -164,6 +165,13 @@ pub trait SubscriptionRepository: Send + Sync {
         user_id: Uuid,
         pagination: Pagination,
     ) -> Result<(Vec<Subscription>, i64), UserError>;
+
+    async fn find_plan(
+        &self,
+        tx: &mut Tx,
+        code: &str,
+        billing_interval: BillingInterval,
+    ) -> Result<Option<Plan>, UserError>;
 
     /// Unscoped fetch by id — for the system-context renewal Job B, which acts
     /// on behalf of no user.

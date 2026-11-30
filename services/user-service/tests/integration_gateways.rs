@@ -8,6 +8,7 @@ use user_service::adapter::email::HttpEmailGateway;
 use user_service::adapter::payment::HttpPaymentGateway;
 use user_service::domain::{
     ChargeOutcome, ChargeRequest, DunningEmail, EmailGateway, PaymentError, PaymentGateway,
+    PaymentMethodError,
 };
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
@@ -114,6 +115,45 @@ async fn a_successful_charge_sends_the_idempotency_key_and_a_well_formed_request
         json!({ "amount_minor": 1999, "currency": "USD", "payment_method_id": "pm_secret_token" })
     );
     assert!(!sent.url.as_str().contains("pm_secret_token"));
+}
+
+#[tokio::test]
+async fn only_an_explicit_answer_says_whether_a_payment_method_is_the_callers() {
+    let answers = [
+        (200, json!({ "owned": true }), "owned"),
+        (200, json!({ "owned": false }), "foreign"),
+        (200, json!({}), "unavailable"),
+        (401, json!({ "owned": false }), "unavailable"),
+        (404, json!({ "owned": false }), "unavailable"),
+        (503, json!({ "owned": true }), "unavailable"),
+    ];
+    let user_id = Uuid::new_v4();
+    for (status, body, want) in answers {
+        let server = provider(
+            "/v1/payment_methods/verify",
+            ResponseTemplate::new(status).set_body_json(body.clone()),
+        )
+        .await;
+
+        let got = payment_gateway(&server.uri(), Duration::from_secs(2))
+            .verify_payment_method(user_id, "pm_secret_token")
+            .await;
+
+        let got = match got {
+            Ok(()) => "owned",
+            Err(PaymentMethodError::NotOwned) => "foreign",
+            Err(PaymentMethodError::Unavailable(_)) => "unavailable",
+        };
+        assert_eq!(got, want, "{status} {body}");
+        let sent = &server.received_requests().await.unwrap()[0];
+        assert_eq!(header(sent, "authorization"), "Bearer test-key");
+        assert!(!sent.url.as_str().contains("pm_secret_token"));
+        let sent: Value = serde_json::from_slice(&sent.body).unwrap();
+        assert_eq!(
+            sent,
+            json!({ "customer_id": user_id, "payment_method_id": "pm_secret_token" })
+        );
+    }
 }
 
 #[tokio::test]

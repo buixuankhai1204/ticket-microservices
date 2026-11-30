@@ -310,18 +310,53 @@ async fn subscriptions_need_a_valid_token_are_validated_and_stay_private_to_thei
     assert_eq!(alices["pagination"]["total"], 1);
     assert_eq!(bobs["pagination"]["total"], 0);
 
-    let mut invalid = Vec::new();
+    let mut refused = Vec::new();
     for (field, value) in [
-        ("price_minor", json!(-1)),
-        ("currency", json!("US")),
         ("billing_interval", json!("weekly")),
         ("plan_id", json!("  ")),
+        ("plan_id", json!("enterprise")),
+        ("payment_method_id", json!("pm_someone_else")),
+        ("payment_method_id", json!("pm_provider_down")),
     ] {
         let mut body = Api::subscription_request();
         body[field] = value;
-        invalid.push(app.api.post(path, Some(&alice.token), body).await.0);
+        refused.push(app.api.post(path, Some(&alice.token), body).await.0);
     }
-    assert_eq!(invalid, [400, 400, 400, 400]);
+    assert_eq!(refused, [400, 400, 400, 400, 503]);
+    let (_, after) = app.api.get(path, Some(&alice.token)).await;
+    assert_eq!(after["pagination"]["total"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn the_server_catalog_sets_the_price_whatever_the_client_sends() {
+    let app = spawn_app().await;
+    let account = app.api.signup().await;
+
+    for (plan, interval, price) in [
+        ("basic", "month", 999),
+        ("basic", "year", 9990),
+        ("pro", "month", 1999),
+        ("pro", "year", 19990),
+    ] {
+        let mut body = Api::subscription_request();
+        body["plan_id"] = json!(plan);
+        body["billing_interval"] = json!(interval);
+        body["price_minor"] = json!(0);
+        body["currency"] = json!("VND");
+
+        let (status, created) = app
+            .api
+            .post("/api/v1/subscriptions", Some(&account.token), body)
+            .await;
+
+        assert_eq!(status, 201, "{created}");
+        assert_eq!(
+            (&created["price_minor"], &created["currency"]),
+            (&json!(price), &json!("USD")),
+            "{plan}/{interval}"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
