@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useRef } from 'react';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { isOutcomeUnknown } from '@/shared/api/errors';
+import { deviceTimeZone } from '@/shared/lib/dates';
 import { SEAT_CURRENCY } from '@/shared/lib/seatCurrency';
 import { Button } from '@/shared/ui/Button';
 import { SelectField } from '@/shared/ui/SelectField';
@@ -111,12 +112,14 @@ export function CreateEventForm({
         <TextField
           label="Starts"
           type="datetime-local"
+          hint={`Your time zone: ${deviceTimeZone()}.`}
           error={errors.startsAt?.message}
           {...register('startsAt')}
         />
         <TextField
           label="Ends"
           type="datetime-local"
+          hint={`Your time zone: ${deviceTimeZone()}.`}
           error={errors.endsAt?.message}
           {...register('endsAt')}
         />

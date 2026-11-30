@@ -11,8 +11,8 @@ const event = (id: string, name: string) => ({
   name,
   description: 'Doors at <b>18:00</b>',
   venue: 'Hall',
-  starts_at: '2027-01-01T19:00:00Z',
-  ends_at: '2027-01-01T21:00:00Z',
+  starts_at: '2099-01-01T19:00:00Z',
+  ends_at: '2099-01-01T21:00:00Z',
 });
 
 describe('event list', () => {
@@ -72,6 +72,12 @@ describe('event page', () => {
           pagination: { limit: 100, offset: 0, total: 0, has_more: false },
         }),
       ),
+      http.get('*/api/v1/events/past', () =>
+        HttpResponse.json({
+          ...event('past', 'Last year'),
+          ends_at: '2020-01-01T21:00:00Z',
+        }),
+      ),
       http.get('*/api/v1/events/gone', () =>
         HttpResponse.json({ error: 'not found' }, { status: 404 }),
       ),
@@ -86,6 +92,12 @@ describe('event page', () => {
     ).toBeVisible();
     expect(screen.getByText('Doors at <b>18:00</b>')).toBeVisible();
     expect(await screen.findByText('This event has no seats')).toBeVisible();
+
+    await router.navigate('/events/past');
+    expect(await screen.findByText(/This event has ended/)).toBeVisible();
+    expect(
+      screen.queryByRole('heading', { name: 'Seats' }),
+    ).not.toBeInTheDocument();
 
     await router.navigate('/events/gone');
     expect(
