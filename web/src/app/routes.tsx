@@ -1,5 +1,6 @@
 import type { RouteObject } from 'react-router';
 import { LoadingState } from '@/shared/ui/Skeleton';
+import { RequireSession } from './guards/RequireSession';
 import { AppLayout } from './layout/AppLayout';
 import { RouteError } from './layout/RouteError';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -12,16 +13,27 @@ const pages: RouteObject[] = [
     }),
   },
   {
-    path: 'bookings',
-    lazy: async () => ({
-      Component: (await import('./pages/BookingsPage')).BookingsPage,
-    }),
-  },
-  {
-    path: 'orders',
-    lazy: async () => ({
-      Component: (await import('./pages/OrdersPage')).OrdersPage,
-    }),
+    Component: RequireSession,
+    children: [
+      {
+        path: 'bookings',
+        lazy: async () => ({
+          Component: (await import('./pages/BookingsPage')).BookingsPage,
+        }),
+      },
+      {
+        path: 'orders',
+        lazy: async () => ({
+          Component: (await import('./pages/OrdersPage')).OrdersPage,
+        }),
+      },
+      {
+        path: 'profile',
+        lazy: async () => ({
+          Component: (await import('./pages/ProfilePage')).ProfilePage,
+        }),
+      },
+    ],
   },
   {
     path: 'login',
