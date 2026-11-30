@@ -465,6 +465,8 @@ services:
   web:
     build:
       context: ./web
+    environment:
+      WEB_ADMIN_USER_IDS: ${WEB_ADMIN_USER_IDS:-}
     ports:
       - "${HOST_BIND_IP:-127.0.0.1}:${WEB_HOST_PORT:-8087}:8080"
     networks:

@@ -40,6 +40,21 @@ const pages: RouteObject[] = [
         }),
       },
       {
+        path: 'admin',
+        lazy: async () => ({
+          Component: (await import('./pages/admin/AdminLayout')).AdminLayout,
+        }),
+        children: [
+          {
+            index: true,
+            lazy: async () => ({
+              Component: (await import('./pages/admin/AdminHomePage'))
+                .AdminHomePage,
+            }),
+          },
+        ],
+      },
+      {
         path: 'profile',
         lazy: async () => ({
           Component: (await import('./pages/ProfilePage')).ProfilePage,
