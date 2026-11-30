@@ -27,7 +27,9 @@ export function AccountMenu() {
 
   return (
     <div className="ml-auto flex flex-wrap items-center gap-3">
-      <span className="text-sm break-all">{session.email}</span>
+      <Link to="/profile" className="text-sm break-all underline">
+        {session.email}
+      </Link>
       <Button
         variant="secondary"
         onClick={() => {
