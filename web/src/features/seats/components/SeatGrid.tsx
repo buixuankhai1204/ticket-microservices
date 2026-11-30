@@ -30,6 +30,9 @@ function SeatSectionGrid({
     : firstPosition(section.rows);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTableElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
     const next = moveFocus(section.rows, tabStop, event.key);
     if (!next) {
       return;

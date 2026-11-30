@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { testSeat } from '../testing/seat';
@@ -30,5 +30,18 @@ describe('SeatGrid', () => {
     expect(seat('B, row 1, seat 1')).toHaveFocus();
     await user.tab({ shift: true });
     expect(seat('A, row 2, seat 2')).toHaveFocus();
+  });
+
+  it('leaves modified arrow keys to the browser', async () => {
+    render(<SeatGrid seats={[testSeat('A 1 1'), testSeat('A 1 2')]} />);
+    const first = screen.getByRole('button', { name: /A, row 1, seat 1/ });
+    await userEvent.tab();
+
+    for (const modifier of ['altKey', 'ctrlKey', 'metaKey']) {
+      expect(
+        fireEvent.keyDown(first, { key: 'ArrowRight', [modifier]: true }),
+      ).toBe(true);
+    }
+    expect(first).toHaveFocus();
   });
 });
