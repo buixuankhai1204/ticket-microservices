@@ -1,0 +1,38 @@
+import { Link } from 'react-router';
+import { formatWeekdayTime } from '@/shared/lib/dates';
+import { buttonClass } from '@/shared/ui/Button';
+import { DateBlock } from '@/shared/ui/DateBlock';
+import type { TicketEvent } from '../api/events';
+import { hasEnded } from '../model/ended';
+import { EventStatusBadge } from './EventStatusBadge';
+
+export function EventRow({ event }: { event: TicketEvent }) {
+  const ended = hasEnded(event);
+
+  return (
+    <Link
+      to={`/events/${event.id}`}
+      className="group flex flex-wrap items-center gap-x-4 gap-y-2 p-4 hover:bg-brand-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-700"
+    >
+      <DateBlock iso={event.starts_at} />
+      <span className="flex min-w-0 flex-1 basis-48 flex-col items-start gap-0.5">
+        <span className="text-sm text-slate-600">
+          {formatWeekdayTime(event.starts_at)}
+        </span>
+        <span className="font-semibold break-words">{event.name}</span>
+        <span className="text-sm break-words text-slate-600">
+          {event.venue}
+        </span>
+        <EventStatusBadge event={event} />
+      </span>
+      <span
+        className={buttonClass(
+          ended ? 'secondary' : 'primary',
+          'w-full sm:w-auto',
+        )}
+      >
+        {ended ? 'View event' : 'Find tickets'}
+      </span>
+    </Link>
+  );
+}

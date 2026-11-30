@@ -9,10 +9,13 @@ import {
   useAllEvents,
 } from '../api/events';
 import { matchesQuery, soonestFirst } from '../model/search';
-import { EventGrid, EventGridSkeleton } from './EventGrid';
+import { happensWithin, type When } from '../model/when';
+import { EventGridSkeleton } from './EventGrid';
+import { EventRow } from './EventRow';
 
 interface EventSearchProps {
   query: string;
+  when: When;
   upcoming: boolean;
   offset: number;
   onOffsetChange: (offset: number) => void;
@@ -20,11 +23,14 @@ interface EventSearchProps {
 
 export function EventSearch({
   query,
+  when,
   upcoming,
   offset,
   onOffsetChange,
 }: EventSearchProps) {
-  const { data, error, isPending, refetch } = useAllEvents(upcoming);
+  const { data, error, isPending, refetch } = useAllEvents(
+    upcoming || when !== 'any',
+  );
 
   if (isPending) {
     return <EventGridSkeleton label="Searching events" />;
@@ -34,7 +40,9 @@ export function EventSearch({
   }
 
   const found = soonestFirst(
-    data.events.filter((event) => matchesQuery(event, query)),
+    data.events.filter(
+      (event) => matchesQuery(event, query) && happensWithin(event, when),
+    ),
   );
   const total = found.length;
 
@@ -57,11 +65,21 @@ export function EventSearch({
         {total} {total === 1 ? 'event' : 'events'} found
       </output>
       {total === 0 ? (
-        <EmptyState title={`Nothing matches “${query}”`}>
-          Try a shorter search or another venue.
+        <EmptyState
+          title={
+            query ? `Nothing matches “${query}”` : 'No events on these dates'
+          }
+        >
+          Try other dates, a shorter search or another venue.
         </EmptyState>
       ) : (
-        <EventGrid events={found.slice(offset, offset + EVENTS_PAGE_SIZE)} />
+        <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
+          {found.slice(offset, offset + EVENTS_PAGE_SIZE).map((event) => (
+            <li key={event.id}>
+              <EventRow event={event} />
+            </li>
+          ))}
+        </ul>
       )}
       <Pagination
         page={{
