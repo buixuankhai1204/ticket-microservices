@@ -1,7 +1,9 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { PENDING_REFRESH_MS } from '@/features/bookings/api/useBookingList';
+import { bookingKeys } from '@/features/bookings/api/bookings';
 import { testBooking } from '@/features/bookings/testing/booking';
 import { sessionStore } from '@/shared/session/sessionStore';
 import { server } from '@/shared/testing/server';
@@ -58,5 +60,44 @@ describe('my bookings', () => {
     expect(links()).toEqual(['/bookings/booking-21', '/bookings/booking-22']);
     expect(router.state.location.search).toBe('?offset=20');
     expect(eventsAsked).toEqual(['event-1']);
+  });
+
+  it('follows pending bookings and keeps the rows when a refresh fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    sessionStore.signIn(testToken());
+    let requests = 0;
+    server.use(
+      http.get('*/api/v1/bookings', () => {
+        requests += 1;
+        if (requests === 3) {
+          return new HttpResponse(null, { status: 503 });
+        }
+        return HttpResponse.json({
+          data: [
+            testBooking({ status: requests === 1 ? 'pending' : 'confirmed' }),
+          ],
+          pagination: { limit: 20, offset: 0, total: 1, has_more: false },
+        });
+      }),
+      http.get('*/api/v1/events/event-1', () =>
+        HttpResponse.json({ error: 'boom' }, { status: 500 }),
+      ),
+    );
+    const { client } = renderApp('/bookings');
+
+    expect(await screen.findByText('Pending')).toBeVisible();
+    expect(await screen.findByText('Event name unavailable')).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(PENDING_REFRESH_MS));
+    expect(await screen.findByText('Confirmed')).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(PENDING_REFRESH_MS * 3));
+    expect(requests).toBe(2);
+
+    await act(() => client.refetchQueries({ queryKey: bookingKeys.lists }));
+
+    expect(
+      await screen.findByText(/Your bookings could not be refreshed/),
+    ).toBeVisible();
+    expect(screen.getByText('Confirmed')).toBeVisible();
   });
 });
