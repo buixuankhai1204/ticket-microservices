@@ -14,6 +14,7 @@ describe('a venue too large for one map', () => {
   it('shows one section at a time and keeps seats chosen in others', async () => {
     sessionStore.signIn(testToken());
     const taken = new Set<string>();
+    const soldOut = new Set<string>();
     const booked: unknown[] = [];
     const seats = () =>
       ['Stand 2 1 1', 'Stand 10 1 1', 'Stand 10 1 2'].map((position) => {
@@ -43,7 +44,7 @@ describe('a venue too large for one map', () => {
           ['Stand10', 'Stand2'].map((name) => ({
             name,
             total_seats: 1500,
-            available_seats: 1400,
+            available_seats: soldOut.has(name) ? 0 : 1400,
             min_price_minor: 5000,
           })),
         ),
@@ -75,6 +76,10 @@ describe('a venue too large for one map', () => {
     expect(section).toHaveValue('Stand2');
 
     await user.click(await seat('Stand2, row 1, seat 1'));
+    soldOut.add('Stand2');
+    await client.invalidateQueries({ queryKey: ['seats'] });
+    await screen.findByRole('option', { name: /^Stand2: 0 of/ });
+    expect(section).toHaveValue('Stand2');
     await user.selectOptions(section, 'Stand10');
     await user.click(await seat('Stand10, row 1, seat 2'));
     await user.click(await seat('Stand10, row 1, seat 1'));
