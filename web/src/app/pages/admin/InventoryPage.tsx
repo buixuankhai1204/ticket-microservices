@@ -33,7 +33,7 @@ function EventStock({ eventId }: { eventId: string }) {
   return (
     <>
       <CurrentStock eventId={eventId} />
-      <div className="grid items-start gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
         <SetStockForm
           eventId={eventId}
           products={products.data}

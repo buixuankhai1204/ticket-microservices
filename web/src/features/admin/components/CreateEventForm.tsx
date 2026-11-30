@@ -100,7 +100,7 @@ export function CreateEventForm({
         error={errors.description?.message}
         {...register('description')}
       />
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <TextField
           label="Starts"
           type="datetime-local"
@@ -115,12 +115,12 @@ export function CreateEventForm({
         />
       </div>
 
-      <fieldset className="flex flex-col gap-3">
+      <fieldset className="flex min-w-0 flex-col gap-3">
         <legend className="mb-2 font-semibold">Sections</legend>
         {sections.fields.map((field, index) => (
           <fieldset
             key={field.id}
-            className="grid items-start gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-5"
+            className="grid min-w-0 grid-cols-1 items-start gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-5"
           >
             <legend className="sr-only">Section {index + 1}</legend>
             <TextField
@@ -165,12 +165,12 @@ export function CreateEventForm({
         </Button>
       </fieldset>
 
-      <fieldset className="flex flex-col gap-3">
+      <fieldset className="flex min-w-0 flex-col gap-3">
         <legend className="mb-2 font-semibold">Single-seat changes</legend>
         {exceptions.fields.map((field, index) => (
           <fieldset
             key={field.id}
-            className="grid items-start gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-6"
+            className="grid min-w-0 grid-cols-1 items-start gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-6"
           >
             <legend className="sr-only">Seat change {index + 1}</legend>
             <SelectField
