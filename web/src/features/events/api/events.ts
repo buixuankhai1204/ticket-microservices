@@ -56,3 +56,17 @@ export function useEvent(eventId: string) {
 export function isMissingEvent(error: unknown): boolean {
   return hasStatus(error, 404) || hasStatus(error, 400);
 }
+
+export function useRecentEvents() {
+  return useQuery({
+    queryKey: [...eventsKey, 'recent'],
+    queryFn: async ({ signal }) => {
+      const page = await request('/events', {
+        query: { limit: 100 },
+        schema: pageOf(eventSchema),
+        signal,
+      });
+      return page.data;
+    },
+  });
+}
