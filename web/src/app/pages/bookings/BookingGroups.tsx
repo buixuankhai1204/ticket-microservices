@@ -2,7 +2,7 @@ import { useId } from 'react';
 import type { Booking } from '@/features/bookings/api/bookings';
 import { BookingCard } from '@/features/bookings/components/BookingCard';
 import { useEventsById } from '@/features/events/api/events';
-import { EventName } from '@/features/events/components/EventName';
+import { EventNameLink } from '@/features/events/components/EventName';
 import { hasEnded } from '@/features/events/model/ended';
 import { DateBlock } from '@/shared/ui/DateBlock';
 
@@ -40,13 +40,16 @@ function Group({
       </h2>
       <ul className="flex flex-col gap-3">
         {bookings.map((booking) => {
-          const event = events.get(booking.event_id)?.data;
+          const lookup = events.get(booking.event_id);
+          const event = lookup?.data;
           return (
             <BookingCard
               key={booking.id}
               booking={booking}
               date={event && <DateBlock iso={event.starts_at} />}
-              title={<EventName eventId={booking.event_id} />}
+              title={
+                <EventNameLink eventId={booking.event_id} lookup={lookup} />
+              }
               venue={event?.venue}
             />
           );

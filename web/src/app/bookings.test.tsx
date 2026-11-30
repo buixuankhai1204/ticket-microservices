@@ -88,16 +88,16 @@ describe('my bookings', () => {
     );
     const { client } = renderApp('/bookings');
 
-    expect(await screen.findByText('Pending')).toBeVisible();
     expect(
       await screen.findByRole('heading', { name: 'Event details unavailable' }),
     ).toBeVisible();
+    expect(screen.getByText('Pending')).toBeVisible();
     expect(await screen.findByText('Event name unavailable')).toBeVisible();
     await act(() => vi.advanceTimersByTimeAsync(PENDING_REFRESH_MS));
     expect(await screen.findByText('Confirmed')).toBeVisible();
     await act(() => vi.advanceTimersByTimeAsync(PENDING_REFRESH_MS * 3));
     expect(requests).toBe(2);
-    expect(eventRequests).toBeLessThanOrEqual(2);
+    expect(eventRequests).toBe(1);
 
     await act(() => client.refetchQueries({ queryKey: bookingKeys.lists }));
 
