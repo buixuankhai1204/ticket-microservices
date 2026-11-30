@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { z } from 'zod';
 import { useSeatsByIds, type Seat } from '../api/seats';
 import { compareSeats } from './layout';
@@ -56,6 +56,12 @@ export function useSeatSelection(
     }
   }, [eventId, selection.ids]);
 
+  const toggle = useCallback(
+    (seatId: string) =>
+      setSelection((previous) => toggleSeat(previous, seatId)),
+    [],
+  );
+
   return {
     selectedIds: new Set(selection.ids),
     selectedSeats: selection.ids
@@ -65,8 +71,7 @@ export function useSeatSelection(
     full: selection.full,
     error: lookup.error,
     retry: () => void lookup.refetch(),
-    toggle: (seatId: string) =>
-      setSelection((previous) => toggleSeat(previous, seatId)),
+    toggle,
     clear: () => {
       sessionStorage.removeItem(storageKey(eventId));
       setSelection(selectionOf([]));

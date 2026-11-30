@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react';
+import { memo, useMemo, useState, type KeyboardEvent } from 'react';
 import { formatMoney } from '@/shared/lib/money';
 import { cn } from '@/shared/ui/cn';
 import type { Seat } from '../api/seats';
@@ -78,11 +78,12 @@ function SeatSectionGrid({
                     {seat && (
                       <SeatButton
                         seat={seat}
-                        position={`${rowIndex}-${column}`}
+                        row={rowIndex}
+                        column={column}
                         tabbable={
                           tabStop.row === rowIndex && tabStop.column === column
                         }
-                        onFocus={() => setFocused({ row: rowIndex, column })}
+                        onFocusAt={setFocused}
                         selected={selected?.has(seat.id)}
                         onToggle={onToggle}
                       />
@@ -100,18 +101,20 @@ function SeatSectionGrid({
 
 interface SeatButtonProps {
   seat: Seat;
-  position: string;
+  row: number;
+  column: number;
   tabbable: boolean;
-  onFocus: () => void;
+  onFocusAt: (position: Position) => void;
   selected?: boolean;
   onToggle?: (seatId: string) => void;
 }
 
-function SeatButton({
+const SeatButton = memo(function SeatButton({
   seat,
-  position,
+  row,
+  column,
   tabbable,
-  onFocus,
+  onFocusAt,
   selected = false,
   onToggle,
 }: SeatButtonProps) {
@@ -124,7 +127,7 @@ function SeatButton({
   return (
     <button
       type="button"
-      data-position={position}
+      data-position={`${row}-${column}`}
       tabIndex={tabbable ? 0 : -1}
       aria-label={label}
       title={label}
@@ -135,7 +138,7 @@ function SeatButton({
           onToggle?.(seat.id);
         }
       }}
-      onFocus={onFocus}
+      onFocus={() => onFocusAt({ row, column })}
       className={cn(
         'size-9 rounded border focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slate-900',
         look.className,
@@ -144,12 +147,14 @@ function SeatButton({
       {look.mark ?? seat.number}
     </button>
   );
-}
+});
 
 export function SeatGrid({ seats, ...choice }: SeatChoice & { seats: Seat[] }) {
+  const sections = useMemo(() => layoutSeats(seats), [seats]);
+
   return (
     <div className="flex flex-col gap-3">
-      {layoutSeats(seats).map((section) => (
+      {sections.map((section) => (
         <SeatSectionGrid key={section.name} section={section} {...choice} />
       ))}
     </div>
