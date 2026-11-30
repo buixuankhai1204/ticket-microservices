@@ -1,24 +1,31 @@
 import { Link } from 'react-router';
-import { formatEventTime } from '@/shared/lib/dates';
-import { Badge } from '@/shared/ui/Badge';
+import { formatCardTime } from '@/shared/lib/dates';
 import type { TicketEvent } from '../api/events';
-import { hasEnded } from '../model/ended';
+import { EventStatusBadge } from './EventStatusBadge';
+import { PosterArt } from './PosterArt';
 
 export function EventCard({ event }: { event: TicketEvent }) {
   return (
     <Link
       to={`/events/${event.id}`}
-      className="flex h-full flex-col gap-1 rounded-lg border border-slate-200 bg-white p-4 hover:border-indigo-700 focus-visible:outline-2 focus-visible:outline-indigo-700"
+      className="group flex h-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs hover:border-brand-700 hover:shadow-md focus-visible:outline-2 focus-visible:outline-brand-700"
     >
-      <span className="font-semibold break-words">{event.name}</span>
-      {hasEnded(event) && (
-        <span>
-          <Badge tone="neutral">Ended</Badge>
+      <span className="relative block">
+        <PosterArt seed={event.id} className="aspect-video w-full" />
+        <span className="absolute bottom-2 left-2">
+          <EventStatusBadge event={event} />
         </span>
-      )}
-      <span className="text-sm break-words">{event.venue}</span>
-      <span className="text-sm text-slate-600">
-        {formatEventTime(event.starts_at)}
+      </span>
+      <span className="flex flex-col gap-1 p-3">
+        <span className="text-xs font-medium text-brand-800 uppercase">
+          {formatCardTime(event.starts_at)}
+        </span>
+        <span className="font-semibold break-words group-hover:underline">
+          {event.name}
+        </span>
+        <span className="text-sm break-words text-slate-600">
+          {event.venue}
+        </span>
       </span>
     </Link>
   );

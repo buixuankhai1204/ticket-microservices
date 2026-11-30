@@ -68,7 +68,10 @@ test('register, book, order an add-on and cancel', async ({
 
   await test.step('book two seats and reach confirmed', async () => {
     await page.goto('/');
-    await page.getByRole('link', { name: eventName }).click();
+    await page
+      .getByRole('region', { name: 'All events' })
+      .getByRole('link', { name: eventName })
+      .click();
     await seat(1).click();
     await seat(2).click();
     await expect(page.getByText('Total for 2 seats: $50.00')).toBeVisible();
