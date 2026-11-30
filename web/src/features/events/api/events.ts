@@ -1,4 +1,9 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  queryOptions,
+  useQueries,
+  useQuery,
+} from '@tanstack/react-query';
 import { z } from 'zod';
 import { hasStatus } from '@/shared/api/errors';
 import { fetchAllPages } from '@/shared/api/fetchAllPages';
@@ -43,9 +48,8 @@ export function useEventList({ upcoming, offset }: EventListQuery) {
   });
 }
 
-export function useEvent(eventId: string, enabled = true) {
-  return useQuery({
-    enabled,
+function eventQuery(eventId: string) {
+  return queryOptions({
     queryKey: [...eventsKey, eventId],
     queryFn: ({ signal }) =>
       request(`/events/${encodeURIComponent(eventId)}`, {
@@ -54,6 +58,16 @@ export function useEvent(eventId: string, enabled = true) {
       }),
     staleTime: 5 * 60_000,
   });
+}
+
+export function useEvent(eventId: string, enabled = true) {
+  return useQuery({ ...eventQuery(eventId), enabled });
+}
+
+export function useEventsById(eventIds: string[]) {
+  const ids = [...new Set(eventIds)];
+  const results = useQueries({ queries: ids.map(eventQuery) });
+  return new Map(ids.map((id, index) => [id, results[index]]));
 }
 
 export function isMissingEvent(error: unknown): boolean {

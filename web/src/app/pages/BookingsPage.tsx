@@ -1,9 +1,9 @@
 import { useLocation } from 'react-router';
 import { BookingList } from '@/features/bookings/components/BookingList';
-import { EventName } from '@/features/events/components/EventName';
 import { useOffsetParam } from '@/shared/lib/useOffsetParam';
 import { Notice } from '@/shared/ui/Notice';
 import { PageHeading } from '@/shared/ui/PageHeading';
+import { BookingGroups } from './bookings/BookingGroups';
 
 export function BookingsPage() {
   const { state } = useLocation();
@@ -21,7 +21,7 @@ export function BookingsPage() {
       <BookingList
         offset={offset}
         onOffsetChange={setOffset}
-        renderEventName={(eventId) => <EventName eventId={eventId} />}
+        renderBookings={(bookings) => <BookingGroups bookings={bookings} />}
       />
     </div>
   );
