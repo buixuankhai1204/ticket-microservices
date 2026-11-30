@@ -11,12 +11,15 @@ export function AccountMenu() {
 
   if (!session) {
     return (
-      <div className="ml-auto">
+      <div className="ml-auto flex flex-wrap items-center gap-2">
         <Link
           to={loginPath(`${pathname}${search}`)}
           className={buttonClass('secondary')}
         >
           Sign in
+        </Link>
+        <Link to="/register" className={buttonClass('primary')}>
+          Register
         </Link>
       </div>
     );

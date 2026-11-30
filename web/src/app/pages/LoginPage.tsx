@@ -1,4 +1,4 @@
-import { Navigate, useSearchParams } from 'react-router';
+import { Link, Navigate, useSearchParams } from 'react-router';
 import { LoginForm } from '@/features/auth/components/LoginForm';
 import { safeNext } from '@/shared/session/redirect';
 import { useSessionState } from '@/shared/session/useSession';
@@ -22,6 +22,12 @@ export function LoginPage() {
         </Notice>
       )}
       <LoginForm />
+      <p className="text-sm">
+        New here?{' '}
+        <Link to={`/register?${params}`} className="font-medium underline">
+          Create an account
+        </Link>
+      </p>
     </div>
   );
 }

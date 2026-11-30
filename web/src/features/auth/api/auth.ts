@@ -31,3 +31,28 @@ export async function signIn(credentials: Credentials): Promise<void> {
 export function useSignIn() {
   return useMutation({ mutationFn: signIn });
 }
+
+export function register(credentials: Credentials) {
+  return request('/auth/register', {
+    method: 'POST',
+    body: credentials,
+    anonymous: true,
+    schema: z.object({ id: z.string(), email: z.string() }),
+  });
+}
+
+export async function createAccount(
+  credentials: Credentials,
+): Promise<{ signedIn: boolean }> {
+  await register(credentials);
+  try {
+    await signIn(credentials);
+    return { signedIn: true };
+  } catch {
+    return { signedIn: false };
+  }
+}
+
+export function useCreateAccount() {
+  return useMutation({ mutationFn: createAccount });
+}
