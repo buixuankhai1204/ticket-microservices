@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { isOutcomeUnknown } from '@/shared/api/errors';
 import { Button } from '@/shared/ui/Button';
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 import { ErrorState } from '@/shared/ui/ErrorState';
@@ -23,6 +24,13 @@ export function CancelOrder({ order }: { order: Order }) {
       });
       toast('Order cancelled.');
     },
+    onError: (_, orderId) => {
+      void client.invalidateQueries({ queryKey: orderKeys.detail(orderId) });
+      void client.invalidateQueries({ queryKey: orderKeys.lists });
+      void client.invalidateQueries({
+        queryKey: menuKey(order.ticketed_event_id),
+      });
+    },
     onSettled: () => setAsking(false),
   });
 
@@ -32,7 +40,16 @@ export function CancelOrder({ order }: { order: Order }) {
 
   return (
     <div className="flex flex-col items-start gap-2">
-      {cancel.error && <ErrorState error={cancel.error} />}
+      {cancel.error && (
+        <ErrorState
+          error={cancel.error}
+          message={
+            isOutcomeUnknown(cancel.error)
+              ? 'We could not confirm whether the order was cancelled. Check its status before you try again.'
+              : undefined
+          }
+        />
+      )}
       <Button variant="danger" onClick={() => setAsking(true)}>
         Cancel order
       </Button>

@@ -72,4 +72,44 @@ describe('cancelling a booking', () => {
       true,
     );
   });
+
+  it('reads the booking again when it cannot tell whether it was cancelled', async () => {
+    sessionStore.signIn(testToken());
+    let cancelled = false;
+    server.use(
+      emptyMenu(),
+      http.get('*/api/v1/bookings/booking-1', () =>
+        HttpResponse.json(
+          testBooking({
+            status: cancelled ? 'cancelled' : 'confirmed',
+            failure_reason: cancelled ? 'user_cancelled' : null,
+          }),
+        ),
+      ),
+      http.post('*/api/v1/bookings/booking-1/cancel', () => {
+        cancelled = true;
+        return new HttpResponse(null, { status: 502 });
+      }),
+      http.get('*/api/v1/events/event-1', () =>
+        HttpResponse.json({ error: 'not found' }, { status: 404 }),
+      ),
+      http.get('*/api/v1/events/event-1/seats', () =>
+        HttpResponse.json({
+          data: [testSeat('A 1 1')],
+          pagination: { limit: 100, offset: 0, total: 1, has_more: false },
+        }),
+      ),
+    );
+    renderApp('/bookings/booking-1');
+    const user = userEvent.setup();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Cancel booking' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
+
+    expect(
+      await screen.findByText('You cancelled this booking.'),
+    ).toBeVisible();
+  });
 });

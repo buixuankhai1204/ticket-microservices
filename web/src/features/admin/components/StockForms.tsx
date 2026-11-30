@@ -55,7 +55,12 @@ function useStockChange<T>(
       mutation.mutate(input, { onSuccess: () => onSaved?.() });
     }
   };
-  return { ...mutation, send };
+  const forget = () => {
+    if (!mutation.isPending) {
+      mutation.reset();
+    }
+  };
+  return { ...mutation, send, forget };
 }
 
 function Outcome({
@@ -141,6 +146,7 @@ export function SetStockForm({
     <form
       noValidate
       aria-label="Set stock and price"
+      onChange={change.forget}
       className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4"
       onSubmit={(submitted) =>
         void handleSubmit((input) => change.send(input))(submitted)
@@ -224,6 +230,7 @@ export function AdjustStockForm({
     <form
       noValidate
       aria-label="Adjust stock"
+      onChange={change.forget}
       className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4"
       onSubmit={(submitted) =>
         void handleSubmit((input) => change.send(input, reset))(submitted)

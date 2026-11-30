@@ -38,8 +38,10 @@ const empty: EventFormValues = {
 
 export function CreateEventForm({
   onCreated,
+  onUnknownOutcome,
 }: {
   onCreated: (created: CreatedEvent) => void;
+  onUnknownOutcome?: () => void;
 }) {
   const {
     register,
@@ -60,6 +62,11 @@ export function CreateEventForm({
   const create = useMutation({
     mutationFn: createEvent,
     onSuccess: onCreated,
+    onError: (error) => {
+      if (isOutcomeUnknown(error)) {
+        onUnknownOutcome?.();
+      }
+    },
     onSettled: () => {
       sending.current = false;
     },

@@ -14,6 +14,9 @@ export function CreateEventPage() {
     <div className="flex flex-col gap-4">
       <PageHeading title="New event" />
       <CreateEventForm
+        onUnknownOutcome={() => {
+          void client.invalidateQueries({ queryKey: eventsKey });
+        }}
         onCreated={({ event, seat_count }) => {
           void client.invalidateQueries({ queryKey: eventsKey });
           toast(

@@ -4,6 +4,7 @@ import { SeatMap } from '@/features/seats/components/SeatMap';
 import { SelectionSummary } from '@/features/seats/components/SelectionSummary';
 import { useSeatSelection } from '@/features/seats/model/useSeatSelection';
 import { useVenueSeats } from '@/features/seats/model/useVenueSeats';
+import { useIsMounted } from '@/shared/lib/useIsMounted';
 import { loginPath } from '@/shared/session/redirect';
 import { useSession } from '@/shared/session/useSession';
 import { buttonClass } from '@/shared/ui/Button';
@@ -18,6 +19,7 @@ export function EventSeats({ eventId }: { eventId: string }) {
   const session = useSession();
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const stillHere = useIsMounted();
 
   return (
     <section aria-labelledby="seats-heading" className="flex flex-col gap-3">
@@ -39,12 +41,16 @@ export function EventSeats({ eventId }: { eventId: string }) {
                 seatIds={[...selection.selectedIds]}
                 onBooked={(booking) => {
                   selection.clear();
-                  void navigate(`/bookings/${booking.id}`);
+                  if (stillHere()) {
+                    void navigate(`/bookings/${booking.id}`);
+                  }
                 }}
                 onUnknownOutcome={() => {
-                  void navigate('/bookings', {
-                    state: { unknownBooking: true },
-                  });
+                  if (stillHere()) {
+                    void navigate('/bookings', {
+                      state: { unknownBooking: true },
+                    });
+                  }
                 }}
               />
             ) : (

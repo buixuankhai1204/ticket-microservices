@@ -100,6 +100,11 @@ describe('OrderComposer', () => {
     expect(screen.getByText(/not enough stock/)).toBeVisible();
     expect(seen.orders).toHaveLength(1);
     expect(seen.menus).toBe(2);
+
+    await userEvent
+      .setup({ advanceTimers: vi.advanceTimersByTime })
+      .click(screen.getByRole('button', { name: 'Remove one cola' }));
+    expect(screen.queryByText(/not enough stock/)).not.toBeInTheDocument();
   });
 
   it('never resends when it cannot know the outcome', async () => {
