@@ -156,6 +156,59 @@ describe('inventory', () => {
     expect(empty.body.data).toEqual([]);
   });
 
+  it('lists every inventory row of an event for admins only', async () => {
+    const eventId = randomUUID();
+    const sold = await createProduct('ALL-1', 500);
+    const paused = await createProduct('ALL-2', 700);
+    await putInventory(eventId, sold, { stock_total: 10, price_minor: 650 });
+    await putInventory(eventId, paused, { stock_total: 4, status: 'inactive' });
+    await adjust(eventId, sold, -3);
+    await putInventory(randomUUID(), sold, { stock_total: 99 });
+    const path = `/api/v1/products/events/${eventId}/inventory`;
+
+    await request(app.getHttpServer()).get(path).expect(401);
+    await request(app.getHttpServer())
+      .get(path)
+      .set('Authorization', `Bearer ${await token(USER_ID)}`)
+      .expect(403);
+    const listed = await request(app.getHttpServer())
+      .get(path)
+      .set('Authorization', `Bearer ${await token(ADMIN_ID)}`)
+      .expect(200);
+    const menu = await request(app.getHttpServer())
+      .get(`/api/v1/products/events/${eventId}/menu`)
+      .expect(200);
+
+    expect(listed.headers['cache-control']).toBe('no-store');
+    expect(listed.body.pagination).toEqual({
+      limit: 20,
+      offset: 0,
+      total: 2,
+      has_more: false,
+    });
+    expect(listed.body.data).toMatchObject([
+      {
+        product_id: sold,
+        stock_total: 7,
+        stock_available: 7,
+        price_minor: 650,
+        unit_price_minor: 650,
+        status: 'active',
+        product: { sku: 'ALL-1' },
+      },
+      {
+        product_id: paused,
+        stock_total: 4,
+        stock_available: 4,
+        price_minor: null,
+        unit_price_minor: 700,
+        status: 'inactive',
+        product: { sku: 'ALL-2' },
+      },
+    ]);
+    expect(menu.body.pagination.total).toBe(1);
+  });
+
   it('never lets stock go negative under concurrent decrements', async () => {
     const eventId = randomUUID();
     const productId = await createProduct('RACE-1');

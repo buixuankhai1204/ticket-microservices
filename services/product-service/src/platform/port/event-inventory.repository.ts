@@ -24,6 +24,11 @@ export abstract class EventInventoryRepository {
     ticketedEventId: string,
     pagination: Pagination,
   ): Promise<Page<MenuItem>>;
+  abstract listAll(
+    tx: TxContext,
+    ticketedEventId: string,
+    pagination: Pagination,
+  ): Promise<Page<MenuItem>>;
   abstract priceLines(
     tx: TxContext,
     ticketedEventId: string,

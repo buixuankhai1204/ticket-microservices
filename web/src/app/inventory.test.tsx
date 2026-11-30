@@ -19,6 +19,16 @@ describe('event stock', () => {
     sessionStore.signIn(testToken());
     let available = 0;
     const sent: object[] = [];
+    const cola = testMenuItem('cola').product;
+    const paused = {
+      product_id: 'water',
+      price_minor: 200,
+      unit_price_minor: 200,
+      stock_total: 40,
+      stock_available: 12,
+      status: 'inactive',
+      product: testMenuItem('water').product,
+    };
     const record = (total: number) =>
       HttpResponse.json({
         product_id: 'cola',
@@ -43,12 +53,23 @@ describe('event stock', () => {
           },
         ]),
       ),
-      http.get('*/api/v1/products', () => page([testMenuItem('cola').product])),
-      http.get('*/api/v1/products/events/event-1/menu', () =>
+      http.get('*/api/v1/products', () => page([cola])),
+      http.get('*/api/v1/products/events/event-1/inventory', () =>
         page(
           available > 0
-            ? [testMenuItem('cola', { stock_available: available })]
-            : [],
+            ? [
+                paused,
+                {
+                  product_id: 'cola',
+                  price_minor: 450,
+                  unit_price_minor: 450,
+                  stock_total: available,
+                  stock_available: available,
+                  status: 'active',
+                  product: cola,
+                },
+              ]
+            : [paused],
         ),
       ),
       http.put(
@@ -76,7 +97,16 @@ describe('event stock', () => {
     const set = within(
       await screen.findByRole('form', { name: 'Set stock and price' }),
     );
+    expect(
+      screen.getByRole('row', { name: /water \$2\.00 12 40 Not on sale/ }),
+    ).toBeVisible();
+    await user.selectOptions(set.getByLabelText('Product'), 'water');
+    expect(set.getByLabelText('Total stock')).toHaveValue('40');
+    expect(set.getByLabelText('Event price')).toHaveValue('2.00');
+    expect(set.getByLabelText('Status')).toHaveValue('inactive');
     await user.selectOptions(set.getByLabelText('Product'), 'cola');
+    expect(set.getByLabelText('Total stock')).toHaveValue('');
+    expect(set.getByLabelText('Status')).toHaveValue('active');
     await user.type(set.getByLabelText('Total stock'), '100');
     await user.type(set.getByLabelText('Event price'), '4.50');
     await user.click(set.getByRole('button', { name: 'Save stock' }));
@@ -89,7 +119,9 @@ describe('event stock', () => {
     await user.click(adjust.getByRole('button', { name: 'Apply change' }));
 
     expect(await adjust.findByText('Saved: 95 of 95 available.')).toBeVisible();
-    expect(await screen.findByRole('cell', { name: '95' })).toBeVisible();
+    expect(
+      await screen.findByRole('row', { name: /cola \$4\.50 95 95 On sale/ }),
+    ).toBeVisible();
     expect(sent).toEqual([
       { stock_total: 100, price_minor: 450, status: 'active' },
       { delta: -5, reason: 'broken bottles' },

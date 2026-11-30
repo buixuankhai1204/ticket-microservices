@@ -33,6 +33,34 @@ const inventorySchema = z.object({
 
 export type Inventory = z.infer<typeof inventorySchema>;
 
+const inventoryEntrySchema = inventorySchema.extend({
+  unit_price_minor: z.number().int(),
+  product: productSchema,
+});
+
+export type InventoryEntry = z.infer<typeof inventoryEntrySchema>;
+
+export const eventInventoryKey = (eventId: string) =>
+  ['admin', 'inventory', eventId] as const;
+
+export function useEventInventory(eventId: string) {
+  return useQuery({
+    queryKey: eventInventoryKey(eventId),
+    queryFn: ({ signal }) =>
+      fetchAllPages(
+        (offset) =>
+          request(`/products/events/${encodeURIComponent(eventId)}/inventory`, {
+            query: { limit: 100, offset },
+            schema: pageOf(inventoryEntrySchema),
+            cache: 'no-store',
+            signal,
+          }),
+        { keyOf: (entry) => entry.product_id },
+      ),
+    staleTime: 0,
+  });
+}
+
 interface Target {
   eventId: string;
   productId: string;

@@ -62,3 +62,8 @@ export class MenuItemResponse {
   stock_available!: number;
   in_stock!: boolean;
 }
+
+export class InventoryEntryResponse extends InventoryResponse {
+  unit_price_minor!: number;
+  product!: ProductResponse;
+}
