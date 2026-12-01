@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -109,11 +110,17 @@ pub trait BookingRepository: Send + Sync {
         tx: &mut Tx,
         older_than_secs: i64,
     ) -> Result<Option<Booking>, BookingError>;
-    async fn count_oversold_seats(&self, tx: &mut Tx) -> Result<i64, BookingError>;
-    async fn count_stuck_pending(
+    async fn claim_oldest_expired_hold(
         &self,
         tx: &mut Tx,
-        older_than_secs: i64,
+        now: DateTime<Utc>,
+    ) -> Result<Option<Booking>, BookingError>;
+    async fn count_oversold_seats(&self, tx: &mut Tx) -> Result<i64, BookingError>;
+    async fn count_stuck(
+        &self,
+        tx: &mut Tx,
+        pending_older_than_secs: i64,
+        hold_overdue_secs: i64,
     ) -> Result<i64, BookingError>;
     async fn list_for_user(
         &self,

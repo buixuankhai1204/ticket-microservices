@@ -70,11 +70,12 @@ groups:
         labels:
           severity: page
         annotations:
-          summary: "{{ $values.B }} booking(s) still pending past the reaper timeout"
+          summary: "{{ $values.B }} booking(s) pending or held past the reaper timeout"
           description: >-
             Pending bookings older than BOOKING_PENDING_TIMEOUT plus two reaper
-            intervals. The reaper should have cancelled them, so either the reaper
-            is not running or the saga reply never arrived.
+            intervals, or seat holds expired more than two intervals ago. The
+            reaper should have cancelled them, so either it is not running or its
+            cancel path is failing.
         data:
           - refId: A
             relativeTimeRange:

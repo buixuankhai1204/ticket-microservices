@@ -194,6 +194,23 @@ impl Stack {
         .await
     }
 
+    async fn hold_then_confirm(&self, customer: &Customer, booking: &Value) -> Value {
+        self.wait_for_booking(customer, booking, "held").await;
+        let (status, confirmed) = self
+            .call(
+                reqwest::Method::POST,
+                &format!(
+                    "/api/v1/bookings/{}/confirm",
+                    booking["id"].as_str().unwrap()
+                ),
+                Some(&customer.token),
+                None,
+            )
+            .await;
+        assert_eq!(status, 200, "confirm booking: {confirmed}");
+        confirmed
+    }
+
     async fn wait_for_seat(&self, concert: &Concert, seat: usize, wanted: &str) {
         let id = concert.seat_ids[seat].to_string();
         eventually(&format!("the seat to become {wanted}"), || async {
@@ -225,9 +242,7 @@ async fn a_signed_in_user_books_a_free_seat_and_the_booking_ends_confirmed() {
 
     let booking = stack.book(&customer, &concert, 0).await;
 
-    let confirmed = stack
-        .wait_for_booking(&customer, &booking, "confirmed")
-        .await;
+    let confirmed = stack.hold_then_confirm(&customer, &booking).await;
     assert_eq!(confirmed["failure_reason"], Value::Null);
     stack.wait_for_seat(&concert, 0, "booked").await;
     let (status, mine) = stack
@@ -253,7 +268,7 @@ async fn a_conflicting_booking_for_a_seat_that_is_already_taken_ends_cancelled()
     );
     let concert = stack.publish_concert(4).await;
     let winner = stack.book(&first, &concert, 1).await;
-    stack.wait_for_booking(&first, &winner, "confirmed").await;
+    stack.hold_then_confirm(&first, &winner).await;
     stack.wait_for_seat(&concert, 1, "booked").await;
 
     let loser = stack.book(&second, &concert, 1).await;

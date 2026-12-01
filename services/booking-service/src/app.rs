@@ -1,16 +1,18 @@
 use std::sync::Arc;
 
+use chrono::TimeDelta;
 use jsonwebtoken::DecodingKey;
 use rdkafka::error::KafkaError;
 
 use crate::adapter::http::AppState;
-use crate::adapter::messaging::kafka::{CancelBookingHandler, ConfirmBookingHandler, SagaConsumer};
+use crate::adapter::messaging::kafka::{CancelBookingHandler, HoldBookingHandler, SagaConsumer};
 use crate::adapter::repository::postgres::PostgresBookingRepository;
 use crate::platform::db::DbPool;
 use crate::platform::port::{BookingRepository, PgTransactor, Transactor};
 use crate::usecase::{
     CancelBookingUseCase, CancelOwnBookingUseCase, ConfirmBookingUseCase, CreateBookingUseCase,
-    GetBookingUseCase, ListBookingsUseCase, ReapPendingBookingsUseCase, ReportBookingHealthUseCase,
+    GetBookingUseCase, HoldBookingUseCase, ListBookingsUseCase, ReapPendingBookingsUseCase,
+    ReportBookingHealthUseCase,
 };
 
 pub struct AppConfig {
@@ -22,13 +24,14 @@ pub struct AppConfig {
     pub consumer_max_attempts: u32,
     pub pending_timeout_secs: i64,
     pub reaper_interval_secs: u64,
+    pub hold_timeout_secs: u32,
 }
 
 pub struct App {
     pub state: Arc<AppState>,
     pub reaper: ReapPendingBookingsUseCase,
     pub health_reporter: ReportBookingHealthUseCase,
-    confirm_booking: Arc<ConfirmBookingUseCase>,
+    hold_booking: Arc<HoldBookingUseCase>,
     cancel_booking: Arc<CancelBookingUseCase>,
     config: AppConfig,
 }
@@ -43,9 +46,10 @@ impl App {
             Arc::new(PostgresBookingRepository::new());
         let transactor: Arc<dyn Transactor> = Arc::new(PgTransactor::new(pool.clone()));
 
-        let confirm_booking = Arc::new(ConfirmBookingUseCase::new(
+        let hold_booking = Arc::new(HoldBookingUseCase::new(
             Arc::clone(&transactor),
             Arc::clone(&booking_repository),
+            TimeDelta::seconds(config.hold_timeout_secs.into()),
         ));
         let cancel_booking = Arc::new(CancelBookingUseCase::new(
             Arc::clone(&transactor),
@@ -61,9 +65,14 @@ impl App {
             Arc::clone(&transactor),
             Arc::clone(&booking_repository),
             config.pending_timeout_secs + 2 * config.reaper_interval_secs as i64,
+            2 * config.reaper_interval_secs as i64,
         );
 
         let state = Arc::new(AppState {
+            confirm_booking: ConfirmBookingUseCase::new(
+                Arc::clone(&transactor),
+                Arc::clone(&booking_repository),
+            ),
             cancel_own_booking: CancelOwnBookingUseCase::new(
                 Arc::clone(&transactor),
                 Arc::clone(&booking_repository),
@@ -89,19 +98,19 @@ impl App {
             state,
             reaper,
             health_reporter,
-            confirm_booking,
+            hold_booking,
             cancel_booking,
             config,
         }
     }
 
-    pub fn confirm_consumer(&self) -> Result<SagaConsumer<ConfirmBookingHandler>, KafkaError> {
+    pub fn hold_consumer(&self) -> Result<SagaConsumer<HoldBookingHandler>, KafkaError> {
         SagaConsumer::new(
             &self.config.kafka_brokers,
             &self.config.seat_reservation_topic,
             self.config.consumer_max_attempts,
-            ConfirmBookingHandler::new(
-                Arc::clone(&self.confirm_booking),
+            HoldBookingHandler::new(
+                Arc::clone(&self.hold_booking),
                 &self.config.consumer_group_suffix,
             ),
         )

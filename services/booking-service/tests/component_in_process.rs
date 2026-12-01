@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use booking_service::adapter::http::build_router;
 use booking_service::adapter::messaging::kafka::consumer::{
-    CancelBookingHandler, ConfirmBookingHandler, HandlerError, SagaHandler,
+    CancelBookingHandler, HandlerError, HoldBookingHandler, SagaHandler,
 };
 use booking_service::adapter::repository::postgres::PostgresBookingRepository;
 use booking_service::app::{App, AppConfig};
 use booking_service::platform::port::{BookingRepository, PgTransactor, Transactor};
-use booking_service::usecase::{CancelBookingUseCase, ConfirmBookingUseCase};
+use booking_service::usecase::{CancelBookingUseCase, HoldBookingUseCase};
 use common::{
     install_outbox_tap, jwt_keys, published, published_types, seat_reservation_failed,
     seat_reserved, token_for, token_signed_with_the_public_key, token_with, Api, TestDb, TestKeys,
@@ -33,7 +33,7 @@ struct Service {
     api: Api,
     db: TestDb,
     app: App,
-    confirm: ConfirmBookingHandler,
+    hold: HoldBookingHandler,
     cancel: CancelBookingHandler,
     server: JoinHandle<()>,
 }
@@ -59,6 +59,7 @@ async fn service() -> Service {
             consumer_max_attempts: 3,
             pending_timeout_secs: 120,
             reaper_interval_secs: 30,
+            hold_timeout_secs: 600,
         },
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -70,10 +71,11 @@ async fn service() -> Service {
 
     let transactor: Arc<dyn Transactor> = Arc::new(PgTransactor::new(db.pool.clone()));
     let repository: Arc<dyn BookingRepository> = Arc::new(PostgresBookingRepository::new());
-    let confirm = ConfirmBookingHandler::new(
-        Arc::new(ConfirmBookingUseCase::new(
+    let hold = HoldBookingHandler::new(
+        Arc::new(HoldBookingUseCase::new(
             transactor.clone(),
             repository.clone(),
+            chrono::TimeDelta::minutes(10),
         )),
         "",
     );
@@ -85,7 +87,7 @@ async fn service() -> Service {
         api: Api::new(base),
         db,
         app,
-        confirm,
+        hold,
         cancel,
         server,
     }
@@ -106,7 +108,7 @@ async fn run<H: SagaHandler>(handler: &H, payload: &[u8]) -> Outcome {
 impl Service {
     async fn deliver(&self, event_type: &str, payload: &[u8]) -> Outcome {
         match event_type {
-            "SeatReserved" => run(&self.confirm, payload).await,
+            "SeatReserved" => run(&self.hold, payload).await,
             "SeatReservationFailed" => run(&self.cancel, payload).await,
             _ => Outcome::Ignored,
         }
@@ -128,6 +130,33 @@ impl Service {
         self.api
             .send(reqwest::Method::POST, &path, token, None)
             .await
+    }
+
+    async fn confirm_as(&self, token: Option<&str>, booking: &Value) -> (u16, Value) {
+        let path = format!("/api/v1/bookings/{}/confirm", id_of(booking));
+        self.api
+            .send(reqwest::Method::POST, &path, token, None)
+            .await
+    }
+
+    async fn reserve_and_confirm(&self, token: &str, booking: &Value) {
+        let reserved = seat_reserved(id_of(booking), event_of(booking));
+        assert_eq!(
+            self.deliver_json("SeatReserved", &reserved).await,
+            Outcome::Applied
+        );
+        assert_eq!(self.confirm_as(Some(token), booking).await.0, 200);
+    }
+
+    async fn expire_hold(&self, booking: &Value) {
+        let id: Uuid = id_of(booking).parse().unwrap();
+        sqlx::query(
+            "UPDATE bookings SET hold_expires_at = now() - interval '1 second' WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&self.db.pool)
+        .await
+        .unwrap();
     }
 
     async fn backdate(&self, booking: &Value) {
@@ -248,29 +277,70 @@ async fn only_a_token_signed_by_the_user_service_for_a_real_user_is_accepted() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
-async fn seat_reserved_confirms_the_booking_once_and_a_redelivery_changes_nothing() {
+async fn seat_reserved_holds_the_booking_and_only_its_owner_confirms_it_once() {
     let svc = service().await;
     let user = Uuid::new_v4();
     let token = token_for(user);
     let booking = svc.api.create_booking_with_seats(&token, 2).await;
     let reserved = seat_reserved(id_of(&booking), event_of(&booking));
+    let (too_early, _) = svc.confirm_as(Some(&token), &booking).await;
 
     let first = svc.deliver_json("SeatReserved", &reserved).await;
-    let confirmed = svc.status_of(&token, &booking).await;
-    let after_first = published_types(&svc.db.pool).await;
+    let held = svc.status_of(&token, &booking).await;
     let again = svc.deliver_json("SeatReserved", &reserved).await;
+    let after_hold = published_types(&svc.db.pool).await;
+    let (stranger, _) = svc
+        .confirm_as(Some(&token_for(Uuid::new_v4())), &booking)
+        .await;
+    let (anonymous, _) = svc.confirm_as(None, &booking).await;
+    let (confirmed, body) = svc.confirm_as(Some(&token), &booking).await;
+    let (repeated, _) = svc.confirm_as(Some(&token), &booking).await;
 
-    assert_eq!(first, Outcome::Applied);
-    assert_eq!(confirmed["status"], "confirmed");
-    assert_eq!(after_first, ["BookingRequested", "BookingConfirmed"]);
+    assert_eq!((first, again), (Outcome::Applied, Outcome::Duplicate));
+    assert_eq!(held["status"], "held");
+    assert!(held["hold_expires_at"].is_string());
+    let remaining = held["hold_seconds_remaining"].as_i64().unwrap();
+    assert!((590..=600).contains(&remaining), "{remaining}");
+    assert_eq!(after_hold, ["BookingRequested"]);
+    assert_eq!(
+        (too_early, stranger, anonymous, confirmed, repeated),
+        (409, 404, 401, 200, 200)
+    );
+    assert_eq!(body["status"], "confirmed");
+    assert_eq!(body["hold_expires_at"], Value::Null);
     let events = published(&svc.db.pool).await;
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[1].event_type, "BookingConfirmed");
     assert_eq!(events[1].aggregate_id.to_string(), id_of(&booking));
-    assert_eq!(events[1].payload["booking_id"], booking["id"]);
     assert_eq!(events[1].payload["user_id"], user.to_string());
     assert_eq!(events[1].payload["seat_ids"], booking["seat_ids"]);
-    assert_eq!(again, Outcome::Duplicate);
-    assert_eq!(published_types(&svc.db.pool).await, after_first);
-    assert_eq!(svc.status_of(&token, &booking).await["status"], "confirmed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn an_expired_hold_cannot_be_confirmed_and_the_reaper_releases_it() {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let booking = svc.api.create_booking_with_seats(&token, 1).await;
+    svc.deliver_json(
+        "SeatReserved",
+        &seat_reserved(id_of(&booking), event_of(&booking)),
+    )
+    .await;
+    assert_eq!(svc.app.reaper.reap_tick().await.unwrap(), 0);
+    svc.expire_hold(&booking).await;
+
+    let (refused, _) = svc.confirm_as(Some(&token), &booking).await;
+    let reaped = svc.app.reaper.reap_tick().await.unwrap();
+
+    assert_eq!((refused, reaped), (409, 1));
+    let cancelled = svc.status_of(&token, &booking).await;
+    assert_eq!(cancelled["status"], "cancelled");
+    assert_eq!(cancelled["failure_reason"], "hold_expired");
+    let events = published(&svc.db.pool).await;
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[1].event_type, "BookingCancelled");
+    assert_eq!(events[1].payload["reason"], "hold_expired");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -307,11 +377,7 @@ async fn a_late_outcome_never_overturns_a_booking_that_already_reached_a_termina
         &seat_reservation_failed(id_of(&cancelled), event_of(&cancelled), "seat_unavailable"),
     )
     .await;
-    svc.deliver_json(
-        "SeatReserved",
-        &seat_reserved(id_of(&confirmed), event_of(&confirmed)),
-    )
-    .await;
+    svc.reserve_and_confirm(&token, &confirmed).await;
     let before = published_types(&svc.db.pool).await;
 
     let late_reserved = svc
@@ -408,11 +474,7 @@ async fn the_reaper_cancels_only_stale_pending_bookings_once_and_announces_the_t
     let stale = svc.api.create_booking_with_seats(&token, 1).await;
     let fresh = svc.api.create_booking_with_seats(&token, 1).await;
     let confirmed = svc.api.create_booking_with_seats(&token, 1).await;
-    svc.deliver_json(
-        "SeatReserved",
-        &seat_reserved(id_of(&confirmed), event_of(&confirmed)),
-    )
-    .await;
+    svc.reserve_and_confirm(&token, &confirmed).await;
     svc.backdate(&stale).await;
     svc.backdate(&confirmed).await;
 
@@ -488,11 +550,7 @@ async fn only_the_owner_cancels_a_confirmed_booking_and_it_is_announced_once() {
     let svc = service().await;
     let owner = token_for(Uuid::new_v4());
     let booking = svc.api.create_booking_with_seats(&owner, 2).await;
-    let reserved = seat_reserved(id_of(&booking), event_of(&booking));
-    assert_eq!(
-        svc.deliver_json("SeatReserved", &reserved).await,
-        Outcome::Applied
-    );
+    svc.reserve_and_confirm(&owner, &booking).await;
 
     let (stranger, _) = svc
         .cancel_as(Some(&token_for(Uuid::new_v4())), &booking)

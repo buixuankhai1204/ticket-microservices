@@ -7,8 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Four services exist besides `product-service`: `user-service` (Rust/axum — register, login, profile, list; publishes
 `UserCreated` + `UserLoggedIn` through the outbox), `event-service` (Go — events + seat reads,
 paginated; reserves seats for the saga), `booking-service` (Rust/axum — creates a pending
-booking, then confirms or cancels it from `SeatReserved` / `SeatReservationFailed`, reaps
-stale pending ones, lets the owner cancel, and caps one user at 10 seats per event), and `analytics-service` (Go — consumes `user.events` into read models). Each has
+booking, then holds or cancels it from `SeatReserved` / `SeatReservationFailed`, lets the owner
+confirm a held one within 10 minutes, reaps stale pending ones and expired holds, lets the owner cancel, and caps one user at 10 seats per event), and `analytics-service` (Go — consumes `user.events` into read models). Each has
 its own `go.mod` / `Cargo.toml` — build/lint per service (`go build ./...` + `go vet` +
 `gofmt` for Go; `cargo build` + `cargo clippy -- -D warnings` + `cargo fmt` for Rust). Every
 lock file (`go.sum`, `Cargo.lock`, `package-lock.json`) is committed, and images build with
@@ -368,8 +368,9 @@ a commutative upsert, so either arrival order converges.
 
 The seat-reservation saga (`docs/sagas/seat-reservation.md`): `booking-service` publishes
 `BookingRequested` → `event-service` reserves the seat and publishes
-`SeatReserved`/`SeatReservationFailed` → `booking-service` confirms or compensates (cancels)
-the booking and publishes `BookingConfirmed`/`BookingCancelled`.
+`SeatReserved`/`SeatReservationFailed` → `booking-service` holds the booking for 10 minutes or
+compensates (cancels) it; the owner's confirm publishes `BookingConfirmed`, and a cancel or an
+expired hold publishes `BookingCancelled`.
 
 ## Web app (`web/`)
 

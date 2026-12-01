@@ -139,6 +139,14 @@ export function getBooking(token, bookingId) {
   return http.get(`${urls.booking}/api/v1/bookings/${bookingId}`, params('get_booking', token));
 }
 
+export function confirmBooking(token, bookingId) {
+  return http.post(
+    `${urls.booking}/api/v1/bookings/${bookingId}/confirm`,
+    null,
+    params('confirm_booking', token),
+  );
+}
+
 function readAll(fetchPage, what) {
   let rows = [];
   let offset = 0;

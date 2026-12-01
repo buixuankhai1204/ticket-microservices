@@ -19,6 +19,8 @@ pub struct BookingResponse {
     pub seat_ids: Vec<Uuid>,
     pub status: String,
     pub failure_reason: Option<String>,
+    pub hold_expires_at: Option<DateTime<Utc>>,
+    pub hold_seconds_remaining: Option<i64>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -32,6 +34,8 @@ impl From<&Booking> for BookingResponse {
             seat_ids: booking.seat_ids.clone(),
             status: booking.status.as_str().to_string(),
             failure_reason: booking.failure_reason.clone(),
+            hold_expires_at: booking.hold_expires_at,
+            hold_seconds_remaining: booking.hold_seconds_remaining(Utc::now()),
             created_at: booking.created_at,
             updated_at: booking.updated_at,
         }

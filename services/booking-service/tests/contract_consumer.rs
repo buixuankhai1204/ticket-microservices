@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use booking_service::adapter::messaging::kafka::consumer::{
-    CancelBookingHandler, ConfirmBookingHandler, SagaHandler,
+    CancelBookingHandler, HoldBookingHandler, SagaHandler,
 };
 use booking_service::adapter::repository::postgres::PostgresBookingRepository;
 use booking_service::platform::port::{BookingRepository, PgTransactor, Transactor};
-use booking_service::usecase::{CancelBookingUseCase, ConfirmBookingUseCase};
+use booking_service::usecase::{CancelBookingUseCase, HoldBookingUseCase};
 use pact_consumer::prelude::*;
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
@@ -44,17 +44,18 @@ fn example_of<'a>(examples: &'a [Example], event_type: &str) -> &'a Example {
         .unwrap_or_else(|| panic!("the pact has no {event_type} interaction"))
 }
 
-fn handlers() -> (ConfirmBookingHandler, CancelBookingHandler) {
+fn handlers() -> (HoldBookingHandler, CancelBookingHandler) {
     let pool = PgPoolOptions::new()
         .connect_lazy("postgres://nobody@127.0.0.1:1/none")
         .unwrap();
     let transactor: Arc<dyn Transactor> = Arc::new(PgTransactor::new(pool));
     let repository: Arc<dyn BookingRepository> = Arc::new(PostgresBookingRepository::new());
     (
-        ConfirmBookingHandler::new(
-            Arc::new(ConfirmBookingUseCase::new(
+        HoldBookingHandler::new(
+            Arc::new(HoldBookingUseCase::new(
                 transactor.clone(),
                 repository.clone(),
+                chrono::TimeDelta::minutes(10),
             )),
             "",
         ),

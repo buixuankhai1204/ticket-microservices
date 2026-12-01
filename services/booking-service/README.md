@@ -1,10 +1,13 @@
 # booking-service
 
 Rust (axum) service on port **8083**, gateway prefix **`/api/v1/bookings`** (JWT). It creates a
-pending booking, then confirms or cancels it from the `SeatReserved` / `SeatReservationFailed`
-events event-service publishes (see `docs/sagas/seat-reservation.md`). The owner can cancel a
-pending or confirmed booking with `POST /api/v1/bookings/{id}/cancel`. A user holds at most 10
-seats per event across pending and confirmed bookings; a request over that is a `409`.
+pending booking, then holds it (10 minutes, `BOOKING_HOLD_TIMEOUT` seconds) or cancels it from the
+`SeatReserved` / `SeatReservationFailed` events event-service publishes (see
+`docs/sagas/seat-reservation.md`). The owner confirms a held booking with
+`POST /api/v1/bookings/{id}/confirm`; an unconfirmed hold is cancelled when it expires. The owner
+can cancel a pending, held or confirmed booking with `POST /api/v1/bookings/{id}/cancel`. A user
+holds at most 10 seats per event across pending, held and confirmed bookings; a request over that
+is a `409`.
 
 ## Testing
 

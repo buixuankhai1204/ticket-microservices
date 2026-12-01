@@ -39,6 +39,7 @@ fn booking_at(status: BookingStatus, created_at: DateTime<Utc>) -> Booking {
         seats(1),
         status,
         None,
+        None,
         created_at,
         created_at,
     )
@@ -188,4 +189,42 @@ async fn the_reaper_claims_only_stale_pending_bookings_oldest_first_and_skips_lo
     assert_eq!(claimed_first.unwrap().unwrap().id, oldest.id);
     assert_eq!(claimed_second.unwrap().unwrap().id, older.id);
     assert!(claimed_third.unwrap().is_none());
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_hold_keeps_counting_toward_the_seat_limit_and_is_claimed_only_once_it_expired() {
+    let fx = fixture().await;
+    let now = Utc::now();
+    let mut booking = Booking::request(Uuid::new_v4(), Uuid::new_v4(), seats(3)).unwrap();
+    fx.store(&booking).await;
+    booking.hold(now, ChronoDuration::minutes(10)).unwrap();
+    let mut tx = fx.transactor.begin().await.unwrap();
+    fx.repo.update_status(&mut tx, &booking).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let held_seats = fx
+        .repo
+        .lock_held_seat_count(&mut tx, booking.user_id, booking.event_id)
+        .await
+        .unwrap();
+    let early = fx.repo.claim_oldest_expired_hold(&mut tx, now).await;
+    let due = fx
+        .repo
+        .claim_oldest_expired_hold(&mut tx, now + ChronoDuration::minutes(11))
+        .await
+        .unwrap()
+        .unwrap();
+    let not_overdue = fx.repo.count_stuck(&mut tx, 3600, 60).await.unwrap();
+
+    assert_eq!(held_seats, 3);
+    assert!(early.unwrap().is_none());
+    assert_eq!(due.id, booking.id);
+    assert_eq!(due.status, BookingStatus::Held);
+    assert_eq!(
+        due.hold_expires_at.map(|at| at.timestamp_micros()),
+        booking.hold_expires_at.map(|at| at.timestamp_micros())
+    );
+    assert_eq!(not_overdue, 0);
 }

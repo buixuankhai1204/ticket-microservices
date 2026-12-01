@@ -50,6 +50,7 @@ async fn main() {
         consumer_max_attempts: env_parse("KAFKA_CONSUMER_MAX_ATTEMPTS", 20),
         pending_timeout_secs: env_parse("BOOKING_PENDING_TIMEOUT", 120),
         reaper_interval_secs: env_parse("BOOKING_REAPER_INTERVAL", 30),
+        hold_timeout_secs: env_parse("BOOKING_HOLD_TIMEOUT", 600),
     };
     let reaper_interval_secs = config.reaper_interval_secs;
     let health_interval_secs: u64 = env_parse("BOOKING_HEALTH_INTERVAL", 60);
@@ -57,8 +58,8 @@ async fn main() {
     let metrics_pool = pool.clone();
     let application = App::new(pool, config);
 
-    let confirm_consumer = application
-        .confirm_consumer()
+    let hold_consumer = application
+        .hold_consumer()
         .expect("failed to create SeatReserved consumer");
     let cancel_consumer = application
         .cancel_consumer()
@@ -74,7 +75,7 @@ async fn main() {
 
     let shutdown = CancellationToken::new();
     let background_tasks = vec![
-        tokio::spawn(confirm_consumer.run(shutdown.clone())),
+        tokio::spawn(hold_consumer.run(shutdown.clone())),
         tokio::spawn(cancel_consumer.run(shutdown.clone())),
         tokio::spawn(reaper.run(shutdown.clone(), Duration::from_secs(reaper_interval_secs))),
         tokio::spawn(run_booking_health_reporter(

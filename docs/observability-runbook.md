@@ -257,10 +257,11 @@ transaction by design, so an empty `outbox_events` table does **not** mean event
 | 5 | Seat was reserved | `docker compose exec -T postgres-event psql -U event_service -d event_service -c "SELECT * FROM seat_reservations WHERE booking_id='<booking-id>'"` shows `held` |
 | 6 | `SeatReserved` / `SeatReservationFailed` is on `seat_reservation.events` | same console-consumer command, topic `seat_reservation.events` |
 | 7 | booking-service consumed it | `docker compose logs booking-service 2>&1 \| grep <booking-id>` shows `saga event processed` with `span.aggregate_id` equal to the booking id; group lag `booking-service-SeatReserved` is `0` |
-| 8 | Row is final | step 1 again: `confirmed`, or `cancelled` with a `failure_reason` |
+| 8 | Row moved on | step 1 again: `held` until the owner confirms, then `confirmed`; or `cancelled` with a `failure_reason` |
 
 `failure_reason = reservation_timeout` means the booking-service reaper cancelled it because no
-reply arrived within the pending timeout (120 s by default).
+reply arrived within the pending timeout (120 s by default); `hold_expired` means the owner did
+not confirm within the hold period (600 s by default).
 
 ## 6. Alert playbooks
 
@@ -375,10 +376,11 @@ this.
 ### Bookings stuck pending (page)
 
 `bookings_stuck_pending` is above zero for 2 minutes: pending bookings older than the timeout
-plus two reaper intervals. The reaper should have cancelled them.
+plus two reaper intervals, or holds expired more than two intervals ago. The reaper should have
+cancelled them.
 
 1. List them:
-   `SELECT id, created_at FROM bookings WHERE status='pending' AND created_at < now() - interval '120 seconds'`.
+   `SELECT id, status, created_at, hold_expires_at FROM bookings WHERE (status='pending' AND created_at < now() - interval '120 seconds') OR (status='held' AND hold_expires_at < now())`.
 2. Is the reaper alive: `docker compose logs booking-service | grep -E 'reaper (started|tick)|cancelled stale'`.
 3. If the reaper is alive and the rows stay pending, the cancel path is failing too: look for
    `ERROR` lines from it.
