@@ -81,7 +81,8 @@ k6 exits non-zero when a threshold fails; the summary is also written to
 - `dropped_iterations` above 0 means k6 ran out of VUs: the generator, or a slow stack, could not
   keep the arrival rate. Raise `STRESS_MAX_VUS` or lower `STRESS_RATE` before trusting latencies.
 - `saga_completion_time` is `POST /bookings` until `GET /bookings/{id}` shows `confirmed` or
-  `cancelled`. `saga_unresolved` counts bookings still `pending` after `STRESS_SAGA_TIMEOUT_S`.
+  `cancelled`; the scenario confirms a booking as soon as it is `held`. `saga_unresolved` counts
+  bookings in neither final state after `STRESS_SAGA_TIMEOUT_S`.
 - `bookings_cancelled{reason:seat_unavailable}` is the expected loser in `contention`; in `soak`
   any cancellation fails the run.
 - `bookings_over_limit` counts `409` answers from the 10-seat limit. They do not fail a run, but a

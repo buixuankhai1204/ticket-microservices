@@ -14,6 +14,10 @@ pub enum BookingError {
     SeatLimitReached { limit: usize, held: i64 },
     #[error("booking is already in a terminal state")]
     AlreadyTerminal,
+    #[error("the seats are not reserved yet")]
+    NotAwaitingConfirmation,
+    #[error("the seat hold has expired")]
+    HoldExpired,
     #[error("invalid pagination parameters")]
     InvalidPagination,
     #[error("unknown booking status {0:?}")]

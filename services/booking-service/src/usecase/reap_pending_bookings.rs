@@ -1,9 +1,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use chrono::Utc;
 use tokio_util::sync::CancellationToken;
 
-use crate::domain::{BookingCancelled, BookingError, DomainEvent, REASON_RESERVATION_TIMEOUT};
+use crate::domain::{
+    BookingCancelled, BookingError, DomainEvent, REASON_HOLD_EXPIRED, REASON_RESERVATION_TIMEOUT,
+};
 use crate::platform::port::{BookingRepository, Transactor};
 
 pub struct ReapPendingBookingsUseCase {
@@ -34,17 +37,28 @@ impl ReapPendingBookingsUseCase {
         while reaped < self.max_per_tick {
             let mut tx = self.transactor.begin().await?;
 
-            let claimed = self
+            let stale = self
                 .booking_repository
                 .claim_oldest_stale_pending(&mut tx, self.pending_timeout_secs)
                 .await?;
 
-            let Some(mut booking) = claimed else {
-                tx.commit().await?;
-                break;
+            let (booking, reason) = if let Some(mut booking) = stale {
+                booking.cancel(REASON_RESERVATION_TIMEOUT)?;
+                (booking, REASON_RESERVATION_TIMEOUT)
+            } else {
+                let now = Utc::now();
+                let expired = self
+                    .booking_repository
+                    .claim_oldest_expired_hold(&mut tx, now)
+                    .await?;
+                let Some(booking) = expired.and_then(|mut b| b.expire_hold(now).then_some(b))
+                else {
+                    tx.commit().await?;
+                    break;
+                };
+                (booking, REASON_HOLD_EXPIRED)
             };
 
-            booking.cancel(REASON_RESERVATION_TIMEOUT)?;
             self.booking_repository
                 .update_status(&mut tx, &booking)
                 .await?;
@@ -54,7 +68,7 @@ impl ReapPendingBookingsUseCase {
                 booking.user_id,
                 booking.event_id,
                 booking.seat_ids.clone(),
-                REASON_RESERVATION_TIMEOUT.to_string(),
+                reason.to_string(),
                 booking.updated_at,
             ));
             self.booking_repository
@@ -86,7 +100,7 @@ impl ReapPendingBookingsUseCase {
                 }
                 _ = ticker.tick() => match self.reap_tick().await {
                     Ok(0) => {}
-                    Ok(n) => tracing::info!(reaped = n, "cancelled stale pending bookings"),
+                    Ok(n) => tracing::info!(reaped = n, "cancelled stale bookings and expired holds"),
                     Err(e) => tracing::error!(err = %e, "booking reaper tick failed"),
                 },
             }
@@ -121,6 +135,8 @@ mod tests {
                 j.note("claim");
                 Ok(queue.next())
             });
+        repo.expect_claim_oldest_expired_hold()
+            .returning(|_, _| Ok(None));
         let j = journal.clone();
         repo.expect_update_status()
             .withf(|_, b| {
@@ -194,5 +210,37 @@ mod tests {
 
         let claims = journal.steps().iter().filter(|s| *s == "claim").count();
         assert_eq!((reaped, claims), (2, 2));
+    }
+
+    #[tokio::test]
+    async fn an_expired_hold_is_cancelled_and_published_as_hold_expired() {
+        let journal = Journal::default();
+        let mut booking = stale_booking();
+        booking
+            .hold(
+                Utc::now() - chrono::TimeDelta::minutes(11),
+                chrono::TimeDelta::minutes(10),
+            )
+            .unwrap();
+        let mut repo = MockBookingRepository::new();
+        repo.expect_claim_oldest_stale_pending()
+            .returning(|_, _| Ok(None));
+        let mut holds = vec![booking].into_iter();
+        repo.expect_claim_oldest_expired_hold()
+            .returning(move |_, _| Ok(holds.next()));
+        repo.expect_update_status()
+            .withf(|_, b| b.failure_reason.as_deref() == Some(REASON_HOLD_EXPIRED))
+            .times(1)
+            .returning(|_, _| Ok(()));
+        repo.expect_write_outbox()
+            .withf(|_, e| {
+                matches!(e, DomainEvent::BookingCancelled(c) if c.reason == REASON_HOLD_EXPIRED)
+            })
+            .times(1)
+            .returning(|_, _| Ok(()));
+
+        let reaped = reaper(&journal, repo, 100).reap_tick().await.unwrap();
+
+        assert_eq!(reaped, 1);
     }
 }

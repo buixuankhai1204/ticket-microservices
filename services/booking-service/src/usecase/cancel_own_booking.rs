@@ -94,7 +94,9 @@ mod tests {
     async fn cancelling_a_confirmed_booking_publishes_once_and_a_repeat_publishes_nothing() {
         let mut stored =
             Booking::request(Uuid::new_v4(), Uuid::new_v4(), vec![Uuid::new_v4()]).unwrap();
-        stored.confirm().unwrap();
+        let now = Utc::now();
+        stored.hold(now, chrono::TimeDelta::minutes(10)).unwrap();
+        stored.confirm(now).unwrap();
 
         let (cancelled, journal) = cancel(stored).await;
 

@@ -133,10 +133,22 @@ curl -i -X POST "$GATEWAY_URL/api/v1/products/events/00000000-0000-0000-0000-000
   -d '{"delta": -4, "reason": "damaged"}'
 ```
 
+### Confirm a held booking
+
+`booking-routes`: 300 req/min, JWT required. A booking whose seats are reserved is `held` for
+10 minutes (`hold_expires_at`, `hold_seconds_remaining`). Expected status: `200` (also when already
+confirmed), `401`, `404`, `409` while `pending`, after the hold expired, or when cancelled.
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/confirm" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
 ### Place a product order (requires a confirmed booking)
 
 `product-order-routes`: 300 req/min, JWT required. `booking_id` must be one of the caller's
-bookings that booking-service has confirmed (`GET /api/v1/bookings/{id}` shows `confirmed`);
+bookings that is confirmed (`POST /api/v1/bookings/{id}/confirm` on a `held` booking, after which
+`GET /api/v1/bookings/{id}` shows `confirmed`);
 product-service learns about confirmed bookings from `BookingConfirmed`, so ordering a split second
 after confirmation can answer `409 booking not confirmed`; retry. Prices and names come from the event
 menu, never from the request. At most 20 distinct items, quantity 1 to 10 each (configurable).

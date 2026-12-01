@@ -1,8 +1,8 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use uuid::Uuid;
 
 use super::errors::BookingError;
-use super::events::REASON_USER_CANCELLED;
+use super::events::{REASON_HOLD_EXPIRED, REASON_USER_CANCELLED};
 
 pub const MAX_SEATS_PER_USER_PER_EVENT: usize = 10;
 pub const MAX_SEATS_PER_BOOKING: usize = MAX_SEATS_PER_USER_PER_EVENT;
@@ -10,6 +10,7 @@ pub const MAX_SEATS_PER_BOOKING: usize = MAX_SEATS_PER_USER_PER_EVENT;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BookingStatus {
     Pending,
+    Held,
     Confirmed,
     Cancelled,
 }
@@ -18,6 +19,7 @@ impl BookingStatus {
     pub fn as_str(&self) -> &'static str {
         match self {
             BookingStatus::Pending => "pending",
+            BookingStatus::Held => "held",
             BookingStatus::Confirmed => "confirmed",
             BookingStatus::Cancelled => "cancelled",
         }
@@ -26,6 +28,7 @@ impl BookingStatus {
     pub fn parse(raw: &str) -> Result<Self, BookingError> {
         match raw {
             "pending" => Ok(BookingStatus::Pending),
+            "held" => Ok(BookingStatus::Held),
             "confirmed" => Ok(BookingStatus::Confirmed),
             "cancelled" => Ok(BookingStatus::Cancelled),
             other => Err(BookingError::InvalidStatus(other.to_string())),
@@ -41,6 +44,7 @@ pub struct Booking {
     pub seat_ids: Vec<Uuid>,
     pub status: BookingStatus,
     pub failure_reason: Option<String>,
+    pub hold_expires_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -72,6 +76,7 @@ impl Booking {
             seat_ids,
             status: BookingStatus::Pending,
             failure_reason: None,
+            hold_expires_at: None,
             created_at: now,
             updated_at: now,
         })
@@ -85,6 +90,7 @@ impl Booking {
         seat_ids: Vec<Uuid>,
         status: BookingStatus,
         failure_reason: Option<String>,
+        hold_expires_at: Option<DateTime<Utc>>,
         created_at: DateTime<Utc>,
         updated_at: DateTime<Utc>,
     ) -> Self {
@@ -95,21 +101,59 @@ impl Booking {
             seat_ids,
             status,
             failure_reason,
+            hold_expires_at,
             created_at,
             updated_at,
         }
     }
 
-    pub fn confirm(&mut self) -> Result<(), BookingError> {
+    pub fn hold(&mut self, now: DateTime<Utc>, ttl: TimeDelta) -> Result<(), BookingError> {
         match self.status {
             BookingStatus::Pending => {
-                self.status = BookingStatus::Confirmed;
-                self.updated_at = Utc::now();
+                self.status = BookingStatus::Held;
+                self.hold_expires_at = Some(now + ttl);
+                self.updated_at = now;
                 Ok(())
             }
-            BookingStatus::Confirmed => Ok(()),
+            BookingStatus::Held | BookingStatus::Confirmed => Ok(()),
             BookingStatus::Cancelled => Err(BookingError::AlreadyTerminal),
         }
+    }
+
+    pub fn confirm(&mut self, now: DateTime<Utc>) -> Result<bool, BookingError> {
+        match self.status {
+            BookingStatus::Held if self.hold_expired(now) => Err(BookingError::HoldExpired),
+            BookingStatus::Held => {
+                self.status = BookingStatus::Confirmed;
+                self.hold_expires_at = None;
+                self.updated_at = now;
+                Ok(true)
+            }
+            BookingStatus::Confirmed => Ok(false),
+            BookingStatus::Pending => Err(BookingError::NotAwaitingConfirmation),
+            BookingStatus::Cancelled => Err(BookingError::AlreadyTerminal),
+        }
+    }
+
+    pub fn expire_hold(&mut self, now: DateTime<Utc>) -> bool {
+        if self.status != BookingStatus::Held || !self.hold_expired(now) {
+            return false;
+        }
+        self.status = BookingStatus::Cancelled;
+        self.failure_reason = Some(REASON_HOLD_EXPIRED.to_string());
+        self.hold_expires_at = None;
+        self.updated_at = now;
+        true
+    }
+
+    pub fn hold_seconds_remaining(&self, now: DateTime<Utc>) -> Option<i64> {
+        self.hold_expires_at
+            .map(|expires_at| (expires_at - now).num_seconds().max(0))
+    }
+
+    fn hold_expired(&self, now: DateTime<Utc>) -> bool {
+        self.hold_expires_at
+            .is_none_or(|expires_at| now >= expires_at)
     }
 
     pub fn ensure_within_seat_limit(&self, seats_already_held: i64) -> Result<(), BookingError> {
@@ -129,14 +173,16 @@ impl Booking {
         }
         self.status = BookingStatus::Cancelled;
         self.failure_reason = Some(REASON_USER_CANCELLED.to_string());
+        self.hold_expires_at = None;
         self.updated_at = now;
         true
     }
 
     pub fn cancel(&mut self, reason: impl Into<String>) -> Result<(), BookingError> {
         match self.status {
-            BookingStatus::Pending => {
+            BookingStatus::Pending | BookingStatus::Held => {
                 self.status = BookingStatus::Cancelled;
+                self.hold_expires_at = None;
                 self.failure_reason = Some(reason.into());
                 self.updated_at = Utc::now();
                 Ok(())
@@ -157,6 +203,14 @@ mod tests {
 
     fn pending() -> Booking {
         Booking::request(Uuid::new_v4(), Uuid::new_v4(), seats(1)).unwrap()
+    }
+
+    fn confirmed_booking() -> Booking {
+        let now = Utc::now();
+        let mut booking = pending();
+        booking.hold(now, TimeDelta::minutes(10)).unwrap();
+        booking.confirm(now).unwrap();
+        booking
     }
 
     #[test]
@@ -183,18 +237,36 @@ mod tests {
     }
 
     #[test]
-    fn confirm_is_idempotent_and_refuses_a_cancelled_booking() {
-        let mut booking = pending();
-        booking.confirm().unwrap();
-        booking.confirm().unwrap();
-        assert_eq!(booking.status, BookingStatus::Confirmed);
+    fn a_hold_can_be_confirmed_until_the_instant_it_expires_and_not_after() {
+        let now = Utc::now();
+        let ttl = TimeDelta::minutes(10);
+        let last_moment = now + ttl - TimeDelta::milliseconds(1);
 
-        let mut cancelled = pending();
-        cancelled.cancel("seat_unavailable").unwrap();
+        let mut booking = pending();
         assert!(matches!(
-            cancelled.confirm().unwrap_err(),
-            BookingError::AlreadyTerminal
+            booking.confirm(now),
+            Err(BookingError::NotAwaitingConfirmation)
         ));
+        booking.hold(now, ttl).unwrap();
+        booking.hold(now + ttl, ttl).unwrap();
+        assert_eq!(booking.hold_expires_at, Some(now + ttl));
+        assert_eq!(booking.hold_seconds_remaining(now), Some(600));
+        assert_eq!(booking.hold_seconds_remaining(now + ttl + ttl), Some(0));
+
+        let mut late = booking.clone();
+        assert!(!late.expire_hold(last_moment));
+        assert!(matches!(
+            late.confirm(now + ttl),
+            Err(BookingError::HoldExpired)
+        ));
+        assert!(late.expire_hold(now + ttl));
+        assert_eq!(late.failure_reason.as_deref(), Some("hold_expired"));
+        assert_eq!(late.hold_expires_at, None);
+
+        assert!(booking.confirm(last_moment).unwrap());
+        assert!(!booking.confirm(now + ttl).unwrap());
+        assert!(!booking.expire_hold(now + ttl));
+        assert_eq!(booking.status, BookingStatus::Confirmed);
     }
 
     #[test]
@@ -205,8 +277,7 @@ mod tests {
         assert_eq!(booking.status, BookingStatus::Cancelled);
         assert_eq!(booking.failure_reason.as_deref(), Some("seat_unavailable"));
 
-        let mut confirmed = pending();
-        confirmed.confirm().unwrap();
+        let mut confirmed = confirmed_booking();
         assert!(matches!(
             confirmed.cancel("too_late").unwrap_err(),
             BookingError::AlreadyTerminal
@@ -228,10 +299,11 @@ mod tests {
     #[test]
     fn an_owner_can_cancel_a_pending_or_confirmed_booking_but_a_cancelled_one_keeps_its_reason() {
         for confirmed in [false, true] {
-            let mut booking = pending();
-            if confirmed {
-                booking.confirm().unwrap();
-            }
+            let mut booking = if confirmed {
+                confirmed_booking()
+            } else {
+                pending()
+            };
 
             assert!(booking.cancel_by_owner(Utc::now()));
             assert_eq!(booking.status, BookingStatus::Cancelled);

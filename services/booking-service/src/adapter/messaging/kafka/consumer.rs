@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 
 use crate::domain::{BookingError, SeatReservationFailed, SeatReserved};
-use crate::usecase::{CancelBookingUseCase, ConfirmBookingUseCase};
+use crate::usecase::{CancelBookingUseCase, HoldBookingUseCase};
 
 pub enum HandlerError {
     Transient(String),
@@ -306,13 +306,13 @@ fn header_str<'a>(msg: &'a BorrowedMessage<'a>, key: &str) -> Option<&'a str> {
         .and_then(|v| std::str::from_utf8(v).ok())
 }
 
-pub struct ConfirmBookingHandler {
-    use_case: Arc<ConfirmBookingUseCase>,
+pub struct HoldBookingHandler {
+    use_case: Arc<HoldBookingUseCase>,
     group: String,
 }
 
-impl ConfirmBookingHandler {
-    pub fn new(use_case: Arc<ConfirmBookingUseCase>, group_suffix: &str) -> Self {
+impl HoldBookingHandler {
+    pub fn new(use_case: Arc<HoldBookingUseCase>, group_suffix: &str) -> Self {
         Self {
             use_case,
             group: format!("booking-service-SeatReserved{group_suffix}"),
@@ -321,7 +321,7 @@ impl ConfirmBookingHandler {
 }
 
 #[async_trait]
-impl SagaHandler for ConfirmBookingHandler {
+impl SagaHandler for HoldBookingHandler {
     type Event = SeatReserved;
 
     fn group_id(&self) -> &str {

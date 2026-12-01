@@ -178,8 +178,18 @@ async fn the_binary_migrates_its_database_and_seat_outcomes_over_kafka_settle_bo
 
     service
         .api
-        .wait_for_status(&token, confirm_id, "confirmed")
+        .wait_for_status(&token, confirm_id, "held")
         .await;
+    let (confirmed, _) = service
+        .api
+        .send(
+            reqwest::Method::POST,
+            &format!("/api/v1/bookings/{confirm_id}/confirm"),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(confirmed, 200);
     let cancelled = service
         .api
         .wait_for_status(&token, cancel_id, "cancelled")

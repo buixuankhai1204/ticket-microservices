@@ -5,6 +5,7 @@ use uuid::Uuid;
 pub const REASON_SEAT_UNAVAILABLE: &str = "seat_unavailable";
 pub const REASON_RESERVATION_TIMEOUT: &str = "reservation_timeout";
 pub const REASON_USER_CANCELLED: &str = "user_cancelled";
+pub const REASON_HOLD_EXPIRED: &str = "hold_expired";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BookingRequested {

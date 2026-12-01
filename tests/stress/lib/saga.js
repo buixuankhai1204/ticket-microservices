@@ -1,6 +1,6 @@
 import { check, sleep } from 'k6';
 import { num } from './config.js';
-import { createBooking, getBooking } from './api.js';
+import { createBooking, getBooking, confirmBooking } from './api.js';
 import {
   sagaCompletion,
   bookingsConfirmed,
@@ -32,6 +32,10 @@ function awaitOutcome(token, bookingId, startedAt) {
       const booking = res.json();
       if (TERMINAL.indexOf(booking.status) !== -1) {
         return { booking, elapsedMs: Date.now() - startedAt };
+      }
+      if (booking.status === 'held') {
+        const confirmed = confirmBooking(token, bookingId);
+        check(confirmed, { 'held booking confirmed with 200': (r) => r.status === 200 });
       }
     }
     sleep(POLL_INTERVAL_S);

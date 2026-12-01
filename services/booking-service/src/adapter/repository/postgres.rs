@@ -23,6 +23,7 @@ struct BookingRow {
     seat_ids: Vec<Uuid>,
     status: String,
     failure_reason: Option<String>,
+    hold_expires_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -38,6 +39,7 @@ impl TryFrom<BookingRow> for Booking {
             row.seat_ids,
             BookingStatus::parse(&row.status)?,
             row.failure_reason,
+            row.hold_expires_at,
             row.created_at,
             row.updated_at,
         ))
@@ -73,7 +75,7 @@ impl BookingRepository for PostgresBookingRepository {
     ) -> Result<Booking, BookingError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, BookingRow>(
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, created_at, updated_at \
+            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, created_at, updated_at \
              FROM bookings WHERE id = $1 AND user_id = $2",
         )
         .bind(id)
@@ -91,7 +93,7 @@ impl BookingRepository for PostgresBookingRepository {
         let conn = tx.conn();
         self.fetch_booking(
             conn,
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, created_at, updated_at \
+            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, created_at, updated_at \
              FROM bookings WHERE id = $1 FOR UPDATE",
             id,
         )
@@ -106,7 +108,7 @@ impl BookingRepository for PostgresBookingRepository {
     ) -> Result<Booking, BookingError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, BookingRow>(
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, created_at, updated_at \
+            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, created_at, updated_at \
              FROM bookings WHERE id = $1 AND user_id = $2 FOR UPDATE",
         )
         .bind(id)
@@ -135,7 +137,7 @@ impl BookingRepository for PostgresBookingRepository {
 
         sqlx::query_scalar::<_, i64>(
             "SELECT COALESCE(sum(cardinality(seat_ids)), 0)::BIGINT FROM bookings \
-             WHERE user_id = $1 AND event_id = $2 AND status IN ('pending', 'confirmed')",
+             WHERE user_id = $1 AND event_id = $2 AND status IN ('pending', 'held', 'confirmed')",
         )
         .bind(user_id)
         .bind(event_id)
@@ -151,7 +153,7 @@ impl BookingRepository for PostgresBookingRepository {
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, BookingRow>(
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, created_at, updated_at \
+            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, created_at, updated_at \
              FROM bookings \
              WHERE status = 'pending' AND created_at < now() - make_interval(secs => $1) \
              ORDER BY created_at \
@@ -159,6 +161,28 @@ impl BookingRepository for PostgresBookingRepository {
              LIMIT 1",
         )
         .bind(older_than_secs as f64)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(database_error)?;
+
+        row.map(Booking::try_from).transpose()
+    }
+
+    async fn claim_oldest_expired_hold(
+        &self,
+        tx: &mut Tx,
+        now: DateTime<Utc>,
+    ) -> Result<Option<Booking>, BookingError> {
+        let conn = tx.conn();
+        let row = sqlx::query_as::<_, BookingRow>(
+            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, created_at, updated_at \
+             FROM bookings \
+             WHERE status = 'held' AND hold_expires_at <= $1 \
+             ORDER BY hold_expires_at \
+             FOR UPDATE SKIP LOCKED \
+             LIMIT 1",
+        )
+        .bind(now)
         .fetch_optional(&mut *conn)
         .await
         .map_err(database_error)?;
@@ -181,17 +205,20 @@ impl BookingRepository for PostgresBookingRepository {
         .map_err(database_error)
     }
 
-    async fn count_stuck_pending(
+    async fn count_stuck(
         &self,
         tx: &mut Tx,
-        older_than_secs: i64,
+        pending_older_than_secs: i64,
+        hold_overdue_secs: i64,
     ) -> Result<i64, BookingError> {
         let conn = tx.conn();
         sqlx::query_scalar::<_, i64>(
             "SELECT count(*) FROM bookings \
-             WHERE status = 'pending' AND created_at < now() - make_interval(secs => $1)",
+             WHERE (status = 'pending' AND created_at < now() - make_interval(secs => $1)) \
+                OR (status = 'held' AND hold_expires_at < now() - make_interval(secs => $2))",
         )
-        .bind(older_than_secs as f64)
+        .bind(pending_older_than_secs as f64)
+        .bind(hold_overdue_secs as f64)
         .fetch_one(&mut *conn)
         .await
         .map_err(database_error)
@@ -211,7 +238,7 @@ impl BookingRepository for PostgresBookingRepository {
             .map_err(database_error)?;
 
         let rows = sqlx::query_as::<_, BookingRow>(
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, created_at, updated_at \
+            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, created_at, updated_at \
              FROM bookings WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3",
         )
         .bind(user_id)
@@ -252,10 +279,12 @@ impl BookingRepository for PostgresBookingRepository {
     async fn update_status(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError> {
         let conn = tx.conn();
         sqlx::query(
-            "UPDATE bookings SET status = $1, failure_reason = $2, updated_at = $3 WHERE id = $4",
+            "UPDATE bookings SET status = $1, failure_reason = $2, hold_expires_at = $3, updated_at = $4 \
+             WHERE id = $5",
         )
         .bind(booking.status.as_str())
         .bind(&booking.failure_reason)
+        .bind(booking.hold_expires_at)
         .bind(booking.updated_at)
         .bind(booking.id)
         .execute(&mut *conn)

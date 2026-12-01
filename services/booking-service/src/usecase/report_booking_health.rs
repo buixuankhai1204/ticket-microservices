@@ -12,6 +12,7 @@ pub struct ReportBookingHealthUseCase {
     transactor: Arc<dyn Transactor>,
     booking_repository: Arc<dyn BookingRepository>,
     stuck_after_secs: i64,
+    hold_grace_secs: i64,
 }
 
 impl ReportBookingHealthUseCase {
@@ -19,11 +20,13 @@ impl ReportBookingHealthUseCase {
         transactor: Arc<dyn Transactor>,
         booking_repository: Arc<dyn BookingRepository>,
         stuck_after_secs: i64,
+        hold_grace_secs: i64,
     ) -> Self {
         Self {
             transactor,
             booking_repository,
             stuck_after_secs,
+            hold_grace_secs,
         }
     }
 
@@ -35,7 +38,7 @@ impl ReportBookingHealthUseCase {
             .await?;
         let stuck_pending = self
             .booking_repository
-            .count_stuck_pending(&mut tx, self.stuck_after_secs)
+            .count_stuck(&mut tx, self.stuck_after_secs, self.hold_grace_secs)
             .await?;
         tx.commit().await?;
 

@@ -9,7 +9,7 @@ synchronous service-to-service calls.
 |---|---|---|---|
 | [`user-service`](services/user-service) | Rust / axum | 8081 | register, login, profile, list — publishes `UserCreated` / `UserLoggedIn` |
 | [`event-service`](services/event-service) | Go | 8082 | events, seat layouts, performers — paginated reads |
-| [`booking-service`](services/booking-service) | Rust / axum | 8083 | create, list, get and cancel bookings (10 seats per user per event) — publishes `BookingRequested`, drives the seat-reservation saga |
+| [`booking-service`](services/booking-service) | Rust / axum | 8083 | create, list, get, confirm and cancel bookings (10-minute seat hold, 10 seats per user per event) — publishes `BookingRequested`, drives the seat-reservation saga |
 | [`analytics-service`](services/analytics-service) | Go | 8084 | consumes saga events into read models |
 | [`web`](web) | TypeScript / React | 8080 | the web app, served by Kong at <http://localhost:8000> |
 
@@ -181,6 +181,10 @@ curl -s -X POST http://localhost:8000/api/v1/bookings \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"seat_ids":["<a seat uuid from the events response>"]}'
 
+# Once the booking is "held", confirm it within 10 minutes
+curl -s -X POST http://localhost:8000/api/v1/bookings/<booking id>/confirm \
+  -H "Authorization: Bearer <token>"
+
 # Cancel your booking and free its seats
 curl -s -X POST http://localhost:8000/api/v1/bookings/<booking id>/cancel \
   -H "Authorization: Bearer $TOKEN"
@@ -351,8 +355,8 @@ one.
   topology (would need ≥3 brokers and `replication-factor: 3`).
 - The seat-reservation saga is **wired end to end**: `booking-service` publishes
   `BookingRequested` → `event-service` reserves the seats and publishes
-  `SeatReserved` / `SeatReservationFailed` → `booking-service` confirms or
-  compensates (`BookingConfirmed` / `BookingCancelled`) → `event-service` finalizes
+  `SeatReserved` / `SeatReservationFailed` → `booking-service` holds the booking
+  for the owner to confirm, or compensates (`BookingConfirmed` / `BookingCancelled`) → `event-service` finalizes
   or releases the seats, and `analytics-service` projects the outcome into
   `booking_outcomes`. Two stuck-saga checks back it up — `booking-service` cancels
   a booking stranded in `pending` past `BOOKING_PENDING_TIMEOUT`, `event-service`
