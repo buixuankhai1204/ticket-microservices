@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { holdDeadline } from '../model/hold';
 import { bookingKeys, getBooking, type Booking } from './bookings';
 
 export const FOLLOW_FOR_MS = 3 * 60_000;
@@ -8,9 +9,14 @@ function pollDelay(answers: number): number {
   return Math.min(1_000 * 1.5 ** answers, 5_000);
 }
 
+function holdPollDelay(booking: Booking, receivedAt: number): number {
+  const untilExpiry = holdDeadline(booking, receivedAt) - Date.now();
+  return Math.min(Math.max(untilExpiry + 1_000, 5_000), 30_000);
+}
+
 export function useFollowedBooking(
   bookingId: string,
-  onSettled?: (booking: Booking) => void,
+  onStatusChange?: (booking: Booking) => void,
 ) {
   const client = useQueryClient();
   const [round, setRound] = useState(0);
@@ -22,16 +28,20 @@ export function useFollowedBooking(
     queryFn: async ({ signal, queryKey }) => {
       const booking = await getBooking(bookingId, signal);
       const before = client.getQueryData<Booking>(queryKey);
-      if (before?.status === 'pending' && booking.status !== 'pending') {
+      if (before && before.status !== booking.status) {
         void client.invalidateQueries({ queryKey: bookingKeys.lists });
-        onSettled?.(booking);
+        onStatusChange?.(booking);
       }
       return booking;
     },
-    refetchInterval: ({ state }) =>
-      !stopped && state.data?.status === 'pending'
+    refetchInterval: ({ state }) => {
+      if (state.data?.status === 'held') {
+        return holdPollDelay(state.data, state.dataUpdatedAt);
+      }
+      return !stopped && state.data?.status === 'pending'
         ? pollDelay(state.dataUpdateCount)
-        : false,
+        : false;
+    },
   });
 
   const pending = query.data?.status === 'pending';

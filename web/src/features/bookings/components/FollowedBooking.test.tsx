@@ -36,13 +36,16 @@ describe('FollowedBooking', () => {
     'follows a pending booking until it is %s',
     async (status, reason, message) => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
-      const onSettled = vi.fn();
+      const onStatusChange = vi.fn();
       const calls = answerWith(
         testBooking(),
         testBooking({ status, failure_reason: reason }),
       );
       renderWithClient(
-        <FollowedBooking bookingId="booking-1" onSettled={onSettled} />,
+        <FollowedBooking
+          bookingId="booking-1"
+          onStatusChange={onStatusChange}
+        />,
       );
       expect(await screen.findByText('Reserving your seats…')).toBeVisible();
 
@@ -51,7 +54,7 @@ describe('FollowedBooking', () => {
       await wait(30_000);
 
       expect(calls.count).toBe(2);
-      expect(onSettled).toHaveBeenCalledOnce();
+      expect(onStatusChange).toHaveBeenCalledOnce();
     },
   );
 
@@ -74,5 +77,60 @@ describe('FollowedBooking', () => {
     await wait(11_000);
 
     expect(calls.count).toBeGreaterThan(askedWhileFollowing + 1);
+  });
+
+  it('counts a hold down and confirms the booking', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const onStatusChange = vi.fn();
+    const expiresAt = Date.now() + 600_000;
+    server.use(
+      http.get('*/api/v1/bookings/booking-1', () =>
+        HttpResponse.json(
+          testBooking({
+            status: 'held',
+            hold_seconds_remaining: Math.floor(
+              (expiresAt - Date.now()) / 1_000,
+            ),
+          }),
+        ),
+      ),
+      http.post('*/api/v1/bookings/booking-1/confirm', () =>
+        HttpResponse.json(testBooking({ status: 'confirmed' })),
+      ),
+    );
+    renderWithClient(
+      <FollowedBooking bookingId="booking-1" onStatusChange={onStatusChange} />,
+    );
+    expect(await screen.findByRole('timer')).toHaveTextContent(
+      /^(10:00|9:59)$/,
+    );
+
+    await wait(61_000);
+    expect(screen.getByRole('timer')).toHaveTextContent(/^8:5\d$/);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(screen.getByRole('button', { name: 'Confirm booking' }));
+
+    expect(await screen.findByText('Your booking is confirmed.')).toBeVisible();
+    expect(onStatusChange).toHaveBeenCalledOnce();
+  });
+
+  it('closes an expired hold and follows it until the booking is cancelled', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    answerWith(
+      testBooking({ status: 'held', hold_seconds_remaining: 3 }),
+      testBooking({ status: 'cancelled', failure_reason: 'hold_expired' }),
+    );
+    renderWithClient(<FollowedBooking bookingId="booking-1" />);
+    await screen.findByRole('timer');
+
+    await wait(3_500);
+    expect(screen.getByText(/seat hold has expired/)).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Confirm booking' }),
+    ).toBeDisabled();
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+
+    await wait(5_000);
+    expect(await screen.findByText(/hold ran out/)).toBeVisible();
   });
 });

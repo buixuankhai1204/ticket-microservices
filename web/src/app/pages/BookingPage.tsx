@@ -30,7 +30,7 @@ export function BookingPage() {
       <FollowedBooking
         key={bookingId}
         bookingId={bookingId}
-        onSettled={seatsChanged}
+        onStatusChange={seatsChanged}
       >
         {(booking) => (
           <>
