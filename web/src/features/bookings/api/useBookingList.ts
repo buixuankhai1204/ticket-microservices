@@ -17,7 +17,9 @@ export function useBookingList(offset: number) {
     placeholderData: keepPreviousData,
     staleTime: 0,
     refetchInterval: ({ state }) =>
-      state.data?.data.some((booking) => booking.status === 'pending')
+      state.data?.data.some(
+        ({ status }) => status === 'pending' || status === 'held',
+      )
         ? PENDING_REFRESH_MS
         : false,
   });

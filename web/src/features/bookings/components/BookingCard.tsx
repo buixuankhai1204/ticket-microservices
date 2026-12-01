@@ -27,6 +27,11 @@ export function BookingCard({ booking, date, title, venue }: BookingCardProps) {
           {formatDateTime(booking.created_at)}
         </p>
         <BookingBadge status={booking.status} />
+        {booking.status === 'held' && booking.hold_expires_at && (
+          <p className="text-sm font-medium text-amber-900">
+            Confirm by {formatDateTime(booking.hold_expires_at)}
+          </p>
+        )}
       </div>
       <Link
         to={`/bookings/${booking.id}`}

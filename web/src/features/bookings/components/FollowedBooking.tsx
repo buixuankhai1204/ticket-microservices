@@ -9,23 +9,24 @@ import { BookingStatus } from './BookingStatus';
 
 interface FollowedBookingProps {
   bookingId: string;
-  onSettled?: (booking: Booking) => void;
+  onStatusChange?: (booking: Booking) => void;
   children?: (booking: Booking) => ReactNode;
 }
 
 export function FollowedBooking({
   bookingId,
-  onSettled,
+  onStatusChange,
   children,
 }: FollowedBookingProps) {
   const {
     data: booking,
+    dataUpdatedAt,
     error,
     isPending,
     stoppedFollowing,
     followAgain,
     refetch,
-  } = useFollowedBooking(bookingId, onSettled);
+  } = useFollowedBooking(bookingId, onStatusChange);
 
   if (isPending) {
     return <LoadingState label="Loading the booking" />;
@@ -43,6 +44,8 @@ export function FollowedBooking({
       {error && <ErrorState error={error} onRetry={() => refetch()} />}
       <BookingStatus
         booking={booking}
+        receivedAt={dataUpdatedAt}
+        onConfirmed={onStatusChange}
         stoppedFollowing={stoppedFollowing}
         onCheckAgain={followAgain}
       />

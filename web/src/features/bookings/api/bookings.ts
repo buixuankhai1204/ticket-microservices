@@ -5,8 +5,10 @@ export const bookingSchema = z.object({
   id: z.string(),
   event_id: z.string(),
   seat_ids: z.array(z.string()),
-  status: z.enum(['pending', 'confirmed', 'cancelled']),
+  status: z.enum(['pending', 'held', 'confirmed', 'cancelled']),
   failure_reason: z.string().nullish(),
+  hold_expires_at: z.string().nullish(),
+  hold_seconds_remaining: z.number().nullish(),
   created_at: z.string(),
 });
 
@@ -34,6 +36,13 @@ export function getBooking(bookingId: string, signal?: AbortSignal) {
   return request(`/bookings/${encodeURIComponent(bookingId)}`, {
     schema: bookingSchema,
     signal,
+  });
+}
+
+export function confirmBooking(bookingId: string) {
+  return request(`/bookings/${encodeURIComponent(bookingId)}/confirm`, {
+    method: 'POST',
+    schema: bookingSchema,
   });
 }
 

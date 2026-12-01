@@ -3,6 +3,7 @@ import type { Booking } from '../api/bookings';
 
 const endings = {
   pending: { label: 'Confirmed', current: 1 },
+  held: { label: 'Confirmation', current: 2 },
   confirmed: { label: 'Confirmed', current: 2 },
   cancelled: { label: 'Cancelled', current: 2 },
 } as const;

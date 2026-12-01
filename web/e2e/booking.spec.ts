@@ -66,7 +66,7 @@ test('register, book, order an add-on and cancel', async ({
     await second.close();
   });
 
-  await test.step('book two seats and reach confirmed', async () => {
+  await test.step('hold two seats and confirm them', async () => {
     await page.goto('/');
     await page
       .getByRole('region', { name: 'All events' })
@@ -76,9 +76,9 @@ test('register, book, order an add-on and cancel', async ({
     await seat(2).click();
     await expect(page.getByText('Total for 2 seats: $50.00')).toBeVisible();
     await page.getByRole('button', { name: 'Book 2 seats' }).click();
-    await expect(page.getByText('Your booking is confirmed.')).toBeVisible(
-      SAGA,
-    );
+    await expect(page.getByRole('timer')).toBeVisible(SAGA);
+    await page.getByRole('button', { name: 'Confirm booking' }).click();
+    await expect(page.getByText('Your booking is confirmed.')).toBeVisible();
     await expect(page.getByText('Floor, row 1, seat 2')).toBeVisible();
   });
   const bookingUrl = page.url();
