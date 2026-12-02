@@ -69,8 +69,6 @@ func AccessLog(log logger.Logger) Middleware {
 				"path", r.URL.Path,
 				"status", rec.status,
 				"duration_ms", time.Since(start).Milliseconds(),
-				"remote_addr", r.RemoteAddr,
-				"user_agent", r.UserAgent(),
 			)
 		})
 	}
