@@ -133,6 +133,9 @@ Kong container.
 - `HOST_BIND_IP` does the same for everything else. Leave it unset on any network you do
   not fully trust, and change the default passwords first.
 
+Run `scripts/check-default-passwords.sh` before starting a stack with either address widened: it
+reads `.env` and exits non-zero, naming each password still at its default.
+
 ## Quick start
 
 ```bash
