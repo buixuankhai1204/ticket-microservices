@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { parseAmount } from '@/shared/lib/amount';
 
-export const MAX_STOCK = 1_000_000;
+const MAX_STOCK = 1_000_000;
 
 const product = z.string().min(1, 'Choose a product.');
 

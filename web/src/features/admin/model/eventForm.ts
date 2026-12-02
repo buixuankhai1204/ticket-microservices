@@ -3,7 +3,7 @@ import { parseAmount } from '@/shared/lib/amount';
 import { SEAT_CURRENCY } from '@/shared/lib/seatCurrency';
 import { countSeats } from './seatCount';
 
-export const EVENT_LIMITS = {
+const EVENT_LIMITS = {
   seats: 200_000,
   bodyBytes: 1_048_576,
   name: 200,

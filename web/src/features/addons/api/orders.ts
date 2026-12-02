@@ -12,7 +12,7 @@ const orderItemSchema = z.object({
   line_total_minor: z.number().int(),
 });
 
-export const orderSchema = z.object({
+const orderSchema = z.object({
   id: z.string(),
   booking_id: z.string(),
   ticketed_event_id: z.string(),
