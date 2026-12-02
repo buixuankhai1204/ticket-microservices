@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { OutboxEvent } from './outbox-event.js';
 import type { CancelReason, ProductOrder } from './product-order.js';
 
-export const PRODUCT_ORDER_AGGREGATE = 'product_order';
+const PRODUCT_ORDER_AGGREGATE = 'product_order';
 
 function identity(order: ProductOrder, eventId: string) {
   return {

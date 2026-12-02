@@ -17,13 +17,6 @@ const UNIQUE_MESSAGES: Record<string, string> = {
   product_orders_one_placed_per_booking: 'order already exists for booking',
 };
 
-export function sqlState(error: unknown): string | undefined {
-  if (error instanceof QueryFailedError) {
-    return (error.driverError as PgDriverError | undefined)?.code;
-  }
-  return undefined;
-}
-
 export function translateDbError(error: unknown): unknown {
   if (error instanceof DomainError) {
     return error;

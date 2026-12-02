@@ -2,13 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { ProductNotAvailableError, ValidationError } from './errors.js';
 import type { OrderLimits } from './order-limits.js';
 
-export const ORDER_STATUSES = ['placed', 'cancelled'] as const;
+const ORDER_STATUSES = ['placed', 'cancelled'] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
-export const CANCEL_REASONS = [
-  'customer_cancelled',
-  'booking_cancelled',
-] as const;
+const CANCEL_REASONS = ['customer_cancelled', 'booking_cancelled'] as const;
 export type CancelReason = (typeof CANCEL_REASONS)[number];
 
 export interface RequestedLine {

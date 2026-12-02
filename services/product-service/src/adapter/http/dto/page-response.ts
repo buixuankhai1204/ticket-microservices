@@ -1,6 +1,6 @@
 import type { Page, Pagination } from '../../../domain/pagination.js';
 
-export interface PaginationResponse {
+interface PaginationResponse {
   limit: number;
   offset: number;
   total: number;

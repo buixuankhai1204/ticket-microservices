@@ -14,7 +14,7 @@ import { classifyFailure } from './failure-classifier.js';
 
 const HEARTBEAT_SLICE_MS = 3000;
 
-export class ConsumerStoppedError extends Error {
+class ConsumerStoppedError extends Error {
   constructor() {
     super('consumer is shutting down');
     this.name = 'ConsumerStoppedError';
