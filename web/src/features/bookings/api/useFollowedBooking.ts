@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { holdDeadline } from '../model/hold';
 import { bookingKeys, getBooking, type Booking } from './bookings';
 
-export const FOLLOW_FOR_MS = 3 * 60_000;
+const FOLLOW_FOR_MS = 3 * 60_000;
 
 function pollDelay(answers: number): number {
   return Math.min(1_000 * 1.5 ** answers, 5_000);

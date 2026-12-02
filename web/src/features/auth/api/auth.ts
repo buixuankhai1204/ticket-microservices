@@ -4,12 +4,12 @@ import { ApiError } from '@/shared/api/errors';
 import { request } from '@/shared/api/http';
 import { sessionStore } from '@/shared/session/sessionStore';
 
-export interface Credentials {
+interface Credentials {
   email: string;
   password: string;
 }
 
-export async function login(credentials: Credentials) {
+async function login(credentials: Credentials) {
   let serverTime: number | undefined;
   const { token } = await request('/auth/login', {
     method: 'POST',
@@ -24,7 +24,7 @@ export async function login(credentials: Credentials) {
   return { token, serverTime };
 }
 
-export async function signIn(credentials: Credentials): Promise<void> {
+async function signIn(credentials: Credentials): Promise<void> {
   const { token, serverTime } = await login(credentials);
   if (!sessionStore.signIn(token, serverTime)) {
     throw new ApiError({
@@ -38,7 +38,7 @@ export function useSignIn() {
   return useMutation({ mutationFn: signIn });
 }
 
-export function register(credentials: Credentials) {
+function register(credentials: Credentials) {
   return request('/auth/register', {
     method: 'POST',
     body: credentials,
@@ -47,7 +47,7 @@ export function register(credentials: Credentials) {
   });
 }
 
-export async function createAccount(
+async function createAccount(
   credentials: Credentials,
 ): Promise<{ signedIn: boolean }> {
   await register(credentials);

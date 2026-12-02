@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router';
 
-export function readOffset(value: string | null): number {
+function readOffset(value: string | null): number {
   const offset = Number(value);
   return Number.isSafeInteger(offset) && offset > 0 ? offset : 0;
 }

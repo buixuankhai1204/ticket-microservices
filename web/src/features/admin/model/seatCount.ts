@@ -11,7 +11,7 @@ export interface ExceptionDraft {
   change: 'remove' | 'price';
 }
 
-export function wholeNumber(text: string): number {
+function wholeNumber(text: string): number {
   return /^\d+$/.test(text.trim()) ? Number(text) : 0;
 }
 

@@ -1,7 +1,7 @@
 import type { MenuItem } from '../api/menu';
 
 export const MAX_ORDER_LINES = 20;
-export const MAX_PER_ITEM = 10;
+const MAX_PER_ITEM = 10;
 
 export type Cart = Readonly<Record<string, number>>;
 
@@ -10,7 +10,7 @@ export interface CartLine {
   quantity: number;
 }
 
-export function maxQuantity(item: MenuItem): number {
+function maxQuantity(item: MenuItem): number {
   return item.in_stock ? Math.min(MAX_PER_ITEM, item.stock_available) : 0;
 }
 

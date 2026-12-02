@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const pageInfoSchema = z.object({
+const pageInfoSchema = z.object({
   limit: z.number().int(),
   offset: z.number().int(),
   total: z.number().int(),
