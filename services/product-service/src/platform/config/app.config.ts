@@ -100,7 +100,7 @@ const envSchema = z
     }
   });
 
-export function loadConfig(env: NodeJS.ProcessEnv) {
+function loadConfig(env: NodeJS.ProcessEnv) {
   const parsed = envSchema.safeParse(env);
   if (!parsed.success) {
     const issues = parsed.error.issues
