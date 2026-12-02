@@ -25,15 +25,8 @@ func (uc *FinalizeSeatUseCase) Execute(ctx context.Context, ev domain.BookingCon
 	}
 	defer tx.Rollback(ctx)
 
-	already, err := uc.repo.MarkEventProcessed(ctx, tx, ev.ID)
-	if err != nil {
-		return false, err
-	}
-	if already {
-		if err := tx.Commit(ctx); err != nil {
-			return false, &domain.RepositoryError{Err: err}
-		}
-		return true, nil
+	if already, err := claimEvent(ctx, uc.repo, tx, ev.ID); err != nil || already {
+		return already, err
 	}
 
 	res, err := uc.repo.LockSeatReservation(ctx, tx, ev.BookingID)
