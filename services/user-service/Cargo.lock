@@ -3014,9 +3014,9 @@ dependencies = [
 
 [[package]]
 name = "pact_consumer"
-version = "1.4.11"
+version = "1.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c9994e4aa15b2e1e069045e26f1540f58b897265cda56bec53c71e4e16170f5a"
+checksum = "43f969c7f793a80cd522402512a41cebb0629691465c537d65a77cae7f8f3d1f"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3085,9 +3085,9 @@ dependencies = [
 
 [[package]]
 name = "pact_mock_server"
-version = "2.2.6"
+version = "2.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d1509049d1f5e961c0e8a7f309c68b56d955368ffe9cd62c7cabdf7b0833096"
+checksum = "4cedfd2ca85fac0ed83bedaf7278e99e74e5c68ca6a7a0baead8056cd50a2a0f"
 dependencies = [
  "anyhow",
  "bytes",
@@ -3116,9 +3116,9 @@ dependencies = [
 
 [[package]]
 name = "pact_models"
-version = "1.3.17"
+version = "1.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f437b635e0db2900c10be4b4f3688e370f5fff5ec3c87b6013e8aed1c5311683"
+checksum = "ca917436386ad36aab9e32d3f1748890b35486847a87240f48f9ae94782844d2"
 dependencies = [
  "anyhow",
  "ariadne",
@@ -3157,9 +3157,9 @@ dependencies = [
 
 [[package]]
 name = "pact_verifier"
-version = "1.6.0"
+version = "1.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38b37c9126fd5d4c3d10851fc56ad5fb3e643d600220aeca9f57dda1c2659600"
+checksum = "f7e5fbbe965d1a344b452962a0fdc02cee32bb394079cfb58b147c96826898e8"
 dependencies = [
  "ansi_term",
  "anyhow",
