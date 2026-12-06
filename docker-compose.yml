@@ -518,7 +518,7 @@ services:
   # --group.filter matches the <service>-<EventType> group naming (skips the
   # ticket-connect worker group); --topic.filter keeps just the saga topics + DLQs.
   kafka-exporter:
-    image: danielqsj/kafka-exporter:v1.11.0
+    image: danielqsj/kafka-exporter:v1.12.0
     command:
       - "--kafka.server=kafka:9092"
       - "--kafka.version=3.7.0"
