@@ -2,6 +2,7 @@ pub mod entities;
 pub mod errors;
 pub mod events;
 pub mod pagination;
+pub mod seat_lock;
 
 pub use entities::{Booking, BookingStatus};
 pub use errors::BookingError;
@@ -11,3 +12,4 @@ pub use events::{
     REASON_USER_CANCELLED,
 };
 pub use pagination::{Pagination, DEFAULT_LIMIT};
+pub use seat_lock::{SeatLock, SeatLockError, SeatLockOutcome};

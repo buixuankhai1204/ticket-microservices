@@ -453,7 +453,8 @@ from source, not by curling that live endpoint — ask before changing that.
 Tests follow github.com/buixuankhai1204/testing-in-microservices: six types, **unit tests next
 to the code and one file per other type in the service's `tests/` folder** (`integration_repository`,
 `integration_kafka`, `component_in_process`, `component_out_of_process`, `contract_consumer`,
-`e2e`, with shared helpers in `tests/common`).
+`e2e`, with shared helpers in `tests/common`; `booking-service` adds `integration_seat_lock` for
+its Redis adapter).
 
 | Type | Real | Faked | Run |
 |---|---|---|---|
