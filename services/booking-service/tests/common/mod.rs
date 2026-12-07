@@ -22,6 +22,7 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::{Connection, PgConnection, PgPool, Row};
 use testcontainers_modules::kafka::apache::{Kafka, KAFKA_PORT};
 use testcontainers_modules::postgres::Postgres;
+use testcontainers_modules::redis::{Redis, REDIS_PORT};
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 use testcontainers_modules::testcontainers::ImageExt;
 use tokio::sync::OnceCell;
@@ -32,6 +33,7 @@ pub const JWT_ISSUER: &str = "booking-test-issuer";
 static KEEP_ALIVE: Mutex<Vec<Box<dyn Any + Send>>> = Mutex::new(Vec::new());
 static POSTGRES_ADMIN_URL: OnceCell<String> = OnceCell::const_new();
 static KAFKA_BROKERS: OnceCell<String> = OnceCell::const_new();
+static REDIS_URL: OnceCell<String> = OnceCell::const_new();
 
 fn infra_runtime() -> &'static tokio::runtime::Handle {
     static HANDLE: OnceLock<tokio::runtime::Handle> = OnceLock::new();
@@ -71,6 +73,29 @@ async fn start_kafka() -> String {
     let port = node.get_host_port_ipv4(KAFKA_PORT).await.unwrap();
     KEEP_ALIVE.lock().unwrap().push(Box::new(node));
     format!("127.0.0.1:{port}")
+}
+
+async fn start_redis() -> String {
+    let node = Redis::default()
+        .with_tag("7.4-alpine")
+        .start()
+        .await
+        .expect("failed to start the Redis container (is Docker running?)");
+    let port = node.get_host_port_ipv4(REDIS_PORT).await.unwrap();
+    KEEP_ALIVE.lock().unwrap().push(Box::new(node));
+    format!("redis://127.0.0.1:{port}")
+}
+
+pub async fn redis_url() -> String {
+    REDIS_URL
+        .get_or_init(|| async {
+            if let Ok(url) = std::env::var("TEST_REDIS_URL") {
+                return url;
+            }
+            infra_runtime().spawn(start_redis()).await.unwrap()
+        })
+        .await
+        .clone()
 }
 
 pub async fn postgres_admin_url() -> String {

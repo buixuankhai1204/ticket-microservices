@@ -2,6 +2,7 @@
 
 > Status: **wired** ([§11](#11-next-actions)). This file is the contract that
 > `saga-consistency-reviewer` checks the implementation against.
+> The Redis seat lock in [§12](#12-redis-seat-lock-designed-not-wired) is **designed, not wired**.
 
 ## 1. Summary
 
@@ -630,3 +631,107 @@ Consumer-scaffolding status per step:
   and `seat_ids` are not projected (no columns). Adds `KAFKA_BOOKING_EVENTS_TOPIC`
   (config + compose). No new connector (analytics never publishes), no migration
   (`booking_outcomes` / `processed_events` already exist).
+
+## 12. Redis seat lock (designed, not wired)
+
+### 12.1 Purpose and limits
+
+Today two clients asking for the same seat both get `202`, and the loser learns it
+only from `SeatReservationFailed`. booking-service will take a short-lived lock per
+seat in Redis so the loser gets `409` from `POST /api/v1/bookings` instead.
+
+The lock is an early rejection, **not** the guarantee against overselling. That stays
+with the row locks in event-service (step 2) and with `bookings.hold_expires_at`.
+Correctness must not depend on a key existing, so a single Redis node is enough:
+no Redlock, no fencing token, no persistence requirement. No event, topic, consumer
+group or event-service change is involved.
+
+### 12.2 Key, port and operations
+
+- **Key:** `seat-hold:{<event_id>}:<seat_id>`. The braces are literal: they are a Redis
+  Cluster hash tag, so one booking's keys share a slot.
+- **Value:** the `booking_id` that owns the lock.
+- **Port:** `SeatLock` in `domain` (it names no infrastructure type), implemented in
+  `adapter/`. Called from use cases, never inside a DB transaction.
+
+| Operation | Behaviour |
+|---|---|
+| `acquire(event_id, seat_ids, booking_id, ttl)` | One Lua script: if any key holds another value, set nothing and report the seats as taken; otherwise `SET … PX` them all |
+| `extend(event_id, seat_ids, booking_id, ttl)` | `PEXPIRE` each key whose value is still `booking_id`; never creates a key |
+| `release(event_id, seat_ids, booking_id)` | `DEL` each key whose value is still `booking_id` |
+
+### 12.3 Lifetime
+
+| Moment | Use case | Lock action, always outside the transaction |
+|---|---|---|
+| Request | `CreateBooking` | `acquire` before `Begin`, TTL = `BOOKING_PENDING_TIMEOUT` + `BOOKING_HOLD_TIMEOUT` (12 min) |
+| Request rejected | `CreateBooking` | `release` if the seat limit check, a write or the commit fails |
+| `SeatReserved` | `HoldBooking` | after commit, `extend` to `hold_expires_at - now` + `BOOKING_REAPER_INTERVAL` |
+| `SeatReservationFailed` | `CancelBooking` | `release` after commit |
+| Pending timeout or hold expiry | `ReapPendingBookings` | `release` after each commit |
+| Owner cancels | `CancelOwnBooking` | `release` after commit |
+| Owner confirms | `ConfirmBooking` | none: the seats are sold, and the key lapses on its own |
+
+The hold stays 10 minutes. The key outlives it by one reaper interval so a new request
+is not let through before the reaper has cancelled the expired booking. The TTLs are
+derived from the existing settings, so there is no separate lock duration to keep in
+step with them.
+
+`release` and `extend` are best effort: a failure is logged and counted, and never
+fails the request or the Kafka message.
+
+### 12.4 Failure sequences
+
+| Case | Outcome |
+|---|---|
+| A requested seat is locked by another booking | `409`, no `bookings` row, no event, no key changed |
+| Redis is down, slow or out of memory at `acquire` | **Fail open**: create the booking as today and count it. The saga decides |
+| `acquire` times out after Redis applied it | Same as above; the keys carry this `booking_id`, so later `release` calls still remove them |
+| Process dies between `acquire` and commit | Orphan keys block those seats until the TTL ends (at most 12 min); no booking exists |
+| Process dies between commit and `release` | The key lingers until its TTL; a redelivered event is a `processed_events` no-op and does not retry it |
+| `extend` fails | The key keeps its original TTL and may lapse shortly before the hold does; a rival then gets `202` and `SeatReservationFailed` |
+| Redis restarts and loses every key | Behaviour returns to today's until new bookings lock again |
+| `release` runs before event-service has freed the seats | A new request passes the lock and may still get `SeatReservationFailed` |
+| A late `release` for an old booking | The value no longer matches, so the new owner's lock stays |
+
+### 12.5 API change
+
+`POST /api/v1/bookings` gains a second `409`. The web app currently reads every `409`
+as the 10-seat limit (`web/src/features/bookings/model/messages.ts`), so the response
+needs a machine-readable field:
+
+```json
+{ "error": "one or more seats are being held by another booking", "code": "seats_held" }
+```
+
+`code` is additive and present only on this response. The message does not say which
+booking or user holds the seat. The web app must handle it before or with the deploy
+that starts returning it.
+
+### 12.6 Configuration, infrastructure and observability
+
+- `REDIS_URL`: unset disables the lock. `SEAT_LOCK_TIMEOUT_MS` (default `100`) bounds
+  every call.
+- Compose: a `redis` service with a healthcheck, `maxmemory-policy noeviction` and no
+  published port. booking-service must start and serve without it, and `/readyz` must
+  not depend on it.
+- Metric: `seat_lock_operations_total{operation, outcome}` with `outcome` in
+  `ok` | `taken` | `error`. A rising `error` rate means requests are failing open.
+
+### 12.7 Tests required before it counts as wired
+
+- Integration, against a real Redis: all-or-nothing `acquire`; `release` and `extend`
+  leave another booking's key alone.
+- Use case: a taken seat opens no transaction; a failed commit releases; a lock error
+  still creates the booking.
+- On a running stack: the k6 contention scenario with Redis up, then stopped mid-run,
+  with no oversold seat either way; and the hold-expiry path end to end.
+
+### 12.8 Order of work
+
+1. Done, not yet called by any use case: Compose `redis`, the `SeatLock` port, the
+   adapter and its integration test (`tests/integration_seat_lock.rs`).
+2. The web app's handling of `code: "seats_held"`.
+3. `acquire` in `CreateBooking`, the `409`, API docs.
+4. `extend` and `release` on the other paths.
+5. Metrics, stack tests, then update the status line at the top of this file.
