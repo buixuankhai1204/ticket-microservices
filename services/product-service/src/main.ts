@@ -17,6 +17,7 @@ async function bootstrap(): Promise<void> {
   setupSwagger(app);
   const config = app.get<ConfigType<typeof appConfig>>(appConfig.KEY);
   connectKafkaConsumer(app, config);
+  await app.init();
   await app.startAllMicroservices();
   await app.listen(config.port, '0.0.0.0');
 }
