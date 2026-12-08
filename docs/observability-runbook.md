@@ -125,9 +125,10 @@ done
 docker compose exec -T kafka kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --all-groups
 docker compose exec -T kafka kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic booking.events.dlq
 ```
-Connectors `RUNNING`. Lag zero or falling, with a `CONSUMER-ID` on every row. DLQ offsets `0`
-(`topic:partition:end-offset`; use `seat_reservation.events.dlq`, `user.events.dlq` and
-`product_order.events.dlq` the same way).
+Connectors `RUNNING`. Lag zero or falling, with a `CONSUMER-ID` on every row. DLQ end offsets
+unchanged since the last check (`topic:partition:end-offset`; use `seat_reservation.events.dlq`,
+`user.events.dlq` and `product_order.events.dlq` the same way). A replay does not lower the end
+offset, so compare it with the previous value instead of expecting `0`.
 
 The two money invariants, straight from the database (the same queries the booking-service
 health reporter runs once a minute):
@@ -197,7 +198,7 @@ sum by (job, path, status) (rate(http_requests_total{job="booking-service"}[5m])
 db_pool_connections_in_use / db_pool_connections_max
 sum by (consumergroup, topic) (clamp_min(kafka_consumergroup_lag, 0))
 sum by (topic) (kafka_topic_partition_current_offset{topic=~".+[.]dlq"}
-              - kafka_topic_partition_oldest_offset{topic=~".+[.]dlq"})
+              - min_over_time(kafka_topic_partition_current_offset{topic=~".+[.]dlq"}[15m]))
 
 bookings_oversold_seats
 bookings_stuck_pending
@@ -309,9 +310,9 @@ latency climbs.
 
 `nodata` here means the `db_pool_*` series are absent; check the scrape target.
 
-### DLQ has messages (page)
+### New dead-lettered messages (page)
 
-A `<topic>.dlq` holds a message, so a saga step did not complete.
+A `<topic>.dlq` received a message in the last 15 minutes, so a saga step did not complete.
 
 1. Which topic: the alert label. Read the records with their diagnostic headers:
    ```bash
@@ -336,10 +337,13 @@ A `<topic>.dlq` holds a message, so a saga step did not complete.
    refuses a payload that spans lines. It also refuses a record with no `event_type` header,
    which includes records dead-lettered by the Go and Rust consumers before they kept headers:
    republish those by hand, adding `event_type` and `event_id`.
-5. The alert measures `log-end offset − oldest retained offset`, so it keeps firing until
-   retention drops the records, even after the fix. To clear it in a dev stack, delete the
-   records (`kafka-delete-records.sh` with offset `-1`, which means "up to the end") or recreate
-   the topic.
+5. The alert counts how far the DLQ's end offset rose in the last 15 minutes, so it resolves
+   15 minutes after the last new dead letter. An unreplayed message no longer keeps it on, and
+   replaying or deleting records does not resolve it sooner. A resolved alert therefore does not
+   mean the message was handled: replay it, or note why not, before closing the incident. A
+   replay that fails again is a new dead letter and counts again. A message dead-lettered while
+   `kafka-exporter` or Prometheus was down for longer than the window does not raise the alert, so
+   compare the end offsets (section 3) after such an outage.
 
 ### Consumer lag not draining (warning)
 
@@ -403,7 +407,7 @@ seats stay `reserved` until the missing event is applied. Nothing releases them 
    `SELECT id, status FROM bookings WHERE id = '<booking_id>'`.
 3. `confirmed` or `cancelled`: the matching event did not apply. Check the lag of the
    `event-service-*` groups and `booking.events.dlq`, fix the cause, and replay the record as
-   described under "DLQ has messages".
+   described under "New dead-lettered messages".
 4. Do not set seats to `available` by hand unless the booking is `cancelled` or does not exist.
 
 ### Debezium connector not running (page)
@@ -452,9 +456,11 @@ docker compose exec -T kafka kafka-console-producer.sh --bootstrap-server localh
   --topic seat_reservation.events <<< 'not-json'
 ```
 Expect: both booking-service consumer groups dead-letter it (it carries no `event_type` header),
-*DLQ has messages* fires, and `x-dlq-reason` is `parse: missing event_type header`. Practise
-the section 6 DLQ playbook, then delete the records to clear the alert.
-What you learn: poison versus transient versus permanent, and why the alert does not self-clear.
+*New dead-lettered messages* fires, and `x-dlq-reason` is `parse: missing event_type header`.
+Practise the section 6 DLQ playbook. The alert resolves on its own about 15 minutes after the
+last dead letter, while the records stay on the topic.
+What you learn: poison versus transient versus permanent, and why a resolved alert does not mean
+the message was handled.
 
 **Drill 4: lose the database.**
 `docker compose stop postgres-booking`, then send 20 requests to `/api/v1/bookings` in a loop.
@@ -474,7 +480,7 @@ What is accurate to say:
   Prometheus and shown on one provisioned Grafana dashboard.
 - There are nine alert rules. Three of them watch business invariants (no seat sold twice, no
   booking stuck pending, no seat hold stuck), not just CPU or errors. Four watch the asynchronous path that HTTP
-  metrics cannot see: DLQ depth, consumer lag, connector health and pool saturation.
+  metrics cannot see: new dead letters, consumer lag, connector health and pool saturation.
 - Every request has an id from the gateway through each service's JSON access log, and every
   consumed message is logged with its `event_id` and `aggregate_id`.
 - Delivery is at-least-once with an idempotent consumer, so a failure shows up as a retry, a
@@ -498,7 +504,7 @@ A 90-second answer to "how do you debug a failing distributed flow":
 
 Questions to be ready for:
 
-- *Why alert on DLQ depth and stuck-pending, not just 5xx?* Because the saga fails silently:
+- *Why alert on dead letters and stuck-pending, not just 5xx?* Because the saga fails silently:
   nothing returns an error to a caller, so only a state or queue signal can see it.
 - *Why is `path` a route pattern?* To keep metric cardinality bounded.
 - *Counter, gauge or histogram for each of these?* Requests and DLQ writes are counters, pool
@@ -515,7 +521,7 @@ Questions to be ready for:
 | No distributed tracing | `request_id` for HTTP, `aggregate_id` / `event_id` for the saga | Add OTel as described in the `add-observability` skill, including the `tracecontext` outbox column and a `traceparent` Kafka header |
 | No request id across Kafka | `aggregate_id` (the booking id) | Carry it in an outbox column and a Debezium header |
 | No log search | `docker compose logs … \| grep` / `jq` | Loki and Promtail in compose |
-| No consumer counters | lag and DLQ depth from `kafka-exporter`, and the log lines | `processed`, `retried`, `dead_lettered` counters per group |
+| No consumer counters | lag and DLQ offsets from `kafka-exporter`, and the log lines | `processed`, `retried`, `dead_lettered` counters per group |
 | No alert on `up == 0` | the targets check in section 3 | An alert rule on `up == 0`; today a dead service makes its own alerts go quiet |
 | Go services log every `/metrics` scrape | `grep -v /metrics` | Skip the quiet paths as the Rust and Node services do |
 

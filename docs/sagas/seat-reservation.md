@@ -239,8 +239,8 @@ Terminal: `bookings.status='confirmed'`, all `seat_ids` at `status='booked'`,
   client has been told so; un-confirming it is worse than a seat stuck in
   `reserved`. This is the **one point where the saga can settle partially
   inconsistent by design** — a `confirmed` booking whose seats are still
-  `reserved`, not `booked`. It is surfaced by the DLQ (a non-zero
-  `booking.events.dlq` depth alerts) and resolved by an operator (fix the seat
+  `reserved`, not `booked`. It is surfaced by the DLQ (a new record on
+  `booking.events.dlq` alerts) and resolved by an operator (fix the seat
   row, replay the DLQ message). The `seat_reservations` row stays `held`, and the
   stale-hold monitor (§7) reports it without releasing it, so the seats cannot be
   sold again.
