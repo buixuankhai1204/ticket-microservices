@@ -144,17 +144,22 @@ curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-0000000000
   -H "Authorization: Bearer $JWT_TOKEN"
 ```
 
-### Place a product order (requires a confirmed booking)
+### Place a product order (requires a held or confirmed booking)
 
 `product-order-routes`: 300 req/min, JWT required. `booking_id` must be one of the caller's
-bookings that is confirmed (`POST /api/v1/bookings/{id}/confirm` on a `held` booking, after which
-`GET /api/v1/bookings/{id}` shows `confirmed`);
-product-service learns about confirmed bookings from `BookingConfirmed`, so ordering a split second
-after confirmation can answer `409 booking not confirmed`; retry. Prices and names come from the event
+bookings that is `confirmed`, or `held` and still before its `hold_expires_at`
+(`GET /api/v1/bookings/{id}` shows both), so add-ons can be ordered before
+`POST /api/v1/bookings/{id}/confirm`. An order does not extend the hold. It stays `placed` when the
+booking is confirmed; if the booking is cancelled or the hold expires, it is then cancelled with
+`cancel_reason` `booking_cancelled` and its stock is returned.
+product-service learns about bookings from `BookingHeld` and `BookingConfirmed`, so ordering a split
+second after the seats are held can answer `409 booking not confirmed`; retry. Likewise, after a
+confirmation near the end of the hold it can answer `409 booking hold expired` until
+`BookingConfirmed` arrives; retry if the booking reads `confirmed`. Prices and names come from the event
 menu, never from the request. At most 20 distinct items, quantity 1 to 10 each (configurable).
 Expected status: `201`, `400` on invalid input (duplicate product, bad quantity, mixed currencies),
-`401`, `404` for someone else's booking, `409` for `booking not confirmed`, `booking cancelled`,
-`product not available`, `insufficient stock` or `order already exists for booking`.
+`401`, `404` for someone else's booking, `409` for `booking not confirmed`, `booking hold expired`,
+`booking cancelled`, `product not available`, `insufficient stock` or `order already exists for booking`.
 
 ```bash
 curl -i -X POST "$GATEWAY_URL/api/v1/product-orders" \
@@ -172,9 +177,15 @@ curl -i -X POST "$GATEWAY_URL/api/v1/product-orders" \
 ### List and read your product orders
 
 Owner-scoped and paginated (`limit` default 20, clamped to 100). Another user's order answers `404`.
+`product-order-routes`: 300 req/min, JWT required. The list takes an optional `booking_id` (UUID)
+that keeps only your orders for that booking, whatever their status; another user's booking id
+answers `200` with an empty `data` array.
+Expected status: `200`, `400` on an invalid `booking_id`, `limit`, `offset` or order id, `401`,
+`404` when reading an order that is not yours.
 
 ```bash
 curl -i "$GATEWAY_URL/api/v1/product-orders?limit=20&offset=0" -H "Authorization: Bearer $JWT_TOKEN"
+curl -i "$GATEWAY_URL/api/v1/product-orders?booking_id=00000000-0000-0000-0000-000000000000&limit=20&offset=0" -H "Authorization: Bearer $JWT_TOKEN"
 curl -i "$GATEWAY_URL/api/v1/product-orders/00000000-0000-0000-0000-000000000000" -H "Authorization: Bearer $JWT_TOKEN"
 ```
 

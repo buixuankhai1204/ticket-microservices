@@ -191,3 +191,4 @@ Changes after approval. Splitting a task or adding a fix task is recorded here; 
 requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
 
 - 2026-12-08, T4: also edits `docs/sagas/product-order.md` (held ordering is no longer planned) and `tests/integration-repository.spec.ts` (it asserts the temporary held refusal T3 added), and its Verify adds `npx vitest run --config vitest.config.integration.ts tests/integration-repository.spec.ts`. From T1's review, T1 also changed `src/platform/db/database-migrator.ts`. No requirement or diagram changes.
+- 2026-12-08, T7-fix (integration round 1): the diagram check found `docs/sagas/product-order.md` §7 wrong about a lost `BookingConfirmed`. The fix corrects it and the other stale prose the integration reviews listed in the two saga documents. Documentation only; no requirement or diagram changes.

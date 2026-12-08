@@ -250,21 +250,28 @@ and its reaper cancels the booking.
 | `PlaceProductOrder` (2) | order `placed`, stock decremented, `ProductOrderPlaced` | customer cancel, or `BookingCancelled` | `CancelProductOrder` (3 / 4): order `cancelled`, stock restored, `ProductOrderCancelled` | product-service | `cancelled` |
 | analytics projections (5a/5b) | read-model rows | — | none: read-only terminal step, rebuilt by DLQ replay | analytics-service | — |
 
-A rejected placement (5.1–5.6) needs no compensation: it rolls back before anything is committed.
+A rejected placement (5.1–5.6 and 5.12) needs no compensation: it rolls back before anything is committed.
 
 ## 7. Stuck-saga policy
 
 There is **no non-terminal state** to get stuck in. An order is `placed` or `cancelled`; it is never
 `pending`, so there is no reaper and no timeout. The only waits are:
 
-- The client waiting for the projection (5.1): bounded by Debezium plus consumer latency (sub-second in
-  the dev stack); the client retries a `409 booking not confirmed`.
-- A projection missing, or left at `held`, because `BookingConfirmed` was dead-lettered: a visible,
-  alertable condition (`dlq-depth`), resolved by replaying the DLQ record. There is no auto-heal.
-- A `held` row whose `BookingConfirmed` or `BookingCancelled` never arrives takes no new order after
-  `hold_expires_at`, so nothing needs a reaper here. booking-service still expires the booking itself. An
-  order already placed on that row stays `placed`, with its stock taken, until the missing
-  `BookingCancelled` is replayed.
+- The client waiting for the projection (5.1, 5.12): bounded by Debezium plus consumer latency
+  (sub-second in the dev stack). The web app retries `409 booking not confirmed`, and also
+  `409 booking hold expired` on a booking it knows is confirmed, a few times with growing waits. It does
+  not retry `booking hold expired` on a held booking.
+- A dead-lettered `BookingConfirmed`: the booking stays `confirmed` in booking-service, whose reaper
+  claims only `pending` and `held` bookings, so it is never expired. Until the DLQ record is replayed,
+  the shop's row stays `held` and answers `409 booking hold expired` from `hold_expires_at` on, or there
+  is no row and it answers `409 booking not confirmed`. An order placed during the hold stays `placed`.
+- A dead-lettered `BookingCancelled`: the booking is already `cancelled` in booking-service, but the
+  shop's row keeps its earlier status. A `held` row takes new orders only until `hold_expires_at`, a
+  `confirmed` row keeps taking them, and an order already placed stays `placed`, with its stock taken,
+  until the record is replayed.
+
+Both dead-letter cases are visible and alertable (`dlq-depth`) and are resolved by replaying the record.
+There is no auto-heal and no reaper in product-service.
 
 What a client polling sees: `GET /api/v1/product-orders/{id}` returns the order with `status`
 (`placed` / `cancelled`); the `POST` itself answers synchronously with `201` or a `4xx`.
@@ -326,6 +333,33 @@ from `earliest` with auto-commit off and commit `offset + 1` only after the mess
   `GET /api/v1/product-orders` (owner-scoped, paginated, optional `?booking_id=`) and
   `GET /api/v1/product-orders/{id}` (owner-scoped, foreign order ⇒ `404`), `DELETE /api/v1/product-orders/{id}` (`200` with the order; idempotent; `404` if not
   the caller's).
+
+### Rolling back product-service
+
+The migrations stay applied, and the older code (from before held bookings) starts on that schema, but it
+does not understand a `held` row:
+
+- it accepts an order for one without checking the expiry;
+- it skips `BookingHeld`;
+- it handles `BookingConfirmed` with insert-if-absent and marks the event processed, so a `held` row
+  stays `held` for good. After rolling forward again, that confirmed booking gets
+  `409 booking hold expired` from `hold_expires_at` on. A replay cannot repair it, because the
+  `event_id` is already in `processed_events`.
+
+To avoid that, roll back in this order:
+
+1. Revert the web app. The older product-service answers `400` to `?booking_id=`.
+2. Revert booking-service, so that no new `BookingHeld` is written.
+3. Stop every product-service instance.
+4. On the product database: `DELETE FROM booking_refs WHERE status = 'held';`
+5. Start the older product-service image.
+
+A booking whose row was deleted is then answered `409 booking not confirmed` until its `BookingConfirmed`
+inserts it again. An order placed during the hold stays `placed`, and `BookingCancelled` still cancels it.
+A `BookingHeld` still in the topic is skipped.
+
+The delete has to run before the older code consumes anything. Once that code has consumed a booking's
+`BookingConfirmed`, deleting its `held` row leaves no row, and that event will not insert one again.
 
 ## 10. Choreography sanity check
 

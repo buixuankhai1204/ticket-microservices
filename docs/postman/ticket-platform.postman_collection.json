@@ -380,7 +380,7 @@
               "product-orders"
             ]
           },
-          "description": "JWT. 300 req/min. Needs a confirmed booking. 201, 400, 401, 404 (someone else's booking), 409 (booking not confirmed / cancelled, product not available, insufficient stock, order already exists).",
+          "description": "JWT. 300 req/min. Needs a confirmed booking, or a held one before its hold expires. 201, 400, 401, 404 (someone else's booking), 409 (booking not confirmed / hold expired / cancelled, product not available, insufficient stock, order already exists).",
           "body": {
             "mode": "raw",
             "raw": "{\n  \"booking_id\": \"00000000-0000-0000-0000-000000000000\",\n  \"items\": [\n    {\n      \"product_id\": \"00000000-0000-0000-0000-000000000001\",\n      \"quantity\": 2\n    },\n    {\n      \"product_id\": \"00000000-0000-0000-0000-000000000002\",\n      \"quantity\": 1\n    }\n  ]\n}"
@@ -416,10 +416,16 @@
               {
                 "key": "offset",
                 "value": "0"
+              },
+              {
+                "key": "booking_id",
+                "value": "00000000-0000-0000-0000-000000000000",
+                "description": "Optional booking UUID. Enable it to keep only your orders for that booking.",
+                "disabled": true
               }
             ]
           },
-          "description": "JWT. Owner-scoped, paginated."
+          "description": "JWT. 300 req/min. Owner-scoped, paginated. Optional booking_id filter; another user's booking id gives an empty page. 200, 400 (invalid booking_id, limit or offset), 401."
         },
         "response": []
       },
