@@ -189,3 +189,5 @@ deploy still follows product-service (design, Rollout).
 
 Changes after approval. Splitting a task or adding a fix task is recorded here; a change to a
 requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
+
+- 2026-12-08, T4: also edits `docs/sagas/product-order.md` (held ordering is no longer planned) and `tests/integration-repository.spec.ts` (it asserts the temporary held refusal T3 added), and its Verify adds `npx vitest run --config vitest.config.integration.ts tests/integration-repository.spec.ts`. From T1's review, T1 also changed `src/platform/db/database-migrator.ts`. No requirement or diagram changes.
