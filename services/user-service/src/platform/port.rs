@@ -192,8 +192,8 @@ pub trait SubscriptionRepository: Send + Sync {
         status: SubscriptionStatus,
     ) -> Result<(), UserError>;
 
-    /// Write a saga event into `outbox_events` (INSERT only, matching the
-    /// existing user-service behaviour). Debezium tails the WAL insert.
+    /// Write a saga event into `outbox_events` and delete the row again on the
+    /// same transaction. Debezium tails the WAL insert.
     async fn write_outbox(&self, tx: &mut Tx, event: &DomainEvent) -> Result<(), UserError>;
 }
 

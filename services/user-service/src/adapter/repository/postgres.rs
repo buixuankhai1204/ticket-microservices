@@ -112,7 +112,7 @@ impl UserRepository for PostgresUserRepository {
         .map_err(insert_user_err)?;
 
         for event in user.pending_events() {
-            insert_outbox(&mut *conn, event).await?;
+            publish_through_outbox(&mut *conn, event).await?;
         }
 
         Ok(())
@@ -155,11 +155,14 @@ impl UserRepository for PostgresUserRepository {
     }
 
     async fn write_outbox(&self, tx: &mut Tx, event: &DomainEvent) -> Result<(), UserError> {
-        insert_outbox(tx.conn(), event).await
+        publish_through_outbox(tx.conn(), event).await
     }
 }
 
-async fn insert_outbox(conn: &mut PgConnection, event: &DomainEvent) -> Result<(), UserError> {
+pub(super) async fn publish_through_outbox(
+    conn: &mut PgConnection,
+    event: &DomainEvent,
+) -> Result<(), UserError> {
     sqlx::query(
         "INSERT INTO outbox_events (id, aggregate_id, aggregate_type, event_type, payload) \
          VALUES ($1, $2, $3, $4, $5)",
@@ -172,6 +175,12 @@ async fn insert_outbox(conn: &mut PgConnection, event: &DomainEvent) -> Result<(
     .execute(&mut *conn)
     .await
     .map_err(repo_err)?;
+
+    sqlx::query("DELETE FROM outbox_events WHERE id = $1")
+        .bind(event.event_id())
+        .execute(&mut *conn)
+        .await
+        .map_err(repo_err)?;
 
     Ok(())
 }

@@ -196,7 +196,7 @@ async fn the_compiled_binary_migrates_serves_the_api_and_exits_cleanly_on_sigter
         .fetch_one(&db.pool)
         .await
         .unwrap();
-    assert_eq!(migrations, 11);
+    assert_eq!(migrations, 12);
 
     let account = service.api.signup().await;
     let (status, profile) = service
