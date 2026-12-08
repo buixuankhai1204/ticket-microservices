@@ -92,6 +92,11 @@ def main():
 
     problems = []
     present = headings(body)
+    if kind == "epic" and "how to approve" in present:
+        print("This epic PR is still at the spec stage, so it is not ready to merge.")
+        print("Approve the spec with /epic-run <epic id> in Claude Code instead of marking this PR ready or")
+        print("merging it: the agents build the epic on this branch and merge the PR when it is done.")
+        return 1
     for h in required:
         if h.lower() not in present:
             problems.append(f"missing section '## {h}'")
