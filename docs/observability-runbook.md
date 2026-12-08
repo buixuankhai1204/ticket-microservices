@@ -341,9 +341,12 @@ A `<topic>.dlq` received a message in the last 15 minutes, so a saga step did no
    15 minutes after the last new dead letter. An unreplayed message no longer keeps it on, and
    replaying or deleting records does not resolve it sooner. A resolved alert therefore does not
    mean the message was handled: replay it, or note why not, before closing the incident. A
-   replay that fails again is a new dead letter and counts again. A message dead-lettered while
+   replay that fails again is a new dead letter and counts again, but a further dead letter while
+   the alert is already firing for that topic is not a new firing. A message dead-lettered while
    `kafka-exporter` or Prometheus was down for longer than the window does not raise the alert, so
-   compare the end offsets (section 3) after such an outage.
+   compare the end offsets (section 3) after such an outage. The alert also stays silent when
+   Prometheus has no earlier sample for the topic (fresh or lost Prometheus data, or a dead letter
+   before the first scrape), so compare the end offsets then too.
 
 ### Consumer lag not draining (warning)
 
