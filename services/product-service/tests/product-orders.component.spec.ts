@@ -2,14 +2,17 @@ import { randomUUID } from 'node:crypto';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { parseBookingEvent } from '../src/adapter/messaging/kafka/booking-events.js';
 import { HandleBookingCancelledUseCase } from '../src/usecase/handle-booking-cancelled.usecase.js';
 import { RecordBookingConfirmedUseCase } from '../src/usecase/record-booking-confirmed.usecase.js';
+import { RecordBookingHeldUseCase } from '../src/usecase/record-booking-held.usecase.js';
 import { startTestApp, type TestApp } from './common/app.js';
 import { USER_ID, signToken } from './common/auth.js';
 import * as seed from './common/seed.js';
 
 let ctx: TestApp;
 let app: NestExpressApplication;
+let recordHeld: RecordBookingHeldUseCase;
 let recordConfirmed: RecordBookingConfirmedUseCase;
 let handleCancelled: HandleBookingCancelledUseCase;
 
@@ -22,6 +25,7 @@ function uniqueSuffix(): string {
 beforeAll(async () => {
   ctx = await startTestApp();
   app = ctx.app;
+  recordHeld = app.get(RecordBookingHeldUseCase);
   recordConfirmed = app.get(RecordBookingConfirmedUseCase);
   handleCancelled = app.get(HandleBookingCancelledUseCase);
 });
@@ -60,6 +64,60 @@ async function confirmBooking(
     ticketedEventId: eventId,
   });
   return bookingId;
+}
+
+async function consume(
+  eventType: string,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  const event = parseBookingEvent({
+    topic: 'booking.events',
+    partition: 0,
+    offset: '0',
+    key: String(payload.booking_id),
+    value: Buffer.from(JSON.stringify({ event_id: randomUUID(), ...payload })),
+    headers: { event_type: eventType },
+  });
+  switch (event.kind) {
+    case 'held':
+      await recordHeld.execute(event.input);
+      return;
+    case 'confirmed':
+      await recordConfirmed.execute(event.input);
+      return;
+    case 'cancelled':
+      await handleCancelled.execute(event.input);
+      return;
+    case 'skip':
+      throw new Error(`${eventType} was skipped`);
+  }
+}
+
+async function holdBooking(eventId: string, holdsForMs = 10 * 60_000) {
+  const booking = {
+    booking_id: randomUUID(),
+    user_id: USER_ID,
+    ticketed_event_id: eventId,
+  };
+  await consume('BookingHeld', {
+    ...booking,
+    hold_expires_at: new Date(Date.now() + holdsForMs).toISOString(),
+  });
+  return booking;
+}
+
+async function refStatus(bookingId: string): Promise<string> {
+  const rows = await ctx.db.query(
+    `SELECT status FROM booking_refs WHERE booking_id = $1`,
+    [bookingId],
+  );
+  return rows.rows[0].status;
+}
+
+async function getOrder(orderId: string) {
+  return request(app.getHttpServer())
+    .get(`/api/v1/product-orders/${orderId}`)
+    .set('Authorization', `Bearer ${await signToken(USER_ID)}`);
 }
 
 async function placeOrder(
@@ -400,5 +458,68 @@ describe('booking events', () => {
     ]);
     expect(blocked.status).toBe(409);
     expect(blocked.body).toEqual({ error: 'booking cancelled' });
+  });
+});
+
+describe('ordering during a seat hold', () => {
+  it('takes the order and keeps it when the booking is confirmed', async () => {
+    const menu = await seedMenu();
+    const booking = await holdBooking(menu.eventId);
+
+    const placed = await placeOrder(booking.booking_id, [
+      { product_id: menu.coffee, quantity: 2 },
+    ]);
+    expect(placed.status).toBe(201);
+    expect(placed.body).toMatchObject({ status: 'placed', total_minor: 900 });
+    expect(await stock(menu, menu.coffee)).toBe(8);
+
+    await consume('BookingConfirmed', booking);
+
+    expect(await refStatus(booking.booking_id)).toBe('confirmed');
+    expect((await getOrder(placed.body.id)).body.status).toBe('placed');
+    expect(await stock(menu, menu.coffee)).toBe(8);
+    expect(
+      (await publishedFor(booking.booking_id)).map((e) => e.event_type),
+    ).toEqual(['ProductOrderPlaced']);
+  });
+
+  it('refuses an expired hold without touching stock, until a confirmation arrives', async () => {
+    const menu = await seedMenu();
+    const booking = await holdBooking(menu.eventId, -1000);
+    const items = [{ product_id: menu.coffee, quantity: 2 }];
+
+    const late = await placeOrder(booking.booking_id, items);
+    expect(late.status).toBe(409);
+    expect(late.body).toEqual({ error: 'booking hold expired' });
+    expect(await stock(menu, menu.coffee)).toBe(10);
+    expect(await publishedFor(booking.booking_id)).toEqual([]);
+
+    await consume('BookingConfirmed', booking);
+    expect((await placeOrder(booking.booking_id, items)).status).toBe(201);
+  });
+
+  it('releases the order and its stock when the hold ends in a cancellation', async () => {
+    const menu = await seedMenu();
+    const booking = await holdBooking(menu.eventId);
+    const placed = await placeOrder(booking.booking_id, [
+      { product_id: menu.coffee, quantity: 3 },
+    ]);
+    expect(placed.status).toBe(201);
+    expect(await stock(menu, menu.coffee)).toBe(7);
+
+    await consume('BookingCancelled', { ...booking, reason: 'hold_expired' });
+
+    expect(await refStatus(booking.booking_id)).toBe('cancelled');
+    expect((await getOrder(placed.body.id)).body).toMatchObject({
+      status: 'cancelled',
+      cancel_reason: 'booking_cancelled',
+    });
+    expect(await stock(menu, menu.coffee)).toBe(10);
+    const events = await publishedFor(booking.booking_id);
+    expect(events.map((e) => e.event_type)).toEqual([
+      'ProductOrderPlaced',
+      'ProductOrderCancelled',
+    ]);
+    expect(events[1].payload.reason).toBe('booking_cancelled');
   });
 });
