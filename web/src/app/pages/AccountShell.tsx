@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 const benefits = [
   'Book up to 10 seats for an event.',
   'See whether each booking is confirmed.',
-  'Order food, drinks and more for a confirmed booking.',
+  'Order food, drinks and more with your booking.',
   'Cancel your own bookings and orders.',
 ];
 
