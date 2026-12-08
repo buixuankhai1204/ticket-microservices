@@ -231,8 +231,8 @@ beforeAll(async () => {
   }).compile();
   app = moduleRef.createNestApplication<NestExpressApplication>();
   connectKafkaConsumer(app, config);
-  await app.startAllMicroservices();
   await app.init();
+  await app.startAllMicroservices();
 });
 
 afterAll(async () => {
