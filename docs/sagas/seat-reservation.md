@@ -63,8 +63,8 @@ event being booked (named distinctly so it never collides with the saga
 | `SeatReserved` | `seat_reservation` | `seat_reservation.events` | `booking_id` | event-service (outbox/CDC) | `booking-service-SeatReserved` | **effectively-once** — drives `booking pending→held`; a duplicate would restart the hold period, a loss strands `pending`. Dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `reserved_at` string(RFC3339) |
 | `SeatReservationFailed` | `seat_reservation` | `seat_reservation.events` | `booking_id` | event-service (outbox/CDC) | `booking-service-SeatReservationFailed` | **effectively-once** — drives the `pending→cancelled` compensation; a duplicate would double-cancel / double-emit, a loss strands `pending`. Dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `reason` string (`seat_unavailable`\|`seat_not_found`\|`event_not_found`\|`event_ended`), `failed_at` string(RFC3339) |
 | `BookingHeld` | `booking` | `booking.events` | `booking_id` | booking-service (outbox/CDC) | `product-service-booking-events` (event-service and analytics-service skip it) | **effectively-once** — tells product-service the hold exists and when it ends; a duplicate is deduped on `event_id`, a loss only means no food or drink order can be placed for that booking until it is confirmed. | `event_id` uuid, `booking_id` uuid, `user_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `hold_expires_at` string(RFC3339), `occurred_at` string(RFC3339) |
-| `BookingConfirmed` | `booking` | `booking.events` | `booking_id` | booking-service (outbox/CDC) | `event-service-BookingConfirmed`, `analytics-service-BookingConfirmed` | **effectively-once** — event-service does `reserved→booked` (harmful if replayed); analytics inserts a `booking_outcomes` row under a `UNIQUE(booking_id)`. Both dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `user_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `occurred_at` string(RFC3339) |
-| `BookingCancelled` | `booking` | `booking.events` | `booking_id` | booking-service (outbox/CDC) | `event-service-BookingCancelled`, `analytics-service-BookingCancelled` | **effectively-once** — event-service releases the held seats (`reserved→available`); analytics inserts a `booking_outcomes` row under `UNIQUE(booking_id)`. Both dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `user_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `reason` string (`seat_unavailable`\|`reservation_timeout`\|`hold_expired`\|`user_cancelled`), `occurred_at` string(RFC3339) |
+| `BookingConfirmed` | `booking` | `booking.events` | `booking_id` | booking-service (outbox/CDC) | `event-service-BookingConfirmed`, `analytics-service-BookingConfirmed`, `product-service-booking-events` | **effectively-once** — event-service does `reserved→booked` (harmful if replayed); analytics inserts a `booking_outcomes` row under a `UNIQUE(booking_id)`; product-service records the booking as `confirmed` in `booking_refs`. All dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `user_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `occurred_at` string(RFC3339) |
+| `BookingCancelled` | `booking` | `booking.events` | `booking_id` | booking-service (outbox/CDC) | `event-service-BookingCancelled`, `analytics-service-BookingCancelled`, `product-service-booking-events` | **effectively-once** — event-service releases the held seats (`reserved→available`); analytics inserts a `booking_outcomes` row under `UNIQUE(booking_id)`; product-service records the booking as `cancelled` and cancels its placed orders, restoring stock. All dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `user_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `reason` string (`seat_unavailable`\|`reservation_timeout`\|`hold_expired`\|`user_cancelled`), `occurred_at` string(RFC3339) |
 
 No event in this saga is at-most-once: every one carries state and travels
 through the transactional outbox. If a best-effort "seats-selling-fast"
@@ -80,11 +80,12 @@ permanent domain rejections, and retry-exhausted messages go to
 `booking.events.dlq`. `seat_reservation.events` carries `SeatReserved` and
 `SeatReservationFailed` with the same rule.
 
-> Implementation note: `event-service` needs all three `booking.events` types and
+> Implementation note: `event-service` needs three of the four `booking.events` types and
 > `analytics-service` needs two, so each *could* run a single group that switches
-> on `event_type` instead of N ack-and-skip groups. The table above follows the
-> repo's established one-group-per-event-type precedent; collapsing is a valid
-> local choice as long as a poison message of one type cannot wedge the others.
+> on `event_type` instead of N ack-and-skip groups. Both follow the repo's
+> established one-group-per-event-type precedent; collapsing is a valid local
+> choice as long as a poison message of one type cannot wedge the others, and
+> `product-service` does run one group for the three types it needs.
 
 ## 4. Happy path
 
@@ -166,7 +167,7 @@ Terminal: `bookings.status='confirmed'`, all `seat_ids` at `status='booked'`,
   `status='cancelled'`.
 - **If the compensation itself fails:** a transient `RepositoryError` in
   CancelBooking → the `SeatReservationFailed` consumer does not commit, retries
-  in-process with capped jittered backoff up to `MAX_ATTEMPTS`; on exhaustion the
+  in-process with capped backoff up to `MAX_ATTEMPTS`; on exhaustion the
   message goes to `seat_reservation.events.dlq` and the offset is committed. The
   booking is then left in `pending` and is picked up by the booking-service
   reaper (§7), which re-drives the identical cancel path.
@@ -213,9 +214,11 @@ Terminal: `bookings.status='confirmed'`, all `seat_ids` at `status='booked'`,
 
 ### 5.4 booking-service `HoldBooking` transiently fails (DB/broker blip at step 3a)
 
-- **Fails at:** step 3a, on a `RepositoryError` (not a domain rejection).
+- **Fails at:** step 3a, on a transient repository error (§8). A permanent one goes to
+  `seat_reservation.events.dlq` at once, and the booking is then handled as when
+  retries are exhausted.
 - **Handling:** `booking-service-SeatReserved` does not commit the offset;
-  retries in-process with capped jittered backoff up to `MAX_ATTEMPTS`.
+  retries in-process with capped backoff up to `MAX_ATTEMPTS`.
   - Retry succeeds → booking `held`, happy path resumes.
   - Retries exhausted → message to `seat_reservation.events.dlq`, offset
     committed. The booking stays `pending`; the reaper (§7) cancels it →
@@ -383,23 +386,27 @@ explains why.
 All consumers follow the same engine contract (`analytics-service`'s
 `internal/adapter/messaging/kafka/consumer.go` is the reference): `FetchMessage` →
 handle → commit the offset only after the side-effect txn commits; `event_type`-
-header guard for ack-and-skip; retryable = the repository/transient error variant
-(`errors.As(&domain.RepositoryError)` in Go); capped jittered backoff to
+header guard for ack-and-skip; retryable is decided by the Postgres SQLSTATE
+(`40001`, `40P01`, `55P03`, `55006`, `53300`, `08xxx`, `57P01`/`57P02`/`57P03`), and a
+repository error with no database code at all is retryable too, while any other
+SQLSTATE and a domain rejection go to the DLQ at once; capped backoff to
 `MAX_ATTEMPTS` (`KAFKA_CONSUMER_MAX_ATTEMPTS`, default 20, about six minutes); DLQ writer to
 `<topic>.dlq` with the `x-dlq-*` diagnostic headers. The `event-service` and
 `analytics-service` consumers reuse the Go engine directly; the **booking-service**
 consumers (`SeatReserved`, `SeatReservationFailed`) re-implement this same
-contract in **Rust with `rdkafka`** (see §11 — first Rust consumer in the repo).
+contract in **Rust with `rdkafka`** (see §11 — first Rust consumer in the repo), and
+**product-service** does so in TypeScript ([product-order.md](product-order.md) §8).
 
 | Consumer group | Topic | Owns `event_type` | `processed_events` check | DLQ classification |
 |---|---|---|---|---|
 | `event-service-BookingRequested` | `booking.events` | `BookingRequested` | On the reserve/fail txn, before any seat write, keyed by `event_id`. Duplicate → return `alreadyProcessed=true`, commit offset, no seat change. Free seats but a reservation row already exists for the booking → no seat change, nothing published, commit. | success / dup no-op / `SeatReservationFailed` domain outcome → **commit**; transient `RepositoryError` → retry→backoff, then `booking.events.dlq`; poison `BookingRequested` → `booking.events.dlq`; `BookingHeld`/`BookingConfirmed`/`BookingCancelled` → **ack-and-skip**. |
 | `event-service-BookingConfirmed` | `booking.events` | `BookingConfirmed` | On the finalize txn, before the `seats` update, keyed by `event_id`. | success / dup → **commit**; transient (incl. missing `held` row, §5.6) → retry→backoff→`booking.events.dlq`; permanent anomaly → `booking.events.dlq` + alert (**no** un-confirm); `BookingRequested`/`BookingHeld`/`BookingCancelled` → ack-and-skip. |
 | `event-service-BookingCancelled` | `booking.events` | `BookingCancelled` | On the release txn, before the `seats` update, keyed by `event_id`. "No `seat_reservations` row" (fail-before-reserve, or the cancel overtook the request) → insert a `released` row, commit. | success / dup / no-op → **commit**; transient → retry→backoff→`booking.events.dlq`; poison → `booking.events.dlq`; `BookingRequested`/`BookingHeld`/`BookingConfirmed` → ack-and-skip. |
-| `booking-service-SeatReserved` | `seat_reservation.events` | `SeatReserved` | On the confirm txn, before the `bookings` update, keyed by `event_id`. Status re-check (`pending`) also guards against the reaper. | success / dup / already-non-`pending` no-op → **commit**; transient → retry→backoff→`seat_reservation.events.dlq`; poison → `seat_reservation.events.dlq`; `SeatReservationFailed` → ack-and-skip. Moves a `pending` booking to `held` and emits `BookingHeld`; a duplicate or a non-`pending` booking emits nothing. |
+| `booking-service-SeatReserved` | `seat_reservation.events` | `SeatReserved` | On the hold txn, before the `bookings` update, keyed by `event_id`. Status re-check (`pending`) also guards against the reaper. | success / dup / already-non-`pending` no-op → **commit**; transient → retry→backoff→`seat_reservation.events.dlq`; poison → `seat_reservation.events.dlq`; `SeatReservationFailed` → ack-and-skip. Moves a `pending` booking to `held` and emits `BookingHeld`; a duplicate or a non-`pending` booking emits nothing. |
 | `booking-service-SeatReservationFailed` | `seat_reservation.events` | `SeatReservationFailed` | On the cancel txn, before the `bookings` update, keyed by `event_id`. | success / dup / already-non-`pending` no-op → **commit**; transient → retry→backoff→`seat_reservation.events.dlq`; poison → `seat_reservation.events.dlq`; `SeatReserved` → ack-and-skip. |
 | `analytics-service-BookingConfirmed` | `booking.events` | `BookingConfirmed` | On the projection txn, before the `booking_outcomes` insert, keyed by `event_id`. `UNIQUE(booking_id)` is a second backstop. | success / dup → **commit**; transient → retry→backoff→`booking.events.dlq`; poison → `booking.events.dlq`; `BookingRequested`/`BookingHeld`/`BookingCancelled` → ack-and-skip. |
 | `analytics-service-BookingCancelled` | `booking.events` | `BookingCancelled` | As above, keyed by `event_id`. | As `analytics-service-BookingConfirmed`. |
+| `product-service-booking-events` | `booking.events` | `BookingHeld`, `BookingConfirmed`, `BookingCancelled` | On the projection txn, before the `booking_refs` write (and, for `BookingCancelled`, the order cancellations), keyed by `event_id`. | success / dup → **commit**; transient → retry→backoff→`booking.events.dlq`; poison or permanent → `booking.events.dlq`; `BookingRequested` → ack-and-skip. |
 
 ## 9. Infra delta
 
@@ -538,8 +545,8 @@ stack is up.
 # --- saga steps (run /plan first; each touches many files + infra) -------------
 # DONE  CreateBooking  http:POST:/api/v1/bookings  publish:BookingRequested:booking
 # DONE  ReserveSeat    consume:BookingRequested:booking.events  publish:SeatReserved|SeatReservationFailed:seat_reservation  (event-service, Go)
-# DONE  ConfirmBooking  consume:SeatReserved:seat_reservation.events  publish:BookingConfirmed:booking  (booking-service, Rust rdkafka — first Rust consumer)
-# DONE  HoldBooking     publish:BookingHeld:booking  (booking-service, on the SeatReserved transaction; same connector and topic, no new infra)
+# DONE  HoldBooking     consume:SeatReserved:seat_reservation.events  publish:BookingHeld:booking  (booking-service, Rust rdkafka — first Rust consumer; same connector and topic, no new infra)
+# DONE  ConfirmBooking  http:POST:/api/v1/bookings/{id}/confirm  publish:BookingConfirmed:booking  (booking-service, the owner confirms a held booking)
 # DONE  CancelBooking   consume:SeatReservationFailed:seat_reservation.events  publish:BookingCancelled:booking  (booking-service, 2nd SagaConsumer on the topic — no new infra)
 # DONE  FinalizeSeat   consume:BookingConfirmed:booking.events   (event-service, group event-service-BookingConfirmed — 2nd consumer on booking.events, terminal, emits nothing, no infra change)
 # DONE  ReleaseSeat    consume:BookingCancelled:booking.events   (event-service, group event-service-BookingCancelled — 3rd consumer on booking.events; held→released + seats reserved→available; missing row = record a released row §5.1/§5.2; finalized row = permanent §5.3 tail; no infra change)
