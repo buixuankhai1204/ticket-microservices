@@ -24,7 +24,7 @@ If the "why" is not in any of these, do not invent one: say what is unknown.
 ## Rules
 
 - **Title**: imperative, under 70 characters. Task PRs: `[<id>/T<n>] <title>`. Epic PRs:
-  `Epic: <title>`.
+  `Epic: <title>`. Issue PRs: the fix in plain words; the body's first line is `Closes #<n>`.
 - **What changed** lists behaviour, not files: "a held booking can be confirmed once; a second
   confirm returns 200 with the same body", not "edit confirm.rs". Group by layer or service.
 - **Sequence diagram**: copy the diagram(s) the PR implements from `design.md`, keep `autonumber`
@@ -48,9 +48,10 @@ If the "why" is not in any of these, do not invent one: say what is unknown.
 ## Templates
 
 - Task PR into an epic branch: [templates/task-pr.md](templates/task-pr.md)
+- Issue PR into `main`: [templates/issue-pr.md](templates/issue-pr.md)
 - Epic PR into `main` (spec phase and final): [templates/epic-pr.md](templates/epic-pr.md)
-- A hand-made PR outside an epic: use the task template and drop the epic line and the
-  Acceptance criteria table if there is no spec.
+- A hand-made PR with neither: use the issue template and drop the `Closes` line if there is no
+  issue.
 
 ## Checking before you publish
 

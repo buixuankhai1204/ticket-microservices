@@ -13,6 +13,16 @@ TASK_HEADINGS = [
     "Review",
     "Risk and rollback",
 ]
+ISSUE_HEADINGS = [
+    "Summary",
+    "Root cause",
+    "What changed",
+    "Sequence diagram",
+    "Acceptance criteria",
+    "Verification",
+    "Review",
+    "Risk and rollback",
+]
 EPIC_SPEC_HEADINGS = ["Summary", "Requirements", "Sequence diagrams", "Tasks", "How to approve"]
 EPIC_READY_HEADINGS = [
     "Summary",
@@ -72,18 +82,30 @@ def main():
     draft = str(args.draft).lower() == "true"
     if head.startswith("task/"):
         required, kind = TASK_HEADINGS, "task"
+    elif head.startswith("issue/"):
+        required, kind = ISSUE_HEADINGS, "issue"
     elif head.startswith("epic/"):
         required, kind = (EPIC_SPEC_HEADINGS, "epic spec") if draft else (EPIC_READY_HEADINGS, "epic")
     else:
-        print(f"{head or 'this branch'} is not an epic/ or task/ branch; nothing to check")
+        print(f"{head or 'this branch'} is not an epic/, task/ or issue/ branch; nothing to check")
         return 0
 
     problems = []
     present = headings(body)
+    if kind == "epic" and "how to approve" in present:
+        print("This epic PR is still at the spec stage, so it is not ready to merge.")
+        print("Approve the spec with /epic-run <epic id> in Claude Code instead of marking this PR ready or")
+        print("merging it: the agents build the epic on this branch and merge the PR when it is done.")
+        return 1
     for h in required:
         if h.lower() not in present:
             problems.append(f"missing section '## {h}'")
-    if "```mermaid" not in body:
+    if kind == "issue":
+        if "```mermaid" not in body and "no runtime flow changes" not in body.lower():
+            problems.append("the Sequence diagram section needs a diagram or the words \"No runtime flow changes\"")
+        if not re.search(r"(?i)\b(closes|fixes|resolves) #\d+", body):
+            problems.append("no \"Closes #<issue>\" line, so the issue would stay open after the merge")
+    elif "```mermaid" not in body:
         problems.append("no Mermaid sequence diagram; copy the diagram(s) this PR implements from design.md")
     for text in placeholders(body)[:10]:
         problems.append(f"unfilled template text: {text[:80]}")
@@ -96,7 +118,7 @@ def main():
             print(f"- {p}")
         print("Templates: .claude/skills/pr-writeup/templates/")
         return 1
-    print(f"PR description has every section a {kind} PR needs")
+    print(f"PR description has every section this {kind} PR needs")
     return 0
 
 

@@ -1,0 +1,33 @@
+name: Feature or change
+description: A small new behaviour or improvement that fits in one pull request. Bigger work is an Epic.
+labels: [enhancement, "status: needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For something that needs more than one pull request or crosses services, use the **Epic** template instead.
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What the user should be able to do
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Done when
+      description: Checks a test can make. One per line.
+      placeholder: |
+        - A held booking shows the food and drinks menu
+        - ...
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Out of scope
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Screens, routes or files you already know are involved.

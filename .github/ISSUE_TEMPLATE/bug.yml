@@ -1,0 +1,61 @@
+name: Bug
+description: Something that should work does not. An agent can fix it once it can reproduce it.
+labels: [bug, "status: needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The more of this an agent can check against the code, the faster it gets fixed. `/issue <number>` in Claude Code triages it, reproduces it with a failing test and opens a PR.
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happens
+      description: The wrong behaviour, an error message, or a request id from the response headers.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to trigger it
+      description: Steps in the web app, or the request (method, path, body) or event that causes it.
+      placeholder: |
+        1. Hold two seats for an event
+        2. Let the hold expire
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      options:
+        - booking and seats
+        - events
+        - food and drinks (add-ons)
+        - login and accounts
+        - subscriptions
+        - analytics
+        - admin screens
+        - gateway, Kafka or infrastructure
+        - not sure
+  - type: dropdown
+    id: impact
+    attributes:
+      label: How bad is it
+      options:
+        - data loss, double sale or a security hole
+        - a flow is broken
+        - wrong, but there is a workaround
+        - cosmetic
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Leave out tokens, passwords and personal data.
+      render: shell

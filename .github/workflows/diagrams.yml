@@ -22,7 +22,7 @@ jobs:
           python3 scripts/check-diagrams.py
 
       - name: Check PR description
-        if: github.event_name == 'pull_request' && (startsWith(github.head_ref, 'task/') || startsWith(github.head_ref, 'epic/'))
+        if: github.event_name == 'pull_request' && (startsWith(github.head_ref, 'task/') || startsWith(github.head_ref, 'epic/') || startsWith(github.head_ref, 'issue/'))
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_HEAD: ${{ github.head_ref }}

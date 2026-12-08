@@ -30,8 +30,9 @@ runs checks, reviewers judge. You keep state, route findings, merge, and report.
 
 Stop and tell the user what is missing if any of these fails:
 
-- `git fetch origin` shows `origin/epic/<id>` with `docs/epics/<id>/epic.md`, `design.md`,
-  `tasks.md`, and an open epic PR from `epic/<id>` (`gh pr list --head epic/<id> --state open`).
+- `git fetch origin` shows `docs/epics/<id>/epic.md`, `design.md` and `tasks.md` on
+  `origin/epic/<id>`, and an epic PR from `epic/<id>` (`gh pr list --head epic/<id> --state all`)
+  that is either open, or merged because the user merged the spec PR by hand (see §1, step 5).
 - `epic.md` status is `in-review`, `approved`, `running` or `integrating`. (`draft`: run `/epic`
   first. `done`: report and stop.)
 - Open questions in `epic.md` are all answered.
@@ -45,17 +46,24 @@ Stop and tell the user what is missing if any of these fails:
 In `.claude/worktrees/epic-<id>` (`git worktree add .claude/worktrees/epic-<id> epic/<id>` if
 missing; `git pull --ff-only`):
 
+0. If the spec PR was already merged, bring the epic branch up to `main` first:
+   `git merge --ff-only origin/main` (the spec commit is already in `main`, so this is a fast
+   forward). Merging the spec PR is not the approval; this command is.
 1. `spec_sha=$(git rev-parse HEAD)`
 2. In `epic.md` set `status: running`, `approved_by: <gh api user --jq .login>`,
    `approved_at: <UTC ISO-8601>`, `approved_spec_sha: <spec_sha>`.
 3. Commit `docs(epic): approve spec at <short sha>` and push.
 4. Comment on the epic PR: "Spec approved by @<login> at <sha> via /epic-run. Agents are building
    it now; task PRs will target `epic/<id>`."
+5. If the spec PR was already merged, open the build's epic PR now that the approval commit gives
+   it a diff: `gh pr create --draft --base main --head epic/<id> --title "Epic: <title>" --label epic`
+   with the spec-stage description (Stage: Running), a line linking the merged spec PR, and the
+   comment from step 4 posted on it instead. From here on "the epic PR" means this one.
 
 ## 2. Task issues
 
-Create the labels once (`gh label create <name> … 2>/dev/null || true`): `task`,
-`needs-human`, `status:in-progress`, `status:in-review`.
+Make sure the labels exist: `scripts/setup-labels.sh` (idempotent) creates `task`, `needs-human`,
+`status: in-progress` and `status: in-review` among the others.
 
 For each task without an issue number in tasks.md:
 
@@ -89,7 +97,7 @@ Verify: <Verify list>
 Return the JSON status block your instructions define.
 ```
 
-Label the task issue `status:in-progress`. Keep each implementer's agent id: fix rounds go back
+Label the task issue `status: in-progress`. Keep each implementer's agent id: fix rounds go back
 to the same agent with SendMessage.
 
 When an implementer returns:
@@ -115,7 +123,7 @@ cites.
 - `diagram-conformance-reviewer` (mode: task, steps: the cited ones) — when steps are cited
 - every agent in the task's Reviewers column
 
-Label the issue `status:in-review`.
+Label the issue `status: in-review`.
 
 ## 5. Fix loop
 
