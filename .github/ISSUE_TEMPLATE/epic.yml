@@ -1,0 +1,40 @@
+name: Epic
+description: A change big enough to need a spec. Claude writes the spec with /epic, you approve it with /epic-run, agents build it.
+title: "Epic: "
+labels: [epic]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem and the outcome in your own words. In Claude Code, `/epic <this issue number>` turns it into a spec (requirements, sequence diagrams, task plan) on a draft PR for you to review. Nothing is built until you run `/epic-run <epic id>`.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Who is affected and what goes wrong today.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: What is true for users when this is done.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: In and out of scope
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints
+      description: Services that must not change, compatibility, deadlines, anything the design must respect.
+  - type: dropdown
+    id: merge-policy
+    attributes:
+      label: Merge policy
+      options:
+        - auto — agents merge the epic PR once every check and review is green
+        - human — I merge the epic PR myself
+      default: 0

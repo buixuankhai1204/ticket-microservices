@@ -1,6 +1,6 @@
 ---
 name: add-observability
-description: Give one service the repo's full observability baseline — per-request structured access logs with an X-Request-Id generated/propagated on every request, OpenTelemetry traces (HTTP server span continuing the inbound W3C traceparent, spans per use case and repo call), W3C trace context carried across the outbox→Debezium→Kafka→consumer boundary so a client action is one trace end to end, and RED + consumer-lag/DLQ metrics on a Prometheus /metrics endpoint. Use to retrofit a service that predates this baseline or to add what no service has yet: OTel tracing and the cross-Kafka trace link a plain scaffold doesn't wire.
+description: 'Give one service the repo''s full observability baseline — per-request structured access logs with an X-Request-Id generated/propagated on every request, OpenTelemetry traces (HTTP server span continuing the inbound W3C traceparent, spans per use case and repo call), W3C trace context carried across the outbox→Debezium→Kafka→consumer boundary so a client action is one trace end to end, and RED + consumer-lag/DLQ metrics on a Prometheus /metrics endpoint. Use to retrofit a service that predates this baseline or to add what no service has yet: OTel tracing and the cross-Kafka trace link a plain scaffold doesn''t wire.'
 argument-hint: "<service-name>"
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep
 ---

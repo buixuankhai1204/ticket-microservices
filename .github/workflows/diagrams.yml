@@ -1,0 +1,68 @@
+name: Diagrams
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  match-code:
+    name: Diagrams match code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check docs diagrams against the code
+        run: |
+          python3 scripts/check-diagrams.py --format md --title "Docs diagrams vs code" >> "$GITHUB_STEP_SUMMARY" || true
+          python3 scripts/check-diagrams.py
+
+      - name: Check PR description
+        if: github.event_name == 'pull_request' && (startsWith(github.head_ref, 'task/') || startsWith(github.head_ref, 'epic/'))
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD: ${{ github.head_ref }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          python3 scripts/check-pr-body.py
+          mode=conform
+          if [ "$PR_DRAFT" = "true" ] && [[ "$PR_HEAD" == epic/* ]]; then mode=plan; fi
+          printf '%s' "$PR_BODY" | python3 scripts/check-diagrams.py --stdin pr-description.md --mode "$mode" --format md --title "PR description diagrams vs code ($mode)" >> "$GITHUB_STEP_SUMMARY" || true
+          printf '%s' "$PR_BODY" | python3 scripts/check-diagrams.py --stdin pr-description.md --mode "$mode"
+
+  mermaid-syntax:
+    name: Mermaid syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Collect Mermaid blocks
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          python3 scripts/check-diagrams.py --extract "$RUNNER_TEMP/mmd"
+          if [ -n "$PR_BODY" ]; then
+            printf '%s' "$PR_BODY" | python3 scripts/check-diagrams.py --stdin pr-description --extract "$RUNNER_TEMP/mmd"
+          fi
+
+      - name: Render every block
+        run: |
+          echo '{"args":["--no-sandbox"]}' > "$RUNNER_TEMP/puppeteer.json"
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/mmdc" @mermaid-js/mermaid-cli@12.2.0
+          failed=0
+          for f in "$RUNNER_TEMP"/mmd/*.mmd; do
+            [ -e "$f" ] || continue
+            if ! "$RUNNER_TEMP/mmdc/node_modules/.bin/mmdc" -p "$RUNNER_TEMP/puppeteer.json" -i "$f" -o "${f%.mmd}.svg" > /dev/null 2> "${f%.mmd}.err"; then
+              echo "::error title=Mermaid syntax::$(basename "$f"): $(head -c 400 "${f%.mmd}.err")"
+              failed=1
+            fi
+          done
+          exit $failed

@@ -338,7 +338,8 @@ write `docs/sagas/<name>.md` with the event catalog
 failure sequence, the compensation map (a compensation is a new forward transaction, not a
 rollback), the stuck-saga timeout/reaper policy, and the topic/connector infra delta. That
 artifact is what `saga-consistency-reviewer` checks the implementation against. Skip it only
-for a plain `http:` operation on one service.
+for a plain `http:` operation on one service. Inside an epic, `design.md` carries this design for
+the user's review and one task writes it into `docs/sagas/<name>.md`.
 
 Wiring each step is then `/new-go-api-endpoint` / `/new-rust-api-endpoint` — pass
 `publish:<EventName>:<aggregate_type>` and/or `consume:<EventName>:<topic>` alongside (or
@@ -411,14 +412,46 @@ web/src/
 
 ## Claude Code tooling set up for this repo
 
-All of it lives in `.claude/` (skills, agents, hooks) — the zero-setup config anyone who
-clones this repo gets. There is **no plugin mirror**; a new convention updates CLAUDE.md and
+All of it lives in `.claude/` (skills, agents, hooks, settings) — the zero-setup config anyone
+who clones this repo gets. There is **no plugin mirror**; a new convention updates CLAUDE.md and
 the affected skill(s)/agent(s), nothing else.
+
+### The epic workflow (the default for anything bigger than one PR)
+
+`docs/development-workflow.md` has the whole flow and its sequence diagram. In short:
+
+1. `/epic <issue | description>` writes `docs/epics/<id>/epic.md` (EARS requirements),
+   `design.md` (one sequence diagram per flow, checked against the code) and `tasks.md` (one PR
+   per task, in dependency waves) on `epic/<id>`, has `spec-reviewer` cross-check them, and opens
+   a **draft epic PR**. No code is written.
+2. The user reviews the spec on that PR; `/epic <id>` revises it from the user's own comments.
+3. **`/epic-run <id>` is the approval.** Nothing else approves (not a comment, label or issue).
+   From there agents do the rest: an `implementer` per task in its own worktree with a PR into
+   `epic/<id>`; an independent `verifier`, `code-reviewer`, `diagram-conformance-reviewer` and the
+   task's domain reviewers; a fix loop capped at three rounds; squash-merge into `epic/<id>`;
+   integration checks; then the epic PR to `main`, merged on green when the epic's
+   `merge_policy` is `auto`. Anything stuck is labelled `needs-human` and reported.
+4. `/epic-status [id]` shows where things stand; running `/epic-run <id>` again resumes.
+
+Approved requirements and diagrams do not change without a new approval. Sequence diagrams are
+claims about the code: `scripts/check-diagrams.py` verifies every HTTP route and Kafka event they
+draw against the services (CI: `.github/workflows/diagrams.yml`, which also checks agent PR
+descriptions), and `diagram-conformance-reviewer` checks transactions, locks, ordering and
+failure branches. Conventions: the `sequence-diagrams` skill. An arrow not built yet carries
+`(planned)`. PR descriptions follow the `pr-writeup` skill and `scripts/check-pr-body.py`.
+
+Single-PR changes can still use the building-block skills below directly.
 
 ### Skills (`.claude/skills/`, invoked as `/name`)
 
 | Skill | Use for |
 |---|---|
+| `epic` | Epic → spec (requirements, sequence diagrams, task plan) on a draft epic PR; run again to revise |
+| `epic-run` | Approve the spec and let agents build, verify, review and merge it; run again to resume |
+| `epic-status` | Read-only progress of one epic, or a list of all of them |
+| `pr-writeup` | A PR description built from the diff and check output: diagram, evidence, review, risk |
+| `sequence-diagrams` | Loaded by agents: diagram conventions the checker understands |
+| `testing` | Loaded by agents: which test tier a change needs, where it lives, the rules for each |
 | `new-go-service` / `new-rust-service` | Scaffold a new service in Clean Architecture, with pooling, health, graceful shutdown, request-ID logging, OTel tracing, `/metrics`, and the migrations runner wired in |
 | `bug-fix-teammate` | Find or take a bug, fix its root cause, test the fix and open a concise PR |
 | `new-go-api-endpoint` / `new-rust-api-endpoint` | Wire one operation through the layers: a REST endpoint (`http:`), a saga step (`publish:` / `consume:`), or both |
@@ -433,14 +466,20 @@ the affected skill(s)/agent(s), nothing else.
 
 | Agent | Use for |
 |---|---|
+| `implementer` | Builds one epic task in its own worktree, runs the checks, opens its PR into `epic/<id>`, fixes review findings |
+| `verifier` | Runs build, lint, test and diagram checks for a task or a whole epic and reports pass/fail/skipped; never edits |
+| `code-reviewer` | Read-only: a task PR against its Done-when criteria, requirements, CLAUDE.md conventions, test value, scope and PR honesty |
+| `diagram-conformance-reviewer` | Read-only: sequence diagrams vs code in both directions, with a step-by-step evidence table |
+| `spec-reviewer` | Read-only: epic.md / design.md / tasks.md coverage and consistency before the user reviews |
+| `concurrency-reviewer` / `scalability-reviewer` | Read-only: the `review-concurrency` / `scalability-review` checklists as agents, so they run in parallel on a task |
 | `security-reviewer` | Read-only: injection, secrets, JWT trust boundary, IDOR, unsafe consumers, log/trace leakage, Kong footguns |
 | `api-contract-reviewer` | Read-only, whole-repo: HTTP routes vs `kong.yml` (path, method, port, auth, rate-limit plausibility) |
 | `saga-consistency-reviewer` | Read-only, whole-repo: the choreography graph — orphan events, missing topics/DLQs/connectors, missing compensations, non-idempotent consumers, partition-wedge risk, stuck sagas |
 | `migration-reviewer` | Read-only: migration files for rolling-deploy safety — lock-heavy DDL, breaking changes without expand/contract, `CONCURRENTLY` in a txn, missing indexes |
 | `api-doc-sync` | Writer: keeps `docs/openapi/*.yaml`, the Postman collection, and `docs/curl-examples.md` in sync with handler code (code wins) |
-| `unit-test-writer` | Writer: unit tests next to the code — `domain` rules with no mocks, use cases against a mocked `Repository` and a fake transaction; few and high-value |
-| `component-test-writer` | Writer: component tests in `tests/` — one service in-process over real HTTP and Postgres with Kafka stubbed, or its compiled binary as a child process with real Postgres and Kafka |
-| `integration-test-writer` | Writer: integration tests in `tests/` for the adapters that wrap an external component — the Postgres repository and the Kafka consumer + dead-letter adapter against Testcontainers, the payment/email HTTP adapters against an in-process stub server |
+| `unit-test-writer` | Writer (rules in the `testing` skill): unit tests next to the code — `domain` rules with no mocks, use cases against a mocked `Repository` and a fake transaction; few and high-value |
+| `component-test-writer` | Writer (rules in the `testing` skill): component tests in `tests/` — one service in-process over real HTTP and Postgres with Kafka stubbed, or its compiled binary as a child process with real Postgres and Kafka |
+| `integration-test-writer` | Writer (rules in the `testing` skill): integration tests in `tests/` for the adapters that wrap an external component — the Postgres repository and the Kafka consumer + dead-letter adapter against Testcontainers, the payment/email HTTP adapters against an in-process stub server |
 
 `api-doc-sync` documents the HTTP surface only; the Kafka contract is the
 `docs/sagas/` artifact, checked by `saga-consistency-reviewer`. `api-contract-reviewer`
@@ -521,9 +560,15 @@ of the reference project's — merge same-shape tests into one scenario.
   … NOT NULL` with no `DEFAULT`, `DROP COLUMN`, `ALTER COLUMN … TYPE`, `RENAME`,
   `ADD CONSTRAINT` without `NOT VALID`, `CONCURRENTLY` without the `-- +migrate
   NoTransaction` marker) with the expand/contract fix. `migration-reviewer` covers the rest.
+- `diagram-lint.sh` (`PostToolUse` on `Write`/`Edit`) — for a Markdown file with a Mermaid
+  block, runs `scripts/check-diagrams.py --lint` (declared participants, no Mermaid keyword as an
+  id, balanced `alt`/`end`) and surfaces problems with exit 2.
+
+`settings.json` also denies reading `.env` and `.jwt/`, force-pushes, pushes to `main`, and
+`gh pr merge --admin`.
 
 `PostToolUse` hooks can't undo the write, but exit 2 surfaces the issue to Claude in the same
-turn. All three only gate actions Claude takes inside a Claude Code session — not edits or
+turn. All four only gate actions Claude takes inside a Claude Code session — not edits or
 commits made directly in a terminal; a real `.git/hooks/pre-commit` would be needed for that
 and hasn't been added.
 
@@ -532,24 +577,20 @@ guided generation with the repo's conventions as context.
 
 ## Recommended Claude Code workflow for this repo
 
-`docs/development-workflow.md` is the full SDLC — which skill/agent/hook runs at each step
-for a new service, a new saga, an endpoint, a migration, and the pre-PR review gate. The
-notes below are just the built-in Claude Code features it leans on:
+`docs/development-workflow.md` is the full SDLC. Anything bigger than one PR goes through the
+epic workflow above: `/epic`, the user's review of the draft epic PR, `/epic-run`. The built-in
+Claude Code features it leans on:
 
-- **Plan mode** (`/plan`, or `Shift+Tab` to cycle modes) — use before `/new-go-service`,
-  `/new-rust-service`, or a `/new-*-api-endpoint` invocation carrying `publish:` / `consume:`
-  (a saga step touches multiple files across layers plus Debezium / topic-init config in one
-  action), so reviewing the plan first is cheaper than reviewing the diff after. Not needed for
-  a plain `http:` `/new-*-api-endpoint` on an existing, well-understood service.
-- **Extended thinking** (`/effort high`, or the word "ultrathink" in a prompt) — use it when
-  writing a saga design (the failure sequences and compensation ordering are the hard part);
-  also reach for it on the seat-reservation locking strategy (see `/review-concurrency`).
-  Not needed for routine CRUD endpoints or a scaffold.
-- **Background tasks** — once services exist, run each service's test suite as a background
-  task when working across more than one service at a time (e.g. verifying `booking-service`
-  and `event-service` both still pass after a saga change), instead of blocking on one before
-  starting the next.
-- **Checkpoints** (`Esc` `Esc`, or `/rewind`) — useful for backing out of an exploratory
-  scaffold that went the wrong direction, but they don't replace git and don't capture
-  filesystem changes made outside Claude Code (`rm`/`mv`/`cp` in a terminal, edits in another
-  editor). Commit to git once a change is actually good, the same as always.
+- **Worktrees** — every epic, task and review runs in `.claude/worktrees/`; the user's checkout
+  is never switched. Rust builds share the main checkout's `target` folder (`CARGO_TARGET_DIR`)
+  so parallel worktrees do not fill the disk.
+- **Subagents** — each role (implementer, verifier, reviewers) is a separate agent so nobody
+  grades their own work; an implementer is resumed with SendMessage for fix rounds.
+- **Extended thinking** (`/effort high`, or "ultrathink") — for the design step of an epic that
+  crosses services (failure sequences and compensation order are the hard part) and for the
+  seat-reservation locking strategy. `spec-reviewer` and `implementer` already run at high
+  effort.
+- **Plan mode** (`Shift+Tab`) — for single-PR work outside an epic, such as a `/new-*-api-endpoint`
+  carrying `publish:` / `consume:`; an epic's approved spec takes its place.
+- **Checkpoints** (`Esc` `Esc`, or `/rewind`) — back out of an exploratory change; they do not
+  replace git and do not cover work done by background agents in worktrees.
