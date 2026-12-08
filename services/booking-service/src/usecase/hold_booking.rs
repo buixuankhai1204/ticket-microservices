@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use chrono::{TimeDelta, Utc};
 
-use crate::domain::{BookingError, BookingStatus, SeatReserved};
+use crate::domain::{BookingError, BookingHeld, BookingStatus, DomainEvent, SeatReserved};
 use crate::platform::port::{BookingRepository, Transactor};
 
 pub struct HoldBookingUseCase {
@@ -47,6 +47,17 @@ impl HoldBookingUseCase {
             self.booking_repository
                 .update_status(&mut tx, &booking)
                 .await?;
+            if let Some(hold_expires_at) = booking.hold_expires_at {
+                let held = DomainEvent::BookingHeld(BookingHeld::new(
+                    booking.id,
+                    booking.user_id,
+                    booking.event_id,
+                    booking.seat_ids.clone(),
+                    hold_expires_at,
+                    booking.updated_at,
+                ));
+                self.booking_repository.write_outbox(&mut tx, &held).await?;
+            }
         }
 
         tx.commit().await?;
@@ -131,15 +142,21 @@ mod tests {
             j.note("update_status");
             outcome(fail_at, "update_status", ())
         });
+        let j = journal.clone();
+        repo.expect_write_outbox().returning(move |_, _| {
+            j.note("write_outbox");
+            outcome(fail_at, "write_outbox", ())
+        });
         repo
     }
 
     #[tokio::test]
-    async fn seat_reserved_holds_a_pending_booking_for_the_configured_time_and_publishes_nothing() {
+    async fn seat_reserved_holds_a_pending_booking_and_announces_the_hold_before_committing() {
         let journal = Journal::default();
         let booking = pending_booking();
         let ev = seat_reserved(&booking);
         let (booking_id, ev_id) = (booking.id, ev.event_id);
+        let expected = booking.clone();
         let mut repo = MockBookingRepository::new();
         let j = journal.clone();
         repo.expect_mark_processed()
@@ -170,6 +187,21 @@ mod tests {
                 j.note("update_status");
                 Ok(())
             });
+        let j = journal.clone();
+        repo.expect_write_outbox()
+            .withf(move |_, event| {
+                matches!(event, DomainEvent::BookingHeld(held)
+                    if held.booking_id == expected.id
+                        && held.user_id == expected.user_id
+                        && held.ticketed_event_id == expected.event_id
+                        && held.seat_ids == expected.seat_ids
+                        && held.hold_expires_at == held.occurred_at + TimeDelta::minutes(10))
+            })
+            .times(1)
+            .returning(move |_, _| {
+                j.note("write_outbox");
+                Ok(())
+            });
         let use_case = holding_for_ten_minutes(&journal, repo);
 
         let already = use_case.execute(&ev).await.unwrap();
@@ -182,6 +214,7 @@ mod tests {
                 "mark_processed",
                 "find_for_update",
                 "update_status",
+                "write_outbox",
                 "commit"
             ]
         );
@@ -204,8 +237,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_booking_that_is_no_longer_pending_is_neither_changed_nor_announced() {
+        let now = Utc::now();
+        let mut held = pending_booking();
+        held.hold(now, TimeDelta::minutes(10)).unwrap();
+        let mut confirmed = held.clone();
+        confirmed.confirm(now).unwrap();
+        let mut cancelled = pending_booking();
+        cancelled.cancel("seat_unavailable").unwrap();
+
+        for booking in [held, confirmed, cancelled] {
+            let journal = Journal::default();
+            let repo = repository_walking(&journal, &booking, "");
+            let use_case = holding_for_ten_minutes(&journal, repo);
+
+            let already = use_case.execute(&seat_reserved(&booking)).await.unwrap();
+
+            assert!(!already);
+            assert_eq!(
+                journal.steps(),
+                ["begin", "mark_processed", "find_for_update", "commit"],
+                "{:?}",
+                booking.status
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn a_failure_at_any_step_rolls_back_and_reaches_the_consumer_unchanged() {
-        for fail_at in ["mark_processed", "find_for_update", "update_status"] {
+        for fail_at in [
+            "mark_processed",
+            "find_for_update",
+            "update_status",
+            "write_outbox",
+        ] {
             let journal = Journal::default();
             let booking = pending_booking();
             let repo = repository_walking(&journal, &booking, fail_at);
