@@ -80,18 +80,19 @@ def main():
 
     head = args.head
     draft = str(args.draft).lower() == "true"
+    present = headings(body)
     if head.startswith("task/"):
         required, kind = TASK_HEADINGS, "task"
     elif head.startswith("issue/"):
         required, kind = ISSUE_HEADINGS, "issue"
     elif head.startswith("epic/"):
-        required, kind = (EPIC_SPEC_HEADINGS, "epic spec") if draft else (EPIC_READY_HEADINGS, "epic")
+        spec = draft and ("how to approve" in present or "verification" not in present)
+        required, kind = (EPIC_SPEC_HEADINGS, "epic spec") if spec else (EPIC_READY_HEADINGS, "epic")
     else:
         print(f"{head or 'this branch'} is not an epic/, task/ or issue/ branch; nothing to check")
         return 0
 
     problems = []
-    present = headings(body)
     if kind == "epic" and "how to approve" in present:
         print("This epic PR is still at the spec stage, so it is not ready to merge.")
         print("Approve the spec with /epic-run <epic id> in Claude Code instead of marking this PR ready or")

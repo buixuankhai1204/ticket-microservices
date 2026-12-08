@@ -89,6 +89,7 @@ the run stops at that point, explains the change it needs on the epic PR, and wa
 `/epic` + `/epic-run`.
 
 Do not merge the draft epic PR yourself: it carries the build, and the agents merge it at the end.
+Marking it ready while it still has the spec-stage description fails the PR description check.
 If it was merged anyway, `/epic-run` still works: it brings `epic/<id>` up to `main`, records the
 approval, and opens a fresh epic PR for the build.
 
@@ -104,7 +105,7 @@ approval, and opens a fresh epic PR for the build.
 | Fix loop | implementer, at most three rounds | fixes, or disputes backed by evidence |
 | Merge task | orchestrator | squash-merge into `epic/<id>` once the verifier passes, nothing BLOCKING or MAJOR is open, the PR description check passes and GitHub checks are green |
 | Integrate | `verifier` (all touched services, component tier), `diagram-conformance-reviewer` (every arrow now built), whole-repo reviewers, `api-doc-sync` | fix tasks if needed (two rounds at most) |
-| Finish | orchestrator | the final epic PR description; merged into `main` when `merge_policy: auto` and everything is green, otherwise handed to you |
+| Finish | orchestrator | the final epic PR description, written while the PR is still a draft, then the PR marked ready; merged into `main` when `merge_policy: auto` and everything is green, otherwise handed to you |
 
 Anything that cannot finish gets the `needs-human` label with what was tried, the decision
 needed and the options. Independent tasks keep going. `/epic-status <id>` shows the state at any

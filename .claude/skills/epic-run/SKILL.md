@@ -197,8 +197,10 @@ When every task is merged (`status: integrating` in epic.md, committed and pushe
    task table with PR links, the verifier's tables, every reviewer's outcome, decisions, rollout
    and rollback, and "Not verified". Remove "How to approve". Check it with
    `python3 scripts/check-pr-body.py --head epic/<id> --draft false --body-file <file>`, then
-   `gh pr edit <m> --body-file <file>`.
-3. `gh pr ready <m>` and wait for every check to finish.
+   `gh pr edit <m> --body-file <file>` while the PR is still a draft.
+3. Only after that edit: `gh pr ready <m>`, then wait for every check to finish. The order matters:
+   a draft may carry the final description, but a PR marked ready with the spec-stage description
+   fails the check.
 4. Merge policy from epic.md:
    - `auto`: merge only when every check is green, every task issue is closed, nothing in the
      epic carries `needs-human`, and the integration verifier said PASS:
