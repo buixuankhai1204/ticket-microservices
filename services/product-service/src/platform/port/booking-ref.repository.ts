@@ -6,9 +6,7 @@ export abstract class BookingRefRepository {
     tx: TxContext,
     bookingId: string,
   ): Promise<BookingRef | null>;
-  abstract insertConfirmedIfAbsent(
-    tx: TxContext,
-    ref: BookingRef,
-  ): Promise<void>;
+  abstract insertHeldIfAbsent(tx: TxContext, ref: BookingRef): Promise<void>;
+  abstract upsertConfirmed(tx: TxContext, ref: BookingRef): Promise<void>;
   abstract upsertCancelled(tx: TxContext, ref: BookingRef): Promise<void>;
 }
