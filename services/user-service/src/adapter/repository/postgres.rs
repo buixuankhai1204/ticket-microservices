@@ -33,6 +33,17 @@ fn repo_err(e: sqlx::Error) -> UserError {
     UserError::Repository(e.to_string())
 }
 
+fn insert_user_err(e: sqlx::Error) -> UserError {
+    let email_taken = e
+        .as_database_error()
+        .is_some_and(|db| db.is_unique_violation() && db.constraint() == Some("users_email_key"));
+    if email_taken {
+        UserError::EmailAlreadyExists
+    } else {
+        repo_err(e)
+    }
+}
+
 #[async_trait]
 impl UserRepository for PostgresUserRepository {
     async fn find_by_id(&self, tx: &mut Tx, id: Uuid) -> Result<User, UserError> {
@@ -98,7 +109,7 @@ impl UserRepository for PostgresUserRepository {
         .bind(user.created_at)
         .execute(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(insert_user_err)?;
 
         for event in user.pending_events() {
             insert_outbox(&mut *conn, event).await?;
