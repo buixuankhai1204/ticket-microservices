@@ -201,7 +201,8 @@ async fn the_binary_migrates_its_database_and_seat_outcomes_over_kafka_settle_bo
         .filter(|event| event.event_type != "BookingRequested")
         .map(|event| (event.event_type, event.aggregate_id.to_string()))
         .collect();
-    assert_eq!(outcomes.len(), 2);
+    assert_eq!(outcomes.len(), 3);
+    assert!(outcomes.contains(&("BookingHeld".to_string(), confirm_id.to_string())));
     assert!(outcomes.contains(&("BookingConfirmed".to_string(), confirm_id.to_string())));
     assert!(outcomes.contains(&("BookingCancelled".to_string(), cancel_id.to_string())));
 }

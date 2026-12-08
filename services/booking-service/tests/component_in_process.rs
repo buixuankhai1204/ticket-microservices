@@ -277,7 +277,7 @@ async fn only_a_token_signed_by_the_user_service_for_a_real_user_is_accepted() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
-async fn seat_reserved_holds_the_booking_and_only_its_owner_confirms_it_once() {
+async fn seat_reserved_holds_and_announces_the_booking_and_only_its_owner_confirms_it_once() {
     let svc = service().await;
     let user = Uuid::new_v4();
     let token = token_for(user);
@@ -301,7 +301,7 @@ async fn seat_reserved_holds_the_booking_and_only_its_owner_confirms_it_once() {
     assert!(held["hold_expires_at"].is_string());
     let remaining = held["hold_seconds_remaining"].as_i64().unwrap();
     assert!((590..=600).contains(&remaining), "{remaining}");
-    assert_eq!(after_hold, ["BookingRequested"]);
+    assert_eq!(after_hold, ["BookingRequested", "BookingHeld"]);
     assert_eq!(
         (too_early, stranger, anonymous, confirmed, repeated),
         (409, 404, 401, 200, 200)
@@ -309,11 +309,25 @@ async fn seat_reserved_holds_the_booking_and_only_its_owner_confirms_it_once() {
     assert_eq!(body["status"], "confirmed");
     assert_eq!(body["hold_expires_at"], Value::Null);
     let events = published(&svc.db.pool).await;
-    assert_eq!(events.len(), 2);
-    assert_eq!(events[1].event_type, "BookingConfirmed");
-    assert_eq!(events[1].aggregate_id.to_string(), id_of(&booking));
-    assert_eq!(events[1].payload["user_id"], user.to_string());
-    assert_eq!(events[1].payload["seat_ids"], booking["seat_ids"]);
+    assert_eq!(events.len(), 3);
+    let announced = &events[1];
+    assert_eq!(announced.aggregate_type, "booking");
+    assert_eq!(announced.aggregate_id.to_string(), id_of(&booking));
+    assert_eq!(announced.payload["booking_id"], booking["id"]);
+    assert_eq!(announced.payload["user_id"], user.to_string());
+    assert_eq!(announced.payload["ticketed_event_id"], booking["event_id"]);
+    assert_eq!(announced.payload["seat_ids"], booking["seat_ids"]);
+    let micros = |value: &Value| {
+        chrono::DateTime::parse_from_rfc3339(value.as_str().unwrap())
+            .unwrap()
+            .timestamp_micros()
+    };
+    let drift = micros(&announced.payload["hold_expires_at"]) - micros(&held["hold_expires_at"]);
+    assert!(drift.abs() <= 1, "{drift}");
+    assert_eq!(events[2].event_type, "BookingConfirmed");
+    assert_eq!(events[2].aggregate_id.to_string(), id_of(&booking));
+    assert_eq!(events[2].payload["user_id"], user.to_string());
+    assert_eq!(events[2].payload["seat_ids"], booking["seat_ids"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -338,9 +352,9 @@ async fn an_expired_hold_cannot_be_confirmed_and_the_reaper_releases_it() {
     assert_eq!(cancelled["status"], "cancelled");
     assert_eq!(cancelled["failure_reason"], "hold_expired");
     let events = published(&svc.db.pool).await;
-    assert_eq!(events.len(), 2);
-    assert_eq!(events[1].event_type, "BookingCancelled");
-    assert_eq!(events[1].payload["reason"], "hold_expired");
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[2].event_type, "BookingCancelled");
+    assert_eq!(events[2].payload["reason"], "hold_expired");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -568,6 +582,11 @@ async fn only_the_owner_cancels_a_confirmed_booking_and_it_is_announced_once() {
     assert_eq!(svc.status_of(&owner, &booking).await["status"], "cancelled");
     assert_eq!(
         published_types(&svc.db.pool).await,
-        ["BookingRequested", "BookingConfirmed", "BookingCancelled"]
+        [
+            "BookingRequested",
+            "BookingHeld",
+            "BookingConfirmed",
+            "BookingCancelled"
+        ]
     );
 }
