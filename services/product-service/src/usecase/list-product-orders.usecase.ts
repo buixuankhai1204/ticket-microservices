@@ -6,6 +6,7 @@ import { Transactor } from '../platform/port/transactor.js';
 
 export interface ListProductOrdersInput {
   userId: string;
+  bookingId?: string;
   limit?: number;
   offset?: number;
 }
@@ -27,7 +28,8 @@ export class ListProductOrdersUseCase {
   ): Promise<ListProductOrdersResult> {
     const pagination = Pagination.of(input.limit, input.offset);
     const page = await this.transactor.run(
-      (tx) => this.orders.listByUser(tx, input.userId, pagination),
+      (tx) =>
+        this.orders.listByUser(tx, input.userId, pagination, input.bookingId),
       { readOnly: true },
     );
     return { page, pagination };

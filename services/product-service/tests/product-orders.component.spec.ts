@@ -73,6 +73,12 @@ async function placeOrder(
     .send({ booking_id: bookingId, items });
 }
 
+async function listOrders(query: string, userId = USER_ID) {
+  return request(app.getHttpServer())
+    .get(`/api/v1/product-orders${query}`)
+    .set('Authorization', `Bearer ${await signToken(userId)}`);
+}
+
 async function cancelOrder(orderId: string, userId = USER_ID) {
   return request(app.getHttpServer())
     .delete(`/api/v1/product-orders/${orderId}`)
@@ -271,6 +277,75 @@ describe('cancelling an order', () => {
       { product_id: menu.coffee, quantity: 1 },
     ]);
     expect(replaced.status).toBe(201);
+  });
+});
+
+describe('listing orders by booking', () => {
+  it("returns only the caller's orders for that booking and refuses an id that is not a UUID", async () => {
+    const menu = await seedMenu();
+    const items = [{ product_id: menu.coffee, quantity: 1 }];
+    const bookingId = await confirmBooking(menu.eventId);
+    const first = await placeOrder(bookingId, items);
+    expect(first.status).toBe(201);
+    expect((await cancelOrder(first.body.id)).status).toBe(200);
+    const second = await placeOrder(bookingId, items);
+    expect(second.status).toBe(201);
+    const otherBooking = await confirmBooking(menu.eventId);
+    const elsewhere = await placeOrder(otherBooking, items);
+    expect(elsewhere.status).toBe(201);
+    const foreignBooking = await confirmBooking(menu.eventId, OTHER_USER_ID);
+    const foreign = await placeOrder(foreignBooking, items, OTHER_USER_ID);
+    expect(foreign.status).toBe(201);
+
+    const ids = (response: { body: { data: Array<{ id: string }> } }) =>
+      response.body.data.map((order) => order.id);
+
+    const filtered = await listOrders(`?booking_id=${bookingId}`);
+    expect(filtered.status).toBe(200);
+    expect(ids(filtered)).toEqual([second.body.id, first.body.id]);
+    expect(filtered.body.pagination).toEqual({
+      limit: 20,
+      offset: 0,
+      total: 2,
+      has_more: false,
+    });
+
+    const paged = await listOrders(`?booking_id=${bookingId}&limit=1&offset=1`);
+    expect(ids(paged)).toEqual([first.body.id]);
+    expect(paged.body.pagination).toEqual({
+      limit: 1,
+      offset: 1,
+      total: 2,
+      has_more: false,
+    });
+
+    const unfiltered = ids(await listOrders('?limit=100'));
+    expect(unfiltered).toEqual(
+      expect.arrayContaining([
+        first.body.id,
+        second.body.id,
+        elsewhere.body.id,
+      ]),
+    );
+    expect(unfiltered).not.toContain(foreign.body.id);
+
+    const guessed = await listOrders(`?booking_id=${foreignBooking}`);
+    expect(guessed.status).toBe(200);
+    expect(guessed.body).toEqual({
+      data: [],
+      pagination: { limit: 20, offset: 0, total: 0, has_more: false },
+    });
+    expect(
+      ids(await listOrders(`?booking_id=${foreignBooking}`, OTHER_USER_ID)),
+    ).toEqual([foreign.body.id]);
+
+    for (const invalid of [
+      'not-a-uuid',
+      '',
+      `${bookingId}&booking_id=${bookingId}`,
+    ]) {
+      expect((await listOrders(`?booking_id=${invalid}`)).status).toBe(400);
+    }
   });
 });
 
