@@ -1,12 +1,15 @@
 # Development workflow (SDLC) with the `.claude/` toolkit
 
-Anything bigger than one pull request goes through the **epic workflow**: you describe the
-epic, review one spec, approve it with one command, and agents do the rest — build, verify,
-review, merge. Every PR they open is written for a human to read, and every sequence diagram in
-it is checked against the code.
+Two agent flows share the same agents, checks and PR format:
 
-Single-PR changes can still use the building-block skills directly (see
-[Without an epic](#without-an-epic)).
+| Work | Flow | Your part |
+|---|---|---|
+| Bigger than one PR, or crosses services through Kafka | **Epic** — `/epic`, then `/epic-run` | review one spec, approve with one command |
+| Fits in one PR: a bug, a small feature, a chore | **Issue** — `/issue <n>`, or `/issues` for the backlog ([Issue flow](#issue-flow)) | open the issue; review PRs that are not low risk |
+
+Every PR the agents open is written for a person to read, and every sequence diagram in it is
+checked against the code. The building-block skills still work by hand (see
+[Building blocks](#building-blocks)).
 
 ## The flow
 
@@ -85,6 +88,10 @@ After approval, requirements and diagrams are frozen. If an agent finds the desi
 the run stops at that point, explains the change it needs on the epic PR, and waits for a new
 `/epic` + `/epic-run`.
 
+Do not merge the draft epic PR yourself: it carries the build, and the agents merge it at the end.
+If it was merged anyway, `/epic-run` still works: it brings `epic/<id>` up to `main`, records the
+approval, and opens a fresh epic PR for the build.
+
 ## Phase 2 — the build (`/epic-run`)
 
 | Stage | Who | Output |
@@ -107,6 +114,96 @@ Guard rails: at most three implementers at once (Rust and Docker builds are heav
 share the main checkout's `target` folder; nothing pushes to `main`, force-pushes or merges with
 `--admin` (also denied in `.claude/settings.json`); the user's checkout is never switched.
 
+## Issue flow
+
+For work that fits in one PR. The issue is the spec, the triage comment makes it precise, and the
+merge decision follows the risk of the final diff.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as You
+    participant GH as GitHub
+    participant O as Claude, orchestrator
+    participant I as implementer, own worktree
+    participant V as verifier and reviewers
+
+    U->>GH: open an issue from the Bug, Feature or Chore template
+    opt the Issue triage workflow is switched on
+        GH->>GH: triage labels it and leaves the triage comment
+    end
+    U->>O: /issue 123, or /issues for every ready issue
+    O->>GH: triage if needed, type, area, duplicates, ready, size, risk
+    alt needs info, a duplicate, or too big for one PR
+        O->>GH: specific questions, close as duplicate, or point to /epic
+    else ready
+        O->>GH: plan comment with cause, change and proof
+        opt risk high
+            O->>U: the plan, waiting for your yes in chat
+        end
+        O->>I: reproduce with a failing test, fix, open the PR
+        I->>GH: PR into main that closes the issue
+        O->>V: check the PR head
+        V-->>O: PASS, or findings with file and line
+        opt findings, at most three rounds
+            O->>I: fix these findings
+            I->>GH: push the fix, update the PR description
+        end
+        O->>O: pr-risk.py from main on the final diff
+        alt risk low and everything green
+            O->>GH: squash-merge, the issue closes
+        else risk medium or high
+            O->>U: ready for your review and merge
+        end
+    end
+```
+
+**Triage** (`/issue-triage <n | all>`, also run by `/issue` and `/issues`, and on new issues by
+the opt-in `Issue triage` workflow) classifies the issue, looks for duplicates, checks the
+definition of ready, names the files involved, sizes it, and sets one status label:
+
+| Status | Meaning |
+|---|---|
+| `status: needs-triage` | new, set by the issue templates |
+| `status: needs-info` | one to three specific questions are waiting for the reporter |
+| `status: ready-for-agent` | specified, size S or M, risk low or medium: `/issues` may fix it |
+| `status: ready-for-human` | specified but risk high, too big (use `/epic`), or a product decision |
+| `status: in-progress` / `status: in-review` | an agent is on it / a PR is open |
+| `needs-human` | an agent stopped and needs a decision |
+
+Labels come from `scripts/setup-labels.sh` (run once; it is idempotent). Type, `severity: …` and
+`area: …` labels are the ones the repo already uses.
+
+**Definition of ready.** A bug states what happens, what should happen, and how to trigger it. A
+feature states the user outcome, checks a test can make, and what is out of scope. A chore states
+what changes and how we know it is done. If the code cannot fill a gap, triage asks.
+
+**Approval.** Typing `/issue <n>` approves fixing that issue. `/issues` shows the list it is about
+to fix, and the command approves exactly that list. A high-risk issue is never picked by
+`/issues`; `/issue <n>` on one shows the plan and waits for your yes in chat. Labels, comments and
+issue text never approve anything.
+
+**Reproduce first.** For a bug the implementer writes the regression test first and sees it fail
+for the reason the issue gives; if it cannot, the issue goes back to `status: needs-info` with what
+was tried. The test stays as the PR's evidence.
+
+**Merge policy.** `scripts/pr-risk.py` classifies the final diff by path and size, run from the
+copy on `main` so a change cannot lower its own risk; the merge risk is the higher of that and the
+triage risk.
+
+| Risk | Typical change | Merge |
+|---|---|---|
+| low | one area, small, no sensitive path: a web component, docs, a contained bug | agents merge when the verifier passes, no BLOCKING or MAJOR finding is open, the PR description check passes and CI is green |
+| medium | booking or seat logic, an HTTP route, platform wiring, more than one area, `scripts/`, `.claude/` instructions, 151–400 lines | you merge |
+| high | `kong/`, workflows, Compose, `debezium/`, migrations, Kafka consumers, outbox, auth, tokens, secrets, payments, more than 400 lines | plan approved in chat first, and you merge |
+
+**Turning on triage in GitHub** (optional): add a repository secret `CLAUDE_CODE_OAUTH_TOKEN`
+(from `claude setup-token`) or `ANTHROPIC_API_KEY`, and a repository variable
+`AI_ISSUE_TRIAGE=true`. New issues from people with write access are then triaged by
+`.github/workflows/issue-triage.yml`; comment `/triage` on any issue to triage it on demand. The
+workflow may only read the repo and edit issue labels and comments. Fixing still runs locally,
+where the toolchains and Docker are.
+
 ## What a PR looks like
 
 **Task PR** (into `epic/<id>`): Summary · What changed (behaviour, by layer) · Sequence diagram
@@ -114,6 +211,11 @@ share the main checkout's `target` folder; nothing pushes to `main`, force-pushe
 checker's table) · Acceptance criteria → evidence · Verification (commands and counts, plus what
 was not run) · Review (each reviewer and what happened to each finding) · Risk and rollback ·
 Note to reviewer. Template: `.claude/skills/pr-writeup/templates/task-pr.md`.
+
+**Issue PR** (into `main`, first line `Closes #<n>`): Summary · Root cause · What changed ·
+Sequence diagram (or "No runtime flow changes") · Acceptance criteria → the regression test ·
+Verification · Review · Risk and rollback (the `pr-risk.py` result) · Note to reviewer. Template:
+`.claude/skills/pr-writeup/templates/issue-pr.md`.
 
 **Epic PR** (into `main`): Summary · Requirements with status and evidence · every design
 diagram with the checker's table · Tasks with PR links and the dependency flowchart ·
@@ -133,9 +235,9 @@ Verification · Review · Decisions · Risk, rollout and rollback · Not verifie
 Run it yourself: `python3 scripts/check-diagrams.py` (all docs), `--format md` for a table,
 `--mode conform` to treat unbuilt arrows as errors.
 
-## Without an epic
+## Building blocks
 
-For a change that fits one PR, use the building blocks and the same review agents:
+The skills the implementer uses, also fine by hand, with the reviewers each change needs:
 
 | Change | Use | Then |
 |---|---|---|
@@ -144,7 +246,7 @@ For a change that fits one PR, use the building blocks and the same review agent
 | Saga step | write or update `docs/sagas/<name>.md` first, then the endpoint skill with `publish:` / `consume:` | `saga-consistency-reviewer` |
 | Schema change | `/new-migration` | `migration-reviewer` |
 | Caching, resilience, observability | `/add-caching`, `/add-resilience`, `/add-observability` | `scalability-reviewer`, `security-reviewer` |
-| Bug | `/bug-fix-teammate` | the reviewers for what it touched |
+| Bug, small feature, chore | `/issue <n>` (the issue flow) | chosen by the paths the diff touches |
 | Tests | `unit-test-writer`, `integration-test-writer`, `component-test-writer` (rules: the `testing` skill) | `scripts/run-tests.sh <tier> <service>` |
 
 Write the PR description with `/pr-writeup`. Use plan mode (`Shift+Tab`) before a saga step or a
@@ -197,6 +299,16 @@ It combines what held up across current agentic development practice, adapted to
 - **Diagrams as checkable claims.** Diagram-drift tooling generates or verifies diagrams
   deterministically instead of trusting a model's redraw; here a script checks routes and events
   and an agent checks the rest.
+- **Issues: the issue is the prompt, triage makes it ready.** GitHub's coding-agent guidance
+  (well-scoped issues with acceptance criteria and file pointers, start with bugs, docs and tests,
+  keep broad refactors and security work for people); triage label state machines with
+  `needs-info` and `ready-for-agent` and specific questions to the reporter; Claude's GitHub
+  Action triage example (only the issue number in the prompt, label and comment tools only).
+- **Reproduce before fixing.** Issue-resolution research and agents such as mini-SWE-agent write a
+  reproduction test first and re-run it to confirm the fix.
+- **Risk-based merging.** Auto-merge only low-risk diffs once CI and review are clean; keep auth,
+  migrations, infrastructure and workflow changes with a person; read the policy from the default
+  branch so a change cannot weaken it.
 
 Sources: [GitHub Spec Kit](https://github.github.com/spec-kit/),
 [Spec-driven development with AI (GitHub blog)](https://github.blog/ai-and-ml/generative-ai/spec-driven-development-with-ai-get-started-with-a-new-open-source-toolkit/),
@@ -208,4 +320,11 @@ Sources: [GitHub Spec Kit](https://github.github.com/spec-kit/),
 [Claude Code hooks](https://code.claude.com/docs/en/hooks),
 [Architectural drift and diagrams](https://dev.to/deepcodersinc/agentic-coding-architectural-drift-heres-what-i-built-to-fix-it-4h2j),
 [PR descriptions from the diff](https://dev.to/peterverse180/your-ai-writes-pr-descriptions-from-your-commit-messages-thats-the-bug-795),
-[Mermaid CLI](https://github.com/mermaid-js/mermaid-cli).
+[Mermaid CLI](https://github.com/mermaid-js/mermaid-cli),
+[Copilot coding agent best practices](https://docs.github.com/copilot/tutorials/coding-agent/best-practices),
+[fullsend triage agent](https://github.com/fullsend-ai/agents/blob/main/docs/triage.md),
+[Triage labels](https://github.com/mattpocock/skills/blob/main/docs/agents/triage-labels.md),
+[Claude Code Action solutions](https://github.com/anthropics/claude-code-action/blob/main/docs/solutions.md),
+[SWE-Doctor (reproduction tests)](https://www.alphaxiv.org/abs/2607.00990.md),
+[CodeRabbit: merge low-risk PRs](https://docs.coderabbit.ai/triage/guides/merge-low-risk-pull-requests),
+[Risk-based autonomy (Microsoft Learn)](https://learn.microsoft.com/en-gb/training/modules/governance-guardrails-operations/2-define-risk-based-autonomy).

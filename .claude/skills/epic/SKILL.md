@@ -121,8 +121,9 @@ with the reviewer's reason.
 
 Tell the user, in a few lines: the PR link; the two to five decisions most worth their judgement
 (high-impact assumptions, risky tasks, open questions); and how to continue — comment on the PR
-and run `/epic <id>` to revise, or run `/epic-run <id>` to approve and start. Do not start
-implementation.
+and run `/epic <id>` to revise, or run `/epic-run <id>` to approve and start. Say plainly not to
+merge the draft PR: approving happens with `/epic-run`, and the agents merge the PR at the end.
+Do not start implementation.
 
 ## Revise (`/epic <id>` on an existing epic)
 

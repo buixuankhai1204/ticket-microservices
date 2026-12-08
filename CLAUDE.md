@@ -440,7 +440,25 @@ descriptions), and `diagram-conformance-reviewer` checks transactions, locks, or
 failure branches. Conventions: the `sequence-diagrams` skill. An arrow not built yet carries
 `(planned)`. PR descriptions follow the `pr-writeup` skill and `scripts/check-pr-body.py`.
 
-Single-PR changes can still use the building-block skills below directly.
+Do not merge a draft epic PR by hand; if it happens, `/epic-run` fast-forwards `epic/<id>` to
+`main` and opens a fresh epic PR for the build.
+
+### The issue workflow (anything that fits in one PR)
+
+1. Issues come in through the Bug, Feature or Chore templates (`status: needs-triage`).
+2. `/issue-triage <n | all>` classifies, dedupes, checks the definition of ready, names the files,
+   sizes and risks the issue, and sets one `status: …` label plus one `<!-- ai-triage -->` comment;
+   too big goes to `/epic`, missing facts become one to three specific questions. The opt-in
+   `.github/workflows/issue-triage.yml` (secret plus `AI_ISSUE_TRIAGE=true`) runs it on new issues.
+3. `/issue <n>` (the user's command is the approval; a high-risk plan is confirmed in chat) posts a
+   `<!-- ai-plan -->` comment, has the `implementer` reproduce a bug with a failing test and fix it
+   on `issue/<n>-<slug>`, runs the same verifier, reviewers and capped fix loop as an epic task, and
+   opens a PR into `main` that closes the issue.
+4. Merge by risk of the final diff, from `scripts/pr-risk.py` as it is on `main`: **low** merges on
+   green, **medium** and **high** wait for the user. `/issues` does steps 2–4 for every
+   `status: ready-for-agent` issue, up to three at a time, after showing the list it will fix.
+
+Labels come from `scripts/setup-labels.sh`. The building-block skills below still work directly.
 
 ### Skills (`.claude/skills/`, invoked as `/name`)
 
@@ -453,7 +471,9 @@ Single-PR changes can still use the building-block skills below directly.
 | `sequence-diagrams` | Loaded by agents: diagram conventions the checker understands |
 | `testing` | Loaded by agents: which test tier a change needs, where it lives, the rules for each |
 | `new-go-service` / `new-rust-service` | Scaffold a new service in Clean Architecture, with pooling, health, graceful shutdown, request-ID logging, OTel tracing, `/metrics`, and the migrations runner wired in |
-| `bug-fix-teammate` | Find or take a bug, fix its root cause, test the fix and open a concise PR |
+| `issue-triage` | Triage one issue or the backlog: type, duplicates, definition of ready, files, size, risk, status label, one triage comment |
+| `issue` | One issue to one reviewed PR: plan comment, reproduce-first fix by the implementer, verifier and reviewers, merge on green if low risk |
+| `issues` | Triage the backlog, then fix every `status: ready-for-agent` issue, three at a time, with one report |
 | `new-go-api-endpoint` / `new-rust-api-endpoint` | Wire one operation through the layers: a REST endpoint (`http:`), a saga step (`publish:` / `consume:`), or both |
 | `new-migration` | Author a timestamped SQL migration, expand/contract-safe, indexed, reversible |
 | `add-caching` | Cache-aside Redis behind a `domain` port on a hot read path — TTL+jitter, fail-open, per-user keys, invalidation |
@@ -466,7 +486,7 @@ Single-PR changes can still use the building-block skills below directly.
 
 | Agent | Use for |
 |---|---|
-| `implementer` | Builds one epic task in its own worktree, runs the checks, opens its PR into `epic/<id>`, fixes review findings |
+| `implementer` | Builds one epic task or one issue in its own worktree (a bug is reproduced with a failing test first), runs the checks, opens its PR, fixes review findings |
 | `verifier` | Runs build, lint, test and diagram checks for a task or a whole epic and reports pass/fail/skipped; never edits |
 | `code-reviewer` | Read-only: a task PR against its Done-when criteria, requirements, CLAUDE.md conventions, test value, scope and PR honesty |
 | `diagram-conformance-reviewer` | Read-only: sequence diagrams vs code in both directions, with a step-by-step evidence table |
@@ -565,7 +585,8 @@ of the reference project's — merge same-shape tests into one scenario.
   id, balanced `alt`/`end`) and surfaces problems with exit 2.
 
 `settings.json` also denies reading `.env` and `.jwt/`, force-pushes, pushes to `main`, and
-`gh pr merge --admin`.
+`gh pr merge --admin`. `scripts/pr-risk.py` is the merge-risk policy the issue flow applies (paths
+and size of the final diff, always run from `main`'s copy).
 
 `PostToolUse` hooks can't undo the write, but exit 2 surfaces the issue to Claude in the same
 turn. All four only gate actions Claude takes inside a Claude Code session — not edits or

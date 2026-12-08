@@ -1,0 +1,16 @@
+name: Chore or docs
+description: Maintenance with no behaviour change — cleanup, docs, tooling, dependencies.
+labels: [chore, "status: needs-triage"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What to change and why
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+    validations:
+      required: true
