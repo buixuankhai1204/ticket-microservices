@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsInt,
+  IsOptional,
   IsUUID,
   ValidateNested,
 } from 'class-validator';
@@ -11,6 +12,7 @@ import type {
   CancelReason,
   OrderStatus,
 } from '../../../domain/product-order.js';
+import { PaginationQueryDto } from './pagination-query.dto.js';
 
 export class OrderLineDto {
   @IsUUID()
@@ -30,6 +32,12 @@ export class CreateProductOrderDto {
   @ValidateNested({ each: true })
   @Type(() => OrderLineDto)
   items!: OrderLineDto[];
+}
+
+export class ListProductOrdersQueryDto extends PaginationQueryDto {
+  @IsOptional()
+  @IsUUID()
+  booking_id?: string;
 }
 
 export class OrderItemResponse {
