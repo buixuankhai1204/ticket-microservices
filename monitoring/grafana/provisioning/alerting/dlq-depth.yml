@@ -7,7 +7,7 @@ groups:
     interval: 1m
     rules:
       - uid: dlq-depth-nonzero
-        title: DLQ has messages
+        title: New dead-lettered messages
         condition: C
         for: 0s
         noDataState: NoData
@@ -16,11 +16,12 @@ groups:
         labels:
           severity: page
         annotations:
-          summary: "{{ $labels.topic }} holds {{ $values.B }} dead-lettered message(s)"
+          summary: "{{ $labels.topic }} received {{ $values.B }} dead-lettered message(s) in the last 15 minutes"
           description: >-
             Every message on a <topic>.dlq is a saga step that did not complete (poison
-            message, permanent rejection, or retries exhausted). Depth is log-end offset
-            minus oldest retained offset, so it clears when DLQ retention drops the messages.
+            message, permanent rejection, or retries exhausted). The alert counts how far
+            the topic's end offset rose in the last 15 minutes, so it resolves 15 minutes
+            after the last new dead letter, whether or not the message was replayed.
         data:
           - refId: A
             relativeTimeRange:
@@ -32,7 +33,7 @@ groups:
               datasource:
                 type: prometheus
                 uid: prometheus
-              expr: sum by (topic) (kafka_topic_partition_current_offset{topic=~".+[.]dlq"} - kafka_topic_partition_oldest_offset{topic=~".+[.]dlq"})
+              expr: sum by (topic) (kafka_topic_partition_current_offset{topic=~".+[.]dlq"} - min_over_time(kafka_topic_partition_current_offset{topic=~".+[.]dlq"}[15m]))
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200

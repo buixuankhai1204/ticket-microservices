@@ -707,7 +707,7 @@ Env knobs: `RENEWAL_MAX_TRANSIENT_ATTEMPTS` (3), `RENEWAL_BASE_BACKOFF` (`6h`),
   involuntary-churn rate.
 - **Alerts:** Job B silent `> 2 ×` interval; `renewal_given_up_total` rising;
   `renewal_due_not_enqueued_total > 0`; `renewal_reconciliation_mismatch_total >
-  0`; `subscription.events.dlq` depth `> 0`.
+  0`; a new record on `subscription.events.dlq`.
 - **Trace context:** if `/add-observability` has run on `user-service`, TX2 writes
   `traceparent` into `outbox_events.tracecontext`; the SMT maps it to the Kafka
   header; `analytics-service` continues the trace. (`user-service` is not yet

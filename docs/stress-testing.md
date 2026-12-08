@@ -97,7 +97,7 @@ k6 exits non-zero when a threshold fails; the summary is also written to
 - `invariant_scrape_failures` above 0 means the metrics URL is wrong or unreachable, so the
   server-side checks did not run.
 
-Watch the Grafana "Service RED Metrics" dashboard and consumer lag / DLQ depth (`docs/observability-runbook.md`)
+Watch the Grafana "Service RED Metrics" dashboard and consumer lag / new dead letters (`docs/observability-runbook.md`)
 alongside the run; k6 only sees the edge. A soak that passes its thresholds but shows lag, pool use or
 latency creeping upward in Grafana is still a finding.
 
