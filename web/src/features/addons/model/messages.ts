@@ -1,19 +1,31 @@
 import { ApiError, describeError } from '@/shared/api/errors';
 import type { Shortfall } from './cart';
 
+const SHOP_CATCHING_UP =
+  'The shop has not caught up with your booking yet. Try again in a moment.';
+
 const conflicts: Record<string, string> = {
   'insufficient stock':
     'There is not enough stock for part of your order. The menu has been updated.',
   'product not available':
     'An item is no longer sold for this event. The menu has been updated.',
-  'booking not confirmed':
-    'The shop has not received your confirmation yet. Try again in a moment.',
+  'booking not confirmed': SHOP_CATCHING_UP,
+  'booking hold expired':
+    'Your seat hold has expired, so food and drinks can no longer be added.',
+  'order already exists for booking':
+    'This booking already has a food and drinks order. Cancel it to order something else.',
   'booking cancelled':
     'This booking is cancelled, so it cannot take new orders.',
 };
 
-export function describeOrderError(error: unknown): string {
+export function describeOrderError(
+  error: unknown,
+  bookingConfirmed: boolean,
+): string {
   if (error instanceof ApiError && error.status === 409) {
+    if (bookingConfirmed && error.message === 'booking hold expired') {
+      return SHOP_CATCHING_UP;
+    }
     return conflicts[error.message] ?? describeError(error);
   }
   return describeError(error);

@@ -1,7 +1,10 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Order } from '@/features/addons/api/orders';
+import { testMenuItem } from '@/features/addons/testing/menu';
+import { testOrder } from '@/features/addons/testing/order';
 import { bookingKeys } from '@/features/bookings/api/bookings';
 import { testBooking } from '@/features/bookings/testing/booking';
 import { testSeat } from '@/features/seats/testing/seat';
@@ -142,5 +145,181 @@ describe('booking seats', () => {
     ).toBeVisible();
     expect(router.state.location.pathname).toBe('/bookings');
     expect(sent).toHaveLength(1);
+  });
+});
+
+function bookingWithAddOns(
+  booking: () => ReturnType<typeof testBooking>,
+  orders: () => Order[],
+) {
+  sessionStore.signIn(testToken());
+  eventWithSeats();
+  const reads: string[] = [];
+  server.use(
+    http.get('*/api/v1/products/events/event-1/menu', () =>
+      HttpResponse.json({
+        data: [testMenuItem('cola')],
+        pagination: { limit: 100, offset: 0, total: 1, has_more: false },
+      }),
+    ),
+    http.get('*/api/v1/bookings/booking-1', () => HttpResponse.json(booking())),
+    http.get('*/api/v1/product-orders', ({ request }) => {
+      reads.push(new URL(request.url).search);
+      const data = orders();
+      return HttpResponse.json({
+        data,
+        pagination: {
+          limit: 20,
+          offset: 0,
+          total: data.length,
+          has_more: false,
+        },
+      });
+    }),
+  );
+  return reads;
+}
+
+const addOns = (name: string) => within(screen.getByRole('region', { name }));
+
+describe('food and drinks on a booking', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('takes an order during the hold and keeps it after the confirm', async () => {
+    let booking = testBooking({ status: 'held', hold_seconds_remaining: 600 });
+    let orders: Order[] = [];
+    const reads = bookingWithAddOns(
+      () => booking,
+      () => orders,
+    );
+    server.use(
+      http.post('*/api/v1/product-orders', () => {
+        orders = [testOrder()];
+        return HttpResponse.json(orders[0], { status: 201 });
+      }),
+      http.post('*/api/v1/bookings/booking-1/confirm', () => {
+        booking = testBooking({ status: 'confirmed' });
+        return HttpResponse.json(booking);
+      }),
+    );
+    renderApp('/bookings/booking-1');
+    const user = userEvent.setup();
+
+    const add = await screen.findByRole('button', { name: 'Add one cola' });
+    expect(
+      screen
+        .getByRole('button', { name: 'Confirm booking' })
+        .compareDocumentPosition(add),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    await user.click(add);
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+
+    expect(
+      await screen.findByText('Food and drinks total: $9.00'),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Add one cola' }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(reads).toHaveLength(2));
+
+    await user.click(screen.getByRole('button', { name: 'Confirm booking' }));
+
+    expect(await screen.findByText('Your booking is confirmed.')).toBeVisible();
+    await waitFor(() => expect(reads).toHaveLength(3));
+    expect(addOns('Your food and drinks').getByText('Placed')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Cancel order' })).toBeVisible();
+    expect(new Set(reads)).toEqual(new Set(['?booking_id=booking-1']));
+  });
+
+  it('shows the order the booking already has when the shop refuses a second one', async () => {
+    let orders: Order[] = [];
+    bookingWithAddOns(
+      () => testBooking({ status: 'held', hold_seconds_remaining: 600 }),
+      () => orders,
+    );
+    server.use(
+      http.post('*/api/v1/product-orders', () => {
+        orders = [testOrder()];
+        return HttpResponse.json(
+          { error: 'order already exists for booking' },
+          { status: 409 },
+        );
+      }),
+    );
+    renderApp('/bookings/booking-1');
+    const user = userEvent.setup();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Add one cola' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+
+    expect(
+      await screen.findByText('Food and drinks total: $9.00'),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        'This booking already has a food and drinks order. Cancel it to order something else.',
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Add one cola' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['shows the order cancelled once the shop releases it', 2],
+    ['stops asking after a minute if the order stays placed', Infinity],
+  ])('after the hold runs out, %s', async (_, releasedOnRead) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let expired = false;
+    let readsSinceExpiry = 0;
+    bookingWithAddOns(
+      () =>
+        expired
+          ? testBooking({
+              status: 'cancelled',
+              failure_reason: 'hold_expired',
+            })
+          : testBooking({ status: 'held', hold_seconds_remaining: 3 }),
+      () => {
+        readsSinceExpiry += expired ? 1 : 0;
+        return readsSinceExpiry >= releasedOnRead
+          ? [
+              testOrder({
+                status: 'cancelled',
+                cancel_reason: 'booking_cancelled',
+              }),
+            ]
+          : [testOrder()];
+      },
+    );
+    renderApp('/bookings/booking-1');
+    const wait = (milliseconds: number) =>
+      act(() => vi.advanceTimersByTimeAsync(milliseconds));
+    expect(
+      await screen.findByText('Food and drinks total: $9.00'),
+    ).toBeVisible();
+
+    expired = true;
+    await wait(70_000);
+    const readsAfterAMinute = readsSinceExpiry;
+    await wait(60_000);
+
+    expect(readsSinceExpiry).toBe(readsAfterAMinute);
+    expect(
+      screen.queryByRole('button', { name: 'Add one cola' }),
+    ).not.toBeInTheDocument();
+    const section = addOns('Your food and drinks');
+    if (releasedOnRead === 2) {
+      expect(readsSinceExpiry).toBe(2);
+      expect(
+        section.getByText('Cancelled because the booking was cancelled.'),
+      ).toBeVisible();
+    } else {
+      expect(readsSinceExpiry).toBeGreaterThan(10);
+      expect(readsSinceExpiry).toBeLessThan(25);
+      expect(section.getByText('Placed')).toBeVisible();
+    }
   });
 });
