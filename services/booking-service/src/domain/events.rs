@@ -46,6 +46,38 @@ pub struct SeatReserved {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BookingHeld {
+    pub event_id: Uuid,
+    pub booking_id: Uuid,
+    pub user_id: Uuid,
+    pub ticketed_event_id: Uuid,
+    pub seat_ids: Vec<Uuid>,
+    pub hold_expires_at: DateTime<Utc>,
+    pub occurred_at: DateTime<Utc>,
+}
+
+impl BookingHeld {
+    pub fn new(
+        booking_id: Uuid,
+        user_id: Uuid,
+        ticketed_event_id: Uuid,
+        seat_ids: Vec<Uuid>,
+        hold_expires_at: DateTime<Utc>,
+        occurred_at: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            event_id: Uuid::new_v4(),
+            booking_id,
+            user_id,
+            ticketed_event_id,
+            seat_ids,
+            hold_expires_at,
+            occurred_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BookingConfirmed {
     pub event_id: Uuid,
     pub booking_id: Uuid,
@@ -120,6 +152,7 @@ impl BookingCancelled {
 #[allow(clippy::enum_variant_names)]
 pub enum DomainEvent {
     BookingRequested(BookingRequested),
+    BookingHeld(BookingHeld),
     BookingConfirmed(BookingConfirmed),
     BookingCancelled(BookingCancelled),
 }
@@ -128,6 +161,7 @@ impl DomainEvent {
     pub fn event_id(&self) -> Uuid {
         match self {
             DomainEvent::BookingRequested(e) => e.event_id,
+            DomainEvent::BookingHeld(e) => e.event_id,
             DomainEvent::BookingConfirmed(e) => e.event_id,
             DomainEvent::BookingCancelled(e) => e.event_id,
         }
@@ -136,6 +170,7 @@ impl DomainEvent {
     pub fn aggregate_id(&self) -> Uuid {
         match self {
             DomainEvent::BookingRequested(e) => e.booking_id,
+            DomainEvent::BookingHeld(e) => e.booking_id,
             DomainEvent::BookingConfirmed(e) => e.booking_id,
             DomainEvent::BookingCancelled(e) => e.booking_id,
         }
@@ -144,6 +179,7 @@ impl DomainEvent {
     pub fn event_type(&self) -> &'static str {
         match self {
             DomainEvent::BookingRequested(_) => "BookingRequested",
+            DomainEvent::BookingHeld(_) => "BookingHeld",
             DomainEvent::BookingConfirmed(_) => "BookingConfirmed",
             DomainEvent::BookingCancelled(_) => "BookingCancelled",
         }
@@ -152,6 +188,7 @@ impl DomainEvent {
     pub fn aggregate_type(&self) -> &'static str {
         match self {
             DomainEvent::BookingRequested(_) => "booking",
+            DomainEvent::BookingHeld(_) => "booking",
             DomainEvent::BookingConfirmed(_) => "booking",
             DomainEvent::BookingCancelled(_) => "booking",
         }
@@ -161,6 +198,9 @@ impl DomainEvent {
         match self {
             DomainEvent::BookingRequested(e) => {
                 serde_json::to_value(e).expect("BookingRequested is serializable")
+            }
+            DomainEvent::BookingHeld(e) => {
+                serde_json::to_value(e).expect("BookingHeld is serializable")
             }
             DomainEvent::BookingConfirmed(e) => {
                 serde_json::to_value(e).expect("BookingConfirmed is serializable")
@@ -195,6 +235,14 @@ mod tests {
             uuids(2),
             ts(),
         ));
+        let held = DomainEvent::BookingHeld(BookingHeld::new(
+            booking_id,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            uuids(2),
+            ts(),
+            ts(),
+        ));
         let confirmed = DomainEvent::BookingConfirmed(BookingConfirmed::new(
             booking_id,
             Uuid::new_v4(),
@@ -213,6 +261,7 @@ mod tests {
 
         for (event, event_type) in [
             (&requested, "BookingRequested"),
+            (&held, "BookingHeld"),
             (&confirmed, "BookingConfirmed"),
             (&cancelled, "BookingCancelled"),
         ] {
@@ -228,6 +277,14 @@ mod tests {
         let (booking_id, user_id, ticketed_event_id) =
             (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
         let seats = uuids(2);
+        let held = BookingHeld::new(
+            booking_id,
+            user_id,
+            ticketed_event_id,
+            seats.clone(),
+            ts(),
+            ts(),
+        );
         let confirmed =
             BookingConfirmed::new(booking_id, user_id, ticketed_event_id, seats.clone(), ts());
         let cancelled = BookingCancelled::new(
@@ -252,6 +309,18 @@ mod tests {
             keys
         };
 
+        assert_eq!(
+            keys(DomainEvent::BookingHeld(held)),
+            [
+                "booking_id",
+                "event_id",
+                "hold_expires_at",
+                "occurred_at",
+                "seat_ids",
+                "ticketed_event_id",
+                "user_id"
+            ]
+        );
         assert_eq!(
             keys(DomainEvent::BookingConfirmed(confirmed.clone())),
             [
