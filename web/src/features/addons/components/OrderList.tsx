@@ -43,7 +43,7 @@ export function OrderList({
       )}
       {data.pagination.total === 0 ? (
         <EmptyState title="You have no orders yet">
-          Order from a confirmed booking.
+          Order from a booking once your seats are held.
         </EmptyState>
       ) : (
         <ul aria-label="Your orders" className="flex flex-col gap-3">

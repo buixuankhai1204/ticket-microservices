@@ -20,7 +20,7 @@ export function EventMenu({ eventId }: { eventId: string }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-slate-600">
-        You can order these from your booking once it is confirmed.
+        You can order these from your booking once your seats are held.
       </p>
       <MenuByCategory items={items} />
     </div>
