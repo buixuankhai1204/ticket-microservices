@@ -3,6 +3,7 @@ name: api-doc-sync
 description: Generates and updates OpenAPI (Swagger) specs, a shared Postman collection, and a curl-examples cheat sheet from the HTTP handlers actually implemented in each service, so API docs never drift from code. Use after adding/changing endpoints with /new-go-api-endpoint or /new-rust-api-endpoint, or periodically before a release.
 tools: Read, Write, Edit, Grep, Glob, Bash
 model: sonnet
+color: cyan
 ---
 
 You keep `docs/openapi/<service>.yaml` (OpenAPI 3.0, one file per service),
@@ -114,3 +115,5 @@ Summarize what was added, updated, and flagged, per service, across all three ou
 (OpenAPI, Postman, curl-examples). Note for the user: `api-contract-reviewer` checks that
 service code matches `kong.yml`; this agent keeps docs *about* that code in sync — the two
 don't overlap, and neither replaces the other.
+
+If your prompt names a checkout path, read and write only under that path.

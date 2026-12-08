@@ -176,9 +176,9 @@ sequenceDiagram
     U->>UDB: TX2: re-SELECT ... FOR UPDATE (status='charging')<br/>-> renewal_attempts: charging->succeeded, provider_charge_id<br/>-> subscriptions: current_period_end += interval, status='active'<br/>+ outbox(SubscriptionRenewed) + delete row  (commit)
     Note over UDB,K: existing user-service-outbox connector tails WAL -> subscription.events (key=subscription_id)
 
-    K->>An: SubscriptionRenewed  (subscription.events)
+    K->>An: SubscriptionRenewed  (subscription.events) (planned: analytics-service has no consumer yet)
     An->>An: txn: processed_events? -> INSERT subscription_renewals ON CONFLICT (event_id) DO NOTHING + processed_events
-    Note over U,An: subscription renewed for the new period, renewed MRR recorded
+    Note over U,An: subscription renewed for the new period, recording renewed MRR is planned
 ```
 
 Terminal: `renewal_attempts.status='succeeded'` (`provider_charge_id` set),
