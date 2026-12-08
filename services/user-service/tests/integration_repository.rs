@@ -171,6 +171,32 @@ async fn a_created_user_is_found_by_id_and_email_and_its_events_reach_the_outbox
 
 #[tokio::test]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn only_a_taken_email_is_reported_as_already_registered() {
+    let fx = fixture().await;
+    let ada = fx.user("ada@example.com").await;
+    let same_email = User::new("ada@example.com".to_string(), "phc-hash".to_string()).unwrap();
+    let mut same_id = User::new("grace@example.com".to_string(), "phc-hash".to_string()).unwrap();
+    same_id.id = ada.id;
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let taken = fx.users.create(&mut tx, &same_email).await;
+    tx.rollback().await.unwrap();
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let other = fx.users.create(&mut tx, &same_id).await;
+    tx.rollback().await.unwrap();
+
+    assert!(
+        matches!(taken, Err(UserError::EmailAlreadyExists)),
+        "got {taken:?}"
+    );
+    assert!(
+        matches!(other, Err(UserError::Repository(_))),
+        "got {other:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
 async fn the_migrated_plan_catalog_is_found_by_code_and_billing_interval() {
     let fx = fixture().await;
     let mut tx = fx.transactor.begin().await.unwrap();
