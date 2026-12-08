@@ -6,12 +6,12 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 
 | ID | Title | Service | Kind | Depends on | Wave | Size | Reviewers | Issue |
 |---|---|---|---|---|---|---|---|---|
-| T1 | Allow held booking refs and index orders by booking | product-service | migration | — | 1 | S | migration-reviewer | |
-| T2 | Publish BookingHeld when a booking is held | booking-service | saga-step | — | 1 | S | saga-consistency-reviewer | |
-| T3 | Record held bookings from BookingHeld | product-service | consumer | T1 | 2 | M | saga-consistency-reviewer, concurrency-reviewer, security-reviewer | |
-| T4 | Accept add-on orders for an unexpired hold | product-service | endpoint | T3 | 3 | S | security-reviewer, concurrency-reviewer | |
-| T5 | Filter the order list by booking | product-service | endpoint | T1 | 2 | S | security-reviewer | |
-| T6 | Offer food and drinks during the seat hold | web | web | T4, T5 | 4 | M | — | |
+| T1 | Allow held booking refs and index orders by booking | product-service | migration | — | 1 | S | migration-reviewer | #351 |
+| T2 | Publish BookingHeld when a booking is held | booking-service | saga-step | — | 1 | S | saga-consistency-reviewer | #352 |
+| T3 | Record held bookings from BookingHeld | product-service | consumer | T1 | 2 | M | saga-consistency-reviewer, concurrency-reviewer, security-reviewer | #353 |
+| T4 | Accept add-on orders for an unexpired hold | product-service | endpoint | T3 | 3 | S | security-reviewer, concurrency-reviewer | #354 |
+| T5 | Filter the order list by booking | product-service | endpoint | T1 | 2 | S | security-reviewer | #355 |
+| T6 | Offer food and drinks during the seat hold | web | web | T4, T5 | 4 | M | — | #356 |
 
 Every task also gets the `verifier` and `code-reviewer`, and the `diagram-conformance-reviewer`
 for the diagram steps it cites.
