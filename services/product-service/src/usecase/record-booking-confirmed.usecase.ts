@@ -33,7 +33,7 @@ export class RecordBookingConfirmedUseCase {
       if (!(await this.processed.markProcessed(tx, input.eventId, now))) {
         return { duplicate: true };
       }
-      await this.bookingRefs.insertConfirmedIfAbsent(tx, ref);
+      await this.bookingRefs.upsertConfirmed(tx, ref);
       return { duplicate: false };
     });
   }

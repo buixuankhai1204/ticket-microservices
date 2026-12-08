@@ -19,6 +19,7 @@ import { ListProductOrdersUseCase } from '../usecase/list-product-orders.usecase
 import { OrderCanceller } from '../usecase/order-canceller.js';
 import { PlaceProductOrderUseCase } from '../usecase/place-product-order.usecase.js';
 import { RecordBookingConfirmedUseCase } from '../usecase/record-booking-confirmed.usecase.js';
+import { RecordBookingHeldUseCase } from '../usecase/record-booking-held.usecase.js';
 import { CatalogModule } from './catalog.module.js';
 
 @Module({
@@ -49,9 +50,14 @@ import { CatalogModule } from './catalog.module.js';
     CancelProductOrderUseCase,
     GetProductOrderUseCase,
     ListProductOrdersUseCase,
+    RecordBookingHeldUseCase,
     RecordBookingConfirmedUseCase,
     HandleBookingCancelledUseCase,
   ],
-  exports: [RecordBookingConfirmedUseCase, HandleBookingCancelledUseCase],
+  exports: [
+    RecordBookingHeldUseCase,
+    RecordBookingConfirmedUseCase,
+    HandleBookingCancelledUseCase,
+  ],
 })
 export class OrdersModule {}
