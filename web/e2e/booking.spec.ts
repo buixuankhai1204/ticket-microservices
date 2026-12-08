@@ -17,7 +17,7 @@ async function eventuallyAfterReload(page: Page, check: () => Promise<void>) {
   }).toPass(PROPAGATION);
 }
 
-test('register, book, order an add-on and cancel', async ({
+test('register, book, order an add-on during the hold and cancel', async ({
   page,
   request,
 }) => {
@@ -66,7 +66,9 @@ test('register, book, order an add-on and cancel', async ({
     await second.close();
   });
 
-  await test.step('hold two seats and confirm them', async () => {
+  const addOns = page.getByRole('region', { name: 'Your food and drinks' });
+
+  await test.step('hold two seats', async () => {
     await page.goto('/');
     await page
       .getByRole('region', { name: 'All events' })
@@ -77,19 +79,30 @@ test('register, book, order an add-on and cancel', async ({
     await expect(page.getByText('Total for 2 seats: $50.00')).toBeVisible();
     await page.getByRole('button', { name: 'Book 2 seats' }).click();
     await expect(page.getByRole('timer')).toBeVisible(SAGA);
-    await page.getByRole('button', { name: 'Confirm booking' }).click();
-    await expect(page.getByText('Your booking is confirmed.')).toBeVisible();
-    await expect(page.getByText('Floor, row 1, seat 2')).toBeVisible();
   });
   const bookingUrl = page.url();
 
-  await test.step('order an add-on', async () => {
+  await test.step('add a drink during the hold', async () => {
     const add = page.getByRole('button', { name: `Add one ${productName}` });
     await add.click();
     await add.click();
     await page.getByRole('button', { name: 'Place order' }).click();
-    await expect(page.getByText('Order placed for $8.00.')).toBeVisible(SAGA);
-    await page.getByRole('link', { name: 'View order' }).click();
+    await expect(addOns.getByText('Food and drinks total: $8.00')).toBeVisible(
+      SAGA,
+    );
+    await expect(page.getByRole('timer')).toBeVisible();
+  });
+
+  await test.step('confirm and keep the order', async () => {
+    await page.getByRole('button', { name: 'Confirm booking' }).click();
+    await expect(page.getByText('Your booking is confirmed.')).toBeVisible();
+    await expect(page.getByText('Floor, row 1, seat 2')).toBeVisible();
+    await page.reload();
+    await expect(addOns.getByText('Placed', { exact: true })).toBeVisible();
+    await expect(
+      addOns.getByText('Food and drinks total: $8.00'),
+    ).toBeVisible();
+    await addOns.getByRole('link', { name: 'View order' }).click();
     await expect(page.getByText('Placed', { exact: true })).toBeVisible();
   });
   const orderUrl = page.url();
@@ -99,6 +112,9 @@ test('register, book, order an add-on and cancel', async ({
     await page.getByRole('button', { name: 'Cancel booking' }).click();
     await page.getByRole('button', { name: 'Yes, cancel it' }).click();
     await expect(page.getByText('You cancelled this booking.')).toBeVisible();
+    await expect(
+      addOns.getByText('Cancelled because the booking was cancelled.'),
+    ).toBeVisible(SAGA);
   });
 
   await test.step('the order and the seats follow', async () => {

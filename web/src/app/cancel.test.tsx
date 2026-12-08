@@ -9,6 +9,7 @@ import { sessionStore } from '@/shared/session/sessionStore';
 import { server } from '@/shared/testing/server';
 import { testToken } from '@/shared/testing/token';
 import { emptyMenu } from './testing/emptyMenu';
+import { noOrders } from './testing/noOrders';
 import { renderApp } from './testing/renderApp';
 
 describe('cancelling a booking', () => {
@@ -18,6 +19,7 @@ describe('cancelling a booking', () => {
     let cancellations = 0;
     server.use(
       emptyMenu(),
+      noOrders(),
       http.get('*/api/v1/bookings/booking-1', () =>
         HttpResponse.json(
           testBooking({ status: 'confirmed', seat_ids: ['A 1 2'] }),
@@ -84,6 +86,7 @@ describe('cancelling a booking', () => {
     let cancelled = false;
     server.use(
       emptyMenu(),
+      noOrders(),
       http.get('*/api/v1/bookings/booking-1', () =>
         HttpResponse.json(
           testBooking({
