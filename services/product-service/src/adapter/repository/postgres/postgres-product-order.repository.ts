@@ -129,18 +129,23 @@ export class PostgresProductOrderRepository extends ProductOrderRepository {
     tx: TxContext,
     userId: string,
     pagination: Pagination,
+    bookingId?: string,
   ): Promise<Page<ProductOrder>> {
+    const where = bookingId
+      ? 'user_id = $1 AND booking_id = $2'
+      : 'user_id = $1';
+    const params = bookingId ? [userId, bookingId] : [userId];
     const countRows = await queryRows(
       tx,
-      `SELECT COUNT(*)::int AS total FROM product_orders WHERE user_id = $1`,
-      [userId],
+      `SELECT COUNT(*)::int AS total FROM product_orders WHERE ${where}`,
+      params,
     );
     const rows = await queryRows(
       tx,
-      `SELECT ${ORDER_COLUMNS} FROM product_orders WHERE user_id = $1
+      `SELECT ${ORDER_COLUMNS} FROM product_orders WHERE ${where}
        ORDER BY created_at DESC, id
-       LIMIT $2 OFFSET $3`,
-      [userId, pagination.limit, pagination.offset],
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, pagination.limit, pagination.offset],
     );
     return {
       items: await this.hydrate(tx, rows),

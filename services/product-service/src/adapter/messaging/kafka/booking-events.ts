@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { BookingCancelledInput } from '../../../usecase/handle-booking-cancelled.usecase.js';
 import type { BookingConfirmedInput } from '../../../usecase/record-booking-confirmed.usecase.js';
+import type { BookingHeldInput } from '../../../usecase/record-booking-held.usecase.js';
 import type { ConsumedMessage } from './consumed-message.js';
 
 export class PoisonMessageError extends Error {
@@ -17,7 +18,12 @@ const bookingEventSchema = z.object({
   ticketed_event_id: z.uuid(),
 });
 
+const bookingHeldSchema = bookingEventSchema.extend({
+  hold_expires_at: z.iso.datetime({ offset: true }),
+});
+
 export type BookingEvent =
+  | { kind: 'held'; input: BookingHeldInput }
   | { kind: 'confirmed'; input: BookingConfirmedInput }
   | { kind: 'cancelled'; input: BookingCancelledInput }
   | { kind: 'skip'; eventType: string };
@@ -33,28 +39,57 @@ function parseJson(message: ConsumedMessage): unknown {
   }
 }
 
-export function parseBookingEvent(message: ConsumedMessage): BookingEvent {
-  const eventType = message.headers.event_type;
-  if (!eventType) {
-    throw new PoisonMessageError('missing event_type header');
-  }
-  if (eventType !== 'BookingConfirmed' && eventType !== 'BookingCancelled') {
-    return { kind: 'skip', eventType };
-  }
-  const parsed = bookingEventSchema.safeParse(parseJson(message));
+function parsePayload<T>(
+  schema: z.ZodType<T>,
+  eventType: string,
+  message: ConsumedMessage,
+): T {
+  const parsed = schema.safeParse(parseJson(message));
   if (!parsed.success) {
     const issues = parsed.error.issues
       .map((issue) => `${issue.path.join('.') || 'payload'}: ${issue.message}`)
       .join('; ');
     throw new PoisonMessageError(`invalid ${eventType} payload: ${issues}`);
   }
-  const input = {
-    eventId: parsed.data.event_id,
-    bookingId: parsed.data.booking_id,
-    userId: parsed.data.user_id,
-    ticketedEventId: parsed.data.ticketed_event_id,
+  return parsed.data;
+}
+
+function toInput(payload: z.infer<typeof bookingEventSchema>) {
+  return {
+    eventId: payload.event_id,
+    bookingId: payload.booking_id,
+    userId: payload.user_id,
+    ticketedEventId: payload.ticketed_event_id,
   };
-  return eventType === 'BookingConfirmed'
-    ? { kind: 'confirmed', input }
-    : { kind: 'cancelled', input };
+}
+
+export function parseBookingEvent(message: ConsumedMessage): BookingEvent {
+  const eventType = message.headers.event_type;
+  if (!eventType) {
+    throw new PoisonMessageError('missing event_type header');
+  }
+  switch (eventType) {
+    case 'BookingHeld': {
+      const payload = parsePayload(bookingHeldSchema, eventType, message);
+      return {
+        kind: 'held',
+        input: {
+          ...toInput(payload),
+          holdExpiresAt: new Date(payload.hold_expires_at),
+        },
+      };
+    }
+    case 'BookingConfirmed':
+      return {
+        kind: 'confirmed',
+        input: toInput(parsePayload(bookingEventSchema, eventType, message)),
+      };
+    case 'BookingCancelled':
+      return {
+        kind: 'cancelled',
+        input: toInput(parsePayload(bookingEventSchema, eventType, message)),
+      };
+    default:
+      return { kind: 'skip', eventType };
+  }
 }

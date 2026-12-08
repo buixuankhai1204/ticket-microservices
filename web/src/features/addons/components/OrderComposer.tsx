@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
-import { Link } from 'react-router';
-import { isOutcomeUnknown } from '@/shared/api/errors';
+import { useEffect, useRef, useState } from 'react';
+import { ApiError, isOutcomeUnknown } from '@/shared/api/errors';
+import type { Page } from '@/shared/api/page';
 import { formatMoney } from '@/shared/lib/money';
 import { useIsMounted } from '@/shared/lib/useIsMounted';
 import { Button } from '@/shared/ui/Button';
@@ -10,8 +10,14 @@ import { ErrorState } from '@/shared/ui/ErrorState';
 import { Notice } from '@/shared/ui/Notice';
 import { LoadingState } from '@/shared/ui/Skeleton';
 import { StickyBar } from '@/shared/ui/StickyBar';
+import { useToast } from '@/shared/ui/toast';
 import { menuKey, useEventMenu, type MenuItem } from '../api/menu';
-import { orderKeys, placeOrderOnceConfirmed, type Order } from '../api/orders';
+import {
+  orderKeys,
+  placeOrderOnceConfirmed,
+  type NewOrder,
+  type Order,
+} from '../api/orders';
 import {
   canAdd,
   cartLines,
@@ -27,17 +33,23 @@ import { MenuByCategory } from './MenuByCategory';
 interface OrderComposerProps {
   bookingId: string;
   eventId: string;
+  bookingStatus: 'held' | 'confirmed';
   onOrdered?: (order: Order) => void;
+  onAlreadyOrdered?: (message: string) => void;
   onUnknownOutcome: () => void;
 }
 
 export function OrderComposer({
   bookingId,
   eventId,
+  bookingStatus,
   onOrdered,
+  onAlreadyOrdered,
   onUnknownOutcome,
 }: OrderComposerProps) {
   const client = useQueryClient();
+  const toast = useToast();
+  const bookingConfirmed = useRef(false);
   const menu = useEventMenu(eventId);
   const [cart, setCart] = useState<Cart>({});
   const sent = useRef(false);
@@ -45,13 +57,23 @@ export function OrderComposer({
   const stockChanged = () =>
     void client.invalidateQueries({ queryKey: menuKey(eventId) });
 
+  useEffect(() => {
+    bookingConfirmed.current = bookingStatus === 'confirmed';
+  }, [bookingStatus]);
+
   const order = useMutation({
-    mutationFn: placeOrderOnceConfirmed,
+    mutationFn: (newOrder: NewOrder) =>
+      placeOrderOnceConfirmed(newOrder, () => bookingConfirmed.current),
     onSuccess: (placed) => {
       client.setQueryData(orderKeys.detail(placed.id), placed);
+      client.setQueryData<Page<Order>>(
+        orderKeys.booking(placed.booking_id),
+        (page) => page && { ...page, data: [placed, ...page.data] },
+      );
       void client.invalidateQueries({ queryKey: orderKeys.lists });
       stockChanged();
       setCart({});
+      toast('Order placed.');
       onOrdered?.(placed);
     },
     onError: (error) => {
@@ -60,8 +82,15 @@ export function OrderComposer({
         if (stillHere()) {
           onUnknownOutcome();
         }
-      } else {
-        stockChanged();
+        return;
+      }
+      stockChanged();
+      if (
+        error instanceof ApiError &&
+        error.message === 'order already exists for booking'
+      ) {
+        onAlreadyOrdered?.(describeOrderError(error, bookingConfirmed.current));
+        void client.invalidateQueries({ queryKey: orderKeys.lists });
       }
     },
     onSettled: (_, error) => {
@@ -163,17 +192,11 @@ export function OrderComposer({
       {order.error && !isOutcomeUnknown(order.error) && (
         <ErrorState
           error={order.error}
-          message={describeOrderError(order.error)}
+          message={describeOrderError(
+            order.error,
+            bookingStatus === 'confirmed',
+          )}
         />
-      )}
-      {order.data && lines.length === 0 && (
-        <Notice tone="success">
-          Order placed for{' '}
-          {formatMoney(order.data.total_minor, order.data.currency)}.{' '}
-          <Link to={`/orders/${order.data.id}`} className="underline">
-            View order
-          </Link>
-        </Notice>
       )}
       <StickyBar pinned={lines.length > 0}>
         <p className="font-semibold">

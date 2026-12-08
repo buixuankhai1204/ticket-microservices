@@ -39,7 +39,7 @@ export class PlaceProductOrderUseCase {
       if (!ref) {
         throw new BookingNotConfirmedError();
       }
-      ref.assertOrderableBy(input.userId);
+      ref.assertOrderableBy(input.userId, now);
 
       const catalog = await this.inventories.priceLines(
         tx,

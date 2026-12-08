@@ -28,5 +28,6 @@ export abstract class ProductOrderRepository {
     tx: TxContext,
     userId: string,
     pagination: Pagination,
+    bookingId?: string,
   ): Promise<Page<ProductOrder>>;
 }

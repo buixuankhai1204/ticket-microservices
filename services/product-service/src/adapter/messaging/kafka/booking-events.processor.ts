@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { HandleBookingCancelledUseCase } from '../../../usecase/handle-booking-cancelled.usecase.js';
 import { RecordBookingConfirmedUseCase } from '../../../usecase/record-booking-confirmed.usecase.js';
+import { RecordBookingHeldUseCase } from '../../../usecase/record-booking-held.usecase.js';
 import {
   parseBookingEvent,
   PoisonMessageError,
@@ -34,6 +35,7 @@ export class BookingEventsProcessor {
   private readonly logger = new Logger(BookingEventsProcessor.name);
 
   constructor(
+    private readonly recordHeld: RecordBookingHeldUseCase,
     private readonly recordConfirmed: RecordBookingConfirmedUseCase,
     private readonly handleCancelled: HandleBookingCancelledUseCase,
     private readonly deadLetters: DeadLetterPublisher,
@@ -96,10 +98,16 @@ export class BookingEventsProcessor {
   private async apply(
     event: Exclude<BookingEvent, { kind: 'skip' }>,
   ): Promise<void> {
-    if (event.kind === 'confirmed') {
-      await this.recordConfirmed.execute(event.input);
-    } else {
-      await this.handleCancelled.execute(event.input);
+    switch (event.kind) {
+      case 'held':
+        await this.recordHeld.execute(event.input);
+        return;
+      case 'confirmed':
+        await this.recordConfirmed.execute(event.input);
+        return;
+      case 'cancelled':
+        await this.handleCancelled.execute(event.input);
+        return;
     }
   }
 

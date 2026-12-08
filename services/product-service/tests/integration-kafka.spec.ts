@@ -49,6 +49,7 @@ let admin: Admin;
 let producer: Producer;
 let dlqConsumer: Consumer;
 let publisher: { disconnect(): Promise<void> };
+const held = new ProgrammableUseCase();
 const confirmed = new ProgrammableUseCase();
 const cancelled = new ProgrammableUseCase();
 const deadLettered: Array<{
@@ -184,6 +185,8 @@ beforeAll(async () => {
     await import('../src/adapter/messaging/kafka/consumer-lifecycle.js');
   const { ConsumerPolicy } =
     await import('../src/adapter/messaging/kafka/consumer-policy.js');
+  const { RecordBookingHeldUseCase } =
+    await import('../src/usecase/record-booking-held.usecase.js');
   const { RecordBookingConfirmedUseCase } =
     await import('../src/usecase/record-booking-confirmed.usecase.js');
   const { HandleBookingCancelledUseCase } =
@@ -221,6 +224,7 @@ beforeAll(async () => {
         useValue: { maxAttempts: 3, baseDelayMs: 20, maxDelayMs: 50 },
       },
       { provide: DeadLetterPublisher, useValue: flaky },
+      { provide: RecordBookingHeldUseCase, useValue: held },
       { provide: RecordBookingConfirmedUseCase, useValue: confirmed },
       { provide: HandleBookingCancelledUseCase, useValue: cancelled },
     ],

@@ -2,12 +2,12 @@
 id: 347-held-booking-addons
 title: Order food and drinks between seat pick and payment
 issue: 347
-status: in-review
+status: done
 merge_policy: auto
 services: [booking-service, product-service, web]
-approved_by:
-approved_at:
-approved_spec_sha:
+approved_by: buixuankhai1204
+approved_at: 2026-12-08T05:31:23Z
+approved_spec_sha: 27c257a56feafbb3e3eb232ccc753ffad65a33c9
 ---
 
 # Order food and drinks between seat pick and payment

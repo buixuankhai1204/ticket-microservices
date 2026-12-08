@@ -1,7 +1,7 @@
 import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
-import { MemoryRouter } from 'react-router';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithClient } from '@/shared/testing/renderWithClient';
 import { server } from '@/shared/testing/server';
@@ -32,46 +32,76 @@ function shop(...answers: (() => Response)[]) {
   return seen;
 }
 
-async function orderTwoColas() {
-  const onUnknownOutcome = vi.fn();
-  renderWithClient(
-    <MemoryRouter>
+type BookingStatus = 'held' | 'confirmed';
+
+function Booking({
+  status,
+  onOrdered,
+  onUnknownOutcome,
+}: {
+  status: BookingStatus;
+  onOrdered: () => void;
+  onUnknownOutcome: () => void;
+}) {
+  const [bookingStatus, setBookingStatus] = useState(status);
+  return (
+    <>
+      <button type="button" onClick={() => setBookingStatus('confirmed')}>
+        The booking is confirmed
+      </button>
       <OrderComposer
         bookingId="booking-1"
         eventId="event-1"
+        bookingStatus={bookingStatus}
+        onOrdered={onOrdered}
         onUnknownOutcome={onUnknownOutcome}
       />
-    </MemoryRouter>,
+    </>
+  );
+}
+
+async function orderTwoColas(status: BookingStatus = 'confirmed') {
+  const onOrdered = vi.fn();
+  const onUnknownOutcome = vi.fn();
+  renderWithClient(
+    <Booking
+      status={status}
+      onOrdered={onOrdered}
+      onUnknownOutcome={onUnknownOutcome}
+    />,
   );
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   const add = await screen.findByRole('button', { name: 'Add one cola' });
   await user.click(add);
   await user.click(add);
   await user.dblClick(screen.getByRole('button', { name: 'Place order' }));
-  return { onUnknownOutcome };
+  return { user, onOrdered, onUnknownOutcome };
 }
 
 const wait = (milliseconds: number) =>
   act(() => vi.advanceTimersByTimeAsync(milliseconds));
 
+const CATCHING_UP =
+  'The shop has not caught up with your booking yet. Try again in a moment.';
+
 describe('OrderComposer', () => {
   beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
   afterEach(() => vi.useRealTimers());
 
-  it('waits for the shop to learn of the confirmation', async () => {
+  it('keeps trying while the shop catches up, even once the hold is confirmed', async () => {
     const seen = shop(
       conflict('booking not confirmed'),
-      conflict('booking not confirmed'),
+      conflict('booking hold expired'),
       placed,
     );
-    await orderTwoColas();
+    const { user, onOrdered } = await orderTwoColas('held');
 
+    await user.click(
+      screen.getByRole('button', { name: 'The booking is confirmed' }),
+    );
     await wait(5_000);
 
-    expect(
-      await screen.findByRole('link', { name: 'View order' }),
-    ).toHaveAttribute('href', '/orders/order-1');
-    expect(screen.getByText(/Order placed for \$9\.00\./)).toBeVisible();
+    expect(onOrdered).toHaveBeenCalledOnce();
     expect(seen.orders).toHaveLength(3);
     expect(seen.orders[0]).toEqual({
       booking_id: 'booking-1',
@@ -79,17 +109,36 @@ describe('OrderComposer', () => {
     });
   });
 
-  it('gives up waiting after a few tries', async () => {
-    const seen = shop(conflict('booking not confirmed'));
-    await orderTwoColas();
+  it.each([
+    ['held', 'booking not confirmed', 5, CATCHING_UP],
+    ['confirmed', 'booking hold expired', 5, CATCHING_UP],
+    [
+      'held',
+      'booking hold expired',
+      1,
+      'Your seat hold has expired, so food and drinks can no longer be added.',
+    ],
+    [
+      'held',
+      'order already exists for booking',
+      1,
+      'This booking already has a food and drinks order. Cancel it to order something else.',
+    ],
+  ] as const)(
+    'on a %s booking refused with "%s" asks %i times and says why',
+    async (status, refusal, times, message) => {
+      const seen = shop(conflict(refusal));
+      await orderTwoColas(status);
 
-    await wait(60_000);
+      await wait(500);
+      const working = screen.queryByRole('button', { name: 'Placing order…' });
+      expect(working !== null).toBe(times > 1);
+      await wait(60_000);
 
-    expect(
-      screen.getByText(/has not received your confirmation/),
-    ).toBeVisible();
-    expect(seen.orders).toHaveLength(5);
-  });
+      expect(screen.getByText(message)).toBeVisible();
+      expect(seen.orders).toHaveLength(times);
+    },
+  );
 
   it('explains short stock, refreshes the menu and does not resend', async () => {
     const seen = shop(conflict('insufficient stock'));
@@ -122,13 +171,12 @@ describe('OrderComposer', () => {
       }),
     );
     renderWithClient(
-      <MemoryRouter>
-        <OrderComposer
-          bookingId="booking-1"
-          eventId="event-1"
-          onUnknownOutcome={vi.fn()}
-        />
-      </MemoryRouter>,
+      <OrderComposer
+        bookingId="booking-1"
+        eventId="event-1"
+        bookingStatus="held"
+        onUnknownOutcome={vi.fn()}
+      />,
     );
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 

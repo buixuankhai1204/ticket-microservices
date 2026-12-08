@@ -2,14 +2,17 @@ import { randomUUID } from 'node:crypto';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { parseBookingEvent } from '../src/adapter/messaging/kafka/booking-events.js';
 import { HandleBookingCancelledUseCase } from '../src/usecase/handle-booking-cancelled.usecase.js';
 import { RecordBookingConfirmedUseCase } from '../src/usecase/record-booking-confirmed.usecase.js';
+import { RecordBookingHeldUseCase } from '../src/usecase/record-booking-held.usecase.js';
 import { startTestApp, type TestApp } from './common/app.js';
 import { USER_ID, signToken } from './common/auth.js';
 import * as seed from './common/seed.js';
 
 let ctx: TestApp;
 let app: NestExpressApplication;
+let recordHeld: RecordBookingHeldUseCase;
 let recordConfirmed: RecordBookingConfirmedUseCase;
 let handleCancelled: HandleBookingCancelledUseCase;
 
@@ -22,6 +25,7 @@ function uniqueSuffix(): string {
 beforeAll(async () => {
   ctx = await startTestApp();
   app = ctx.app;
+  recordHeld = app.get(RecordBookingHeldUseCase);
   recordConfirmed = app.get(RecordBookingConfirmedUseCase);
   handleCancelled = app.get(HandleBookingCancelledUseCase);
 });
@@ -62,6 +66,60 @@ async function confirmBooking(
   return bookingId;
 }
 
+async function consume(
+  eventType: string,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  const event = parseBookingEvent({
+    topic: 'booking.events',
+    partition: 0,
+    offset: '0',
+    key: String(payload.booking_id),
+    value: Buffer.from(JSON.stringify({ event_id: randomUUID(), ...payload })),
+    headers: { event_type: eventType },
+  });
+  switch (event.kind) {
+    case 'held':
+      await recordHeld.execute(event.input);
+      return;
+    case 'confirmed':
+      await recordConfirmed.execute(event.input);
+      return;
+    case 'cancelled':
+      await handleCancelled.execute(event.input);
+      return;
+    case 'skip':
+      throw new Error(`${eventType} was skipped`);
+  }
+}
+
+async function holdBooking(eventId: string, holdsForMs = 10 * 60_000) {
+  const booking = {
+    booking_id: randomUUID(),
+    user_id: USER_ID,
+    ticketed_event_id: eventId,
+  };
+  await consume('BookingHeld', {
+    ...booking,
+    hold_expires_at: new Date(Date.now() + holdsForMs).toISOString(),
+  });
+  return booking;
+}
+
+async function refStatus(bookingId: string): Promise<string> {
+  const rows = await ctx.db.query(
+    `SELECT status FROM booking_refs WHERE booking_id = $1`,
+    [bookingId],
+  );
+  return rows.rows[0].status;
+}
+
+async function getOrder(orderId: string) {
+  return request(app.getHttpServer())
+    .get(`/api/v1/product-orders/${orderId}`)
+    .set('Authorization', `Bearer ${await signToken(USER_ID)}`);
+}
+
 async function placeOrder(
   bookingId: string,
   items: Array<{ product_id: string; quantity: number }>,
@@ -71,6 +129,12 @@ async function placeOrder(
     .post('/api/v1/product-orders')
     .set('Authorization', `Bearer ${await signToken(userId)}`)
     .send({ booking_id: bookingId, items });
+}
+
+async function listOrders(query: string, userId = USER_ID) {
+  return request(app.getHttpServer())
+    .get(`/api/v1/product-orders${query}`)
+    .set('Authorization', `Bearer ${await signToken(userId)}`);
 }
 
 async function cancelOrder(orderId: string, userId = USER_ID) {
@@ -274,6 +338,75 @@ describe('cancelling an order', () => {
   });
 });
 
+describe('listing orders by booking', () => {
+  it("returns only the caller's orders for that booking and refuses an id that is not a UUID", async () => {
+    const menu = await seedMenu();
+    const items = [{ product_id: menu.coffee, quantity: 1 }];
+    const bookingId = await confirmBooking(menu.eventId);
+    const first = await placeOrder(bookingId, items);
+    expect(first.status).toBe(201);
+    expect((await cancelOrder(first.body.id)).status).toBe(200);
+    const second = await placeOrder(bookingId, items);
+    expect(second.status).toBe(201);
+    const otherBooking = await confirmBooking(menu.eventId);
+    const elsewhere = await placeOrder(otherBooking, items);
+    expect(elsewhere.status).toBe(201);
+    const foreignBooking = await confirmBooking(menu.eventId, OTHER_USER_ID);
+    const foreign = await placeOrder(foreignBooking, items, OTHER_USER_ID);
+    expect(foreign.status).toBe(201);
+
+    const ids = (response: { body: { data: Array<{ id: string }> } }) =>
+      response.body.data.map((order) => order.id);
+
+    const filtered = await listOrders(`?booking_id=${bookingId}`);
+    expect(filtered.status).toBe(200);
+    expect(ids(filtered)).toEqual([second.body.id, first.body.id]);
+    expect(filtered.body.pagination).toEqual({
+      limit: 20,
+      offset: 0,
+      total: 2,
+      has_more: false,
+    });
+
+    const paged = await listOrders(`?booking_id=${bookingId}&limit=1&offset=1`);
+    expect(ids(paged)).toEqual([first.body.id]);
+    expect(paged.body.pagination).toEqual({
+      limit: 1,
+      offset: 1,
+      total: 2,
+      has_more: false,
+    });
+
+    const unfiltered = ids(await listOrders('?limit=100'));
+    expect(unfiltered).toEqual(
+      expect.arrayContaining([
+        first.body.id,
+        second.body.id,
+        elsewhere.body.id,
+      ]),
+    );
+    expect(unfiltered).not.toContain(foreign.body.id);
+
+    const guessed = await listOrders(`?booking_id=${foreignBooking}`);
+    expect(guessed.status).toBe(200);
+    expect(guessed.body).toEqual({
+      data: [],
+      pagination: { limit: 20, offset: 0, total: 0, has_more: false },
+    });
+    expect(
+      ids(await listOrders(`?booking_id=${foreignBooking}`, OTHER_USER_ID)),
+    ).toEqual([foreign.body.id]);
+
+    for (const invalid of [
+      'not-a-uuid',
+      '',
+      `${bookingId}&booking_id=${bookingId}`,
+    ]) {
+      expect((await listOrders(`?booking_id=${invalid}`)).status).toBe(400);
+    }
+  });
+});
+
 describe('booking events', () => {
   it('cancels placed orders when the booking is cancelled, once, and never resurrects it', async () => {
     const menu = await seedMenu();
@@ -325,5 +458,68 @@ describe('booking events', () => {
     ]);
     expect(blocked.status).toBe(409);
     expect(blocked.body).toEqual({ error: 'booking cancelled' });
+  });
+});
+
+describe('ordering during a seat hold', () => {
+  it('takes the order and keeps it when the booking is confirmed', async () => {
+    const menu = await seedMenu();
+    const booking = await holdBooking(menu.eventId);
+
+    const placed = await placeOrder(booking.booking_id, [
+      { product_id: menu.coffee, quantity: 2 },
+    ]);
+    expect(placed.status).toBe(201);
+    expect(placed.body).toMatchObject({ status: 'placed', total_minor: 900 });
+    expect(await stock(menu, menu.coffee)).toBe(8);
+
+    await consume('BookingConfirmed', booking);
+
+    expect(await refStatus(booking.booking_id)).toBe('confirmed');
+    expect((await getOrder(placed.body.id)).body.status).toBe('placed');
+    expect(await stock(menu, menu.coffee)).toBe(8);
+    expect(
+      (await publishedFor(booking.booking_id)).map((e) => e.event_type),
+    ).toEqual(['ProductOrderPlaced']);
+  });
+
+  it('refuses an expired hold without touching stock, until a confirmation arrives', async () => {
+    const menu = await seedMenu();
+    const booking = await holdBooking(menu.eventId, -1000);
+    const items = [{ product_id: menu.coffee, quantity: 2 }];
+
+    const late = await placeOrder(booking.booking_id, items);
+    expect(late.status).toBe(409);
+    expect(late.body).toEqual({ error: 'booking hold expired' });
+    expect(await stock(menu, menu.coffee)).toBe(10);
+    expect(await publishedFor(booking.booking_id)).toEqual([]);
+
+    await consume('BookingConfirmed', booking);
+    expect((await placeOrder(booking.booking_id, items)).status).toBe(201);
+  });
+
+  it('releases the order and its stock when the hold ends in a cancellation', async () => {
+    const menu = await seedMenu();
+    const booking = await holdBooking(menu.eventId);
+    const placed = await placeOrder(booking.booking_id, [
+      { product_id: menu.coffee, quantity: 3 },
+    ]);
+    expect(placed.status).toBe(201);
+    expect(await stock(menu, menu.coffee)).toBe(7);
+
+    await consume('BookingCancelled', { ...booking, reason: 'hold_expired' });
+
+    expect(await refStatus(booking.booking_id)).toBe('cancelled');
+    expect((await getOrder(placed.body.id)).body).toMatchObject({
+      status: 'cancelled',
+      cancel_reason: 'booking_cancelled',
+    });
+    expect(await stock(menu, menu.coffee)).toBe(10);
+    const events = await publishedFor(booking.booking_id);
+    expect(events.map((e) => e.event_type)).toEqual([
+      'ProductOrderPlaced',
+      'ProductOrderCancelled',
+    ]);
+    expect(events[1].payload.reason).toBe('booking_cancelled');
   });
 });

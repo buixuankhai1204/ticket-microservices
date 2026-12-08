@@ -17,9 +17,9 @@ import { ListProductOrdersUseCase } from '../../../usecase/list-product-orders.u
 import { PlaceProductOrderUseCase } from '../../../usecase/place-product-order.usecase.js';
 import { CurrentUser } from '../decorators/current-user.decorator.js';
 import { toPageResponse, type PageResponse } from '../dto/page-response.js';
-import { PaginationQueryDto } from '../dto/pagination-query.dto.js';
 import {
   CreateProductOrderDto,
+  ListProductOrdersQueryDto,
   ProductOrderResponse,
 } from '../dto/product-order.dto.js';
 import type { AuthenticatedUser } from '../guards/authenticated-user.js';
@@ -57,10 +57,11 @@ export class ProductOrdersController {
   @Get()
   async list(
     @CurrentUser() user: AuthenticatedUser,
-    @Query() query: PaginationQueryDto,
+    @Query() query: ListProductOrdersQueryDto,
   ): Promise<PageResponse<ProductOrderResponse>> {
     const { page, pagination } = await this.listOrders.execute({
       userId: user.id,
+      bookingId: query.booking_id,
       limit: query.limit,
       offset: query.offset,
     });

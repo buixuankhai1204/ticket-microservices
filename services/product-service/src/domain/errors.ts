@@ -61,3 +61,9 @@ export class BookingCancelledError extends DomainError {
     super('conflict', message);
   }
 }
+
+export class BookingHoldExpiredError extends DomainError {
+  constructor(message = 'booking hold expired') {
+    super('conflict', message);
+  }
+}
