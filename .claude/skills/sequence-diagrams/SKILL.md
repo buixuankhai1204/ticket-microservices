@@ -47,7 +47,8 @@ branches. Draw so both can do their job.
 9. **Not built yet?** Add `(planned)` to the arrow label, or `(planned: T4)` in a task PR when
    a later task builds it, or put `(planned)` in the heading for a whole diagram. The checker
    then reports the arrow as new instead of failing. A finished epic has no planned arrows left.
-10. No styling, no colours, no `%%` comments.
+10. No styling, no colours, no `%%` comments, and no `;` in a label or note: Mermaid reads it as
+    the end of the statement and the diagram stops rendering. Write `,` instead.
 
 ## Example
 

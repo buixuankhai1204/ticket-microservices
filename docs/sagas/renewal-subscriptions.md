@@ -178,7 +178,7 @@ sequenceDiagram
 
     K->>An: SubscriptionRenewed  (subscription.events) (planned: analytics-service has no consumer yet)
     An->>An: txn: processed_events? -> INSERT subscription_renewals ON CONFLICT (event_id) DO NOTHING + processed_events
-    Note over U,An: subscription renewed for the new period; recording renewed MRR is planned
+    Note over U,An: subscription renewed for the new period, recording renewed MRR is planned
 ```
 
 Terminal: `renewal_attempts.status='succeeded'` (`provider_charge_id` set),

@@ -259,6 +259,8 @@ def check_block(block, name, file, mode, lint_only, index, report, require_d_id,
         line = raw.strip()
         if not line or line.startswith("%%") or line.startswith("sequenceDiagram"):
             continue
+        if ";" in re.sub(r"#\w+;", "", line):
+            report.add("error", file, lineno, name, "';' ends a Mermaid statement and breaks rendering; use ',' or '#59;'")
         if line.startswith("autonumber"):
             numbered = True
             continue
