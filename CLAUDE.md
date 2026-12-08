@@ -224,11 +224,11 @@ running stack. What is implemented today:
   plus `db_pool_*` gauges and the invariant gauges `bookings_oversold_seats` and
   `bookings_stuck_pending` (`booking-service`) and `seat_reservations_stuck_held`
   (`event-service`).
-- **`kafka-exporter` and `blackbox-exporter`** report consumer-group lag, DLQ depth and each
+- **`kafka-exporter` and `blackbox-exporter`** report consumer-group lag, DLQ offsets and each
   Debezium connector's status. Prometheus + Grafana OSS run in the dev `docker-compose.yml`
   (config under `monitoring/`) with the provisioned "Service RED Metrics" dashboard and nine
   Grafana alert rules (`monitoring/grafana/provisioning/alerting/`: 5xx and p95 on the booking
-  and login routes, DB pool saturation, DLQ depth, consumer lag, oversold seats, stuck pending
+  and login routes, DB pool saturation, new dead letters, consumer lag, oversold seats, stuck pending
   bookings, stuck seat holds, Debezium connector down). Kong doesn't front either; they're reached directly on
   their own host ports (`${PROMETHEUS_HOST_PORT:-9090}`, `${GRAFANA_HOST_PORT:-3000}`). Compose
   publishes every port on `127.0.0.1` (`HOST_BIND_IP`, and `KONG_PROXY_BIND_IP` for the proxy)
@@ -243,7 +243,7 @@ running stack. What is implemented today:
 - **A request id across the Kafka hop.** The id stops at the service that wrote the outbox row;
   follow a saga by `aggregate_id` / `event_id`, not by request id.
 - **Log aggregation.** Logs are per-container `docker logs`; there is no Loki or ELK.
-- **Consumer processed / retried / dead-lettered counters.** Lag and DLQ depth come from
+- **Consumer processed / retried / dead-lettered counters.** Lag and DLQ offsets come from
   `kafka-exporter`, not from the consumers.
 
 ## Cross-service communication: choreography saga over Kafka
