@@ -2,6 +2,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use uuid::Uuid;
 
+use super::postgres::publish_through_outbox;
 use crate::domain::{
     BillingInterval, DomainEvent, Pagination, Plan, Subscription, SubscriptionStatus, UserError,
 };
@@ -215,20 +216,6 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
     }
 
     async fn write_outbox(&self, tx: &mut Tx, event: &DomainEvent) -> Result<(), UserError> {
-        let conn = tx.conn();
-        sqlx::query(
-            "INSERT INTO outbox_events (id, aggregate_id, aggregate_type, event_type, payload) \
-             VALUES ($1, $2, $3, $4, $5)",
-        )
-        .bind(event.event_id())
-        .bind(event.aggregate_id())
-        .bind(event.aggregate_type())
-        .bind(event.event_type())
-        .bind(event.payload())
-        .execute(&mut *conn)
-        .await
-        .map_err(repo_err)?;
-
-        Ok(())
+        publish_through_outbox(tx.conn(), event).await
     }
 }

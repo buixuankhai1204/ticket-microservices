@@ -1,13 +1,13 @@
 mod common;
 
 use chrono::{Duration, NaiveDate, Utc};
-use common::{new_database, published_events, TestDb};
+use common::{new_database, outbox_rows, published_events, TestDb};
 use user_service::adapter::repository::postgres::PostgresUserRepository;
 use user_service::adapter::repository::renewal_attempt_postgres::PostgresRenewalAttemptRepository;
 use user_service::adapter::repository::subscription_postgres::PostgresSubscriptionRepository;
 use user_service::domain::{
     BillingInterval, DomainEvent, Pagination, RenewalAttempt, RenewalAttemptStatus, Subscription,
-    SubscriptionStatus, User, UserCreated, UserError, UserLoggedIn,
+    SubscriptionCanceled, SubscriptionStatus, User, UserCreated, UserError, UserLoggedIn,
 };
 use user_service::platform::port::{
     PgTransactor, RenewalAttemptRepository, SubscriptionRepository, Transactor, UserRepository,
@@ -120,7 +120,7 @@ impl Fixture {
 
 #[tokio::test]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
-async fn a_created_user_is_found_by_id_and_email_and_its_events_reach_the_outbox() {
+async fn a_created_user_is_found_by_id_and_email_and_its_events_pass_through_the_outbox() {
     let fx = fixture().await;
     let mut ada = User::new("ada@example.com".to_string(), "phc-hash".to_string()).unwrap();
     ada.record_event(DomainEvent::UserCreated(UserCreated::new(
@@ -167,6 +167,40 @@ async fn a_created_user_is_found_by_id_and_email_and_its_events_reach_the_outbox
     assert_eq!(events[0].payload["email"], "ada@example.com");
     assert_eq!(events[0].payload["user_id"], ada.id.to_string());
     assert_eq!(events[1].payload["event_id"], events[1].id.to_string());
+    assert_eq!(outbox_rows(&fx.db.pool).await, 0);
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_subscription_event_passes_through_the_outbox_without_staying_in_it() {
+    let fx = fixture().await;
+    let subscription_id = Uuid::new_v4();
+    let canceled = DomainEvent::SubscriptionCanceled(SubscriptionCanceled {
+        event_id: Uuid::new_v4(),
+        subscription_id,
+        user_id: Uuid::new_v4(),
+        plan_id: "pro".to_string(),
+        renewal_attempt_id: Uuid::new_v4(),
+        period_end: date(2031, 3, 31),
+        reason: "dunning_exhausted".to_string(),
+        dunning_attempts: 4,
+        canceled_at: Utc::now(),
+    });
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    fx.subscriptions
+        .write_outbox(&mut tx, &canceled)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let events = published_events(&fx.db.pool).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].id, canceled.event_id());
+    assert_eq!(events[0].event_type, "SubscriptionCanceled");
+    assert_eq!(events[0].aggregate_type, "subscription");
+    assert_eq!(events[0].aggregate_id, subscription_id);
+    assert_eq!(outbox_rows(&fx.db.pool).await, 0);
 }
 
 #[tokio::test]

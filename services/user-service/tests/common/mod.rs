@@ -178,6 +178,13 @@ pub async fn published_events(pool: &PgPool) -> Vec<PublishedEvent> {
     .collect()
 }
 
+pub async fn outbox_rows(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM outbox_events")
+        .fetch_one(pool)
+        .await
+        .expect("count the outbox rows")
+}
+
 pub async fn published_of(pool: &PgPool, event_type: &str) -> Vec<PublishedEvent> {
     published_events(pool)
         .await
