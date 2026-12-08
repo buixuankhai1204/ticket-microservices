@@ -1,5 +1,6 @@
 import {
   BookingCancelledError,
+  BookingHoldExpiredError,
   BookingNotConfirmedError,
   NotFoundError,
 } from './errors.js';
@@ -72,15 +73,22 @@ export class BookingRef {
     });
   }
 
-  assertOrderableBy(userId: string): void {
+  assertOrderableBy(userId: string, now: Date): void {
     if (this.userId !== userId) {
       throw new NotFoundError('booking not found');
     }
     if (this.status === 'cancelled') {
       throw new BookingCancelledError();
     }
-    if (this.status === 'held') {
+    if (this.status === 'confirmed') {
+      return;
+    }
+    if (this.status !== 'held' || this.holdExpiresAt === null) {
       throw new BookingNotConfirmedError();
     }
+    if (now.getTime() < this.holdExpiresAt.getTime()) {
+      return;
+    }
+    throw new BookingHoldExpiredError();
   }
 }

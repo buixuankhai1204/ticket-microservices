@@ -6,8 +6,9 @@
 
 ## 1. Summary
 
-After a booking's seats are confirmed (the [seat-reservation](seat-reservation.md) saga ends in
-`BookingConfirmed`), the customer adds food and drinks to that booking by calling
+While a booking's seats are held, and after the owner has confirmed them (the
+[seat-reservation](seat-reservation.md) saga announces `BookingHeld`, then `BookingConfirmed`), the
+customer adds food and drinks to that booking by calling
 `POST /api/v1/product-orders` on **product-service** (NestJS, port 8086, JWT required, 300 req/min).
 
 This saga is deliberately different in shape from seat-reservation: the order is decided by **one
@@ -20,15 +21,17 @@ booking-service, and (b) a
 back and the order is cancelled. **analytics-service** consumes the order events into a read model.
 
 End states of an order: `placed` (stock held for the customer) or `cancelled` (stock restored). An order
-that cannot be placed (no confirmed booking, stock, availability) is rejected synchronously and leaves
-no trace in any service.
+that cannot be placed (no held or confirmed booking, an expired hold, stock, availability) is rejected
+synchronously and leaves no trace in any service.
 
 The projection in `booking_refs` has three statuses, ranked `held` < `confirmed` < `cancelled`. A row
 only ever moves up that rank, enforced by the `ON CONFLICT` clause of each write, so any arrival order
 of the three events ends in the same status. A `held` row also stores `hold_expires_at`. A `held`
-booking cannot be ordered for yet: it is answered like an unknown one (5.1). Accepting orders for a
-held booking until `hold_expires_at`, and refusing them with `409 booking hold expired` from then on,
-is approved and not built yet (planned).
+booking takes orders exactly like a `confirmed` one while product-service's clock is before
+`hold_expires_at`, and refuses them with `409 booking hold expired` from then on (5.12). The column
+stays set when the row moves up and is empty when `BookingConfirmed` arrived first, so the expiry is
+applied only while the status is `held`. An order placed during the hold is untouched by
+`BookingConfirmed`.
 
 `BookingCancelled` can follow `BookingHeld` (the hold expires or the owner cancels) and
 `BookingConfirmed` (the owner cancels a confirmed booking with
@@ -46,14 +49,15 @@ place again).
 | 0 | **booking-service** | existing | (seat-reservation saga) | `BookingHeld`, `BookingConfirmed`, `BookingCancelled` |
 | 1a | **product-service** | reactor (`consume:BookingHeld`) — projection | `processed_events` check → `INSERT INTO booking_refs (booking_id, user_id, ticketed_event_id, status='held', hold_expires_at) ON CONFLICT (booking_id) DO NOTHING` | — |
 | 1 | **product-service** | reactor (`consume:BookingConfirmed`) — projection | `processed_events` check → `INSERT INTO booking_refs (booking_id, user_id, ticketed_event_id, status='confirmed') ON CONFLICT (booking_id) DO UPDATE SET status='confirmed' WHERE booking_refs.status='held'` | — |
-| 2 | **product-service** | **initiator** (`http:POST /api/v1/product-orders`) | `SELECT … booking_refs … FOR SHARE` → price lines from `event_inventory` ⨝ `products` → one batched conditional `UPDATE event_inventory` (stock) → `INSERT product_orders` + `product_order_items` + write/delete `outbox_events` | `ProductOrderPlaced` |
+| 2 | **product-service** | **initiator** (`http:POST /api/v1/product-orders`) | `SELECT … booking_refs … FOR SHARE` (owner = caller, and `confirmed`, or `held` and now < `hold_expires_at`) → price lines from `event_inventory` ⨝ `products` → one batched conditional `UPDATE event_inventory` (stock) → `INSERT product_orders` + `product_order_items` + write/delete `outbox_events` | `ProductOrderPlaced` |
 | 3 | **product-service** | **initiator** (`http:DELETE /api/v1/product-orders/{id}`) — customer cancel | `SELECT … product_orders … WHERE id AND user_id FOR UPDATE` → if `placed`: `status='cancelled'`, restock items, write/delete `outbox_events`; if already `cancelled`: no-op | `ProductOrderCancelled` (only when it actually cancelled) |
 | 4 | **product-service** | reactor (`consume:BookingCancelled`) — **compensation** | `processed_events` check → `INSERT INTO booking_refs (…, status='cancelled') ON CONFLICT (booking_id) DO UPDATE SET status='cancelled'` → for each `placed` order of the booking (`FOR UPDATE`): same cancellation as step 3 with reason `booking_cancelled` | `ProductOrderCancelled` per order that was cancelled |
 | 5a | **analytics-service** | reactor (`consume:ProductOrderPlaced`) — read model | `processed_events` check → upsert `product_order_outcomes` (status `placed`, never overwriting `cancelled`) | — (terminal) |
 | 5b | **analytics-service** | reactor (`consume:ProductOrderCancelled`) — read model | `processed_events` check → upsert `product_order_outcomes` (status `cancelled`, cancellation details) | — (terminal) |
 
 Step 1 and step 2 are connected only through data (`booking_refs`), not through a call: the client is
-told the booking is `confirmed` by booking-service first, then orders. Steps 5a/5b run independently.
+told the booking is `held` or `confirmed` by booking-service first, then orders. Steps 5a/5b run
+independently.
 
 ## 3. Event catalog
 
@@ -80,7 +84,7 @@ carries two types; each analytics group acks-and-skips the other (guard on the `
 
 **Why product-service uses one consumer group and analytics uses two.** product-service's three reactions
 are applied through a *monotonic* projection (`held` < `confirmed` < `cancelled`, see §5.8 and §5.11), so
-order does not matter for correctness, but running both on one group keeps the Nest transport simple
+order does not matter for correctness, but running all three on one group keeps the Nest transport simple
 (each Nest Kafka connection is one group that subscribes every registered handler; two groups on one
 topic would double-process every message). analytics-service follows the repo precedent of one group
 per event type, which works because its projection is commutative (§5.9).
@@ -101,21 +105,24 @@ sequenceDiagram
     B->>K: BookingHeld (booking.events, key=booking_id)
     K->>P: BookingHeld
     P->>PDB: txn: processed_events? → booking_refs insert held with hold_expires_at,<br/>no change if confirmed or cancelled
-    Note over C,B: the owner confirms: booking = confirmed
-    B->>K: BookingConfirmed (booking.events, key=booking_id)
-    K->>P: BookingConfirmed
-    P->>PDB: txn: processed_events? → booking_refs held → confirmed,<br/>insert confirmed if absent, cancelled stays
 
     C->>P: GET /api/v1/products/events/{ticketed_event_id}/menu
     C->>P: POST /api/v1/product-orders {booking_id, items:[{product_id, quantity}]}
-    P->>PDB: txn: booking_refs FOR SHARE (owner = caller, confirmed)<br/>→ price lines (event price ?? product price)<br/>→ batched conditional stock UPDATE (all lines or none)<br/>→ product_orders(placed) + items + outbox(ProductOrderPlaced)
+    P->>PDB: txn: booking_refs FOR SHARE (owner = caller,<br/>confirmed, or held and now < hold_expires_at)<br/>→ price lines (event price ?? product price)<br/>→ batched conditional stock UPDATE (all lines or none)<br/>→ product_orders(placed) + items + outbox(ProductOrderPlaced)
     P-->>C: 201 Created {order}
     Note over PDB,K: Debezium tails WAL → product_order.events (key=booking_id)
 
     K->>A: ProductOrderPlaced
     A->>A: txn: processed_events? → product_order_outcomes(status=placed) + processed_events
+
+    Note over C,B: the owner confirms: booking = confirmed
+    B->>K: BookingConfirmed (booking.events, key=booking_id)
+    K->>P: BookingConfirmed
+    P->>PDB: txn: processed_events? → booking_refs held → confirmed,<br/>insert confirmed if absent, cancelled stays
     Note over C,A: order = placed, stock reduced, outcome recorded
 ```
+
+The same `POST` is also accepted after `BookingConfirmed`, with the same transaction.
 
 Terminal: `product_orders.status='placed'`, `event_inventory.stock_available` reduced by the ordered
 quantities, one `product_order_outcomes` row with `status='placed'`.
@@ -124,12 +131,14 @@ quantities, one `product_order_outcomes` row with `status='placed'`.
 
 ### 5.1 Booking not confirmed (or the projection has not caught up)
 
-`POST /product-orders` finds no `booking_refs` row for `booking_id`, or the caller's row is still
-`held`. The request is rejected `409 booking not confirmed` with nothing written. This covers both a
-genuinely unconfirmed booking and the sub-second window between booking-service confirming and
-product-service consuming `BookingConfirmed`; the client retries. No event, no compensation. If the
-`BookingConfirmed` message is dead-lettered (§8), the row never becomes `confirmed` and ordering stays
-blocked until an operator replays the DLQ — surfaced by the existing `dlq-depth` alert.
+`POST /product-orders` finds no `booking_refs` row for `booking_id`. The request is rejected
+`409 booking not confirmed` with nothing written. This covers a booking that is still `pending` and the
+sub-second window between booking-service holding or confirming it and product-service consuming
+`BookingHeld` or `BookingConfirmed`; the client retries. No event, no compensation. If `BookingHeld` is
+dead-lettered (§8), the booking can be ordered for once `BookingConfirmed` arrives. If
+`BookingConfirmed` is dead-lettered, a `held` row takes orders only until `hold_expires_at` (5.12), and
+with no row at all ordering stays blocked, until an operator replays the DLQ — surfaced by the existing
+`dlq-depth` alert.
 
 ### 5.2 Someone else's booking
 
@@ -185,6 +194,11 @@ the **same transaction**: status `cancelled`, items' quantities added back to `s
 `ProductOrderCancelled` (reason `booking_cancelled`) per order written to the outbox. The projection is
 monotonic: `BookingHeld` only inserts and `BookingConfirmed` only upgrades a `held` row, so a late or
 replayed one can never resurrect a cancelled booking. Terminal state: order `cancelled`, stock restored.
+The same path releases an order placed during a hold that expired or was cancelled.
+
+A dead-lettered `BookingCancelled` leaves the order `placed` and its stock taken until the record is
+replayed, whether the order was placed during the hold or after the confirmation. The expiry check only
+stops new orders on a `held` row.
 
 Can the compensation itself fail? Only transiently (DB blip, deadlock): the consumer retries with
 backoff and then dead-letters; permanent errors dead-letter immediately. A restock is never applied
@@ -213,10 +227,19 @@ never committed past.
 - **Duplicate.** The `processed_events` check finds the `event_id`: committed, nothing written.
 - **Late.** The row is already `confirmed` or `cancelled`: the insert does nothing.
 - **Poison.** A payload without a valid `hold_expires_at` or ids goes to `booking.events.dlq` (5.10).
-- **Dead-lettered** (poison, permanent such as a `23514` from a schema that lacks `held`, or retries
-  exhausted). No `held` row exists, so the booking is answered as in 5.1. `BookingConfirmed` still
-  inserts `confirmed`, and `BookingCancelled` still inserts `cancelled`. Replay with
+- **Dead-lettered** (poison, permanent such as a `42703` from a schema without `hold_expires_at`, or
+  retries exhausted). No `held` row exists, so the booking is answered as in 5.1. `BookingConfirmed`
+  still inserts `confirmed`, and `BookingCancelled` still inserts `cancelled`. Replay with
   `scripts/replay-dlq.sh`.
+
+### 5.12 The hold has expired
+
+The caller's row is `held` and product-service's clock, read before the order's transaction opens, is at
+or past `hold_expires_at`: `409 booking hold expired`. Nothing written, no stock taken, no event. This
+covers the window before `BookingCancelled` arrives, and an owner who confirmed just before the expiry
+and orders before product-service has consumed `BookingConfirmed`; the same request is accepted once the
+row is `confirmed`. booking-service stays the authority on the hold itself: it refuses a late confirm
+and its reaper cancels the booking.
 
 ## 6. Compensation map
 
@@ -238,8 +261,10 @@ There is **no non-terminal state** to get stuck in. An order is `placed` or `can
   the dev stack); the client retries a `409 booking not confirmed`.
 - A projection missing, or left at `held`, because `BookingConfirmed` was dead-lettered: a visible,
   alertable condition (`dlq-depth`), resolved by replaying the DLQ record. There is no auto-heal.
-- A `held` row whose `BookingConfirmed` or `BookingCancelled` never arrives takes no order, so nothing
-  needs a reaper here. booking-service still expires the booking itself.
+- A `held` row whose `BookingConfirmed` or `BookingCancelled` never arrives takes no new order after
+  `hold_expires_at`, so nothing needs a reaper here. booking-service still expires the booking itself. An
+  order already placed on that row stays `placed`, with its stock taken, until the missing
+  `BookingCancelled` is replayed.
 
 What a client polling sees: `GET /api/v1/product-orders/{id}` returns the order with `status`
 (`placed` / `cancelled`); the `POST` itself answers synchronously with `201` or a `4xx`.
@@ -298,8 +323,8 @@ from `earliest` with auto-commit off and commit `offset + 1` only after the mess
   `ticketed_event_id`, `currency`, `total_minor`, `item_count`, `status` TEXT+CHECK, `placed_at`,
   `cancelled_at`, `cancel_reason`); index on `ticketed_event_id`. `processed_events` already exists there.
 - **API surface** (product-service): `POST /api/v1/product-orders` (`201` / `400` / `401` / `404` / `409`),
-  `GET /api/v1/product-orders` and `GET /api/v1/product-orders/{id}` (owner-scoped, paginated, foreign
-  order ⇒ `404`), `DELETE /api/v1/product-orders/{id}` (`200` with the order; idempotent; `404` if not
+  `GET /api/v1/product-orders` (owner-scoped, paginated, optional `?booking_id=`) and
+  `GET /api/v1/product-orders/{id}` (owner-scoped, foreign order ⇒ `404`), `DELETE /api/v1/product-orders/{id}` (`200` with the order; idempotent; `404` if not
   the caller's).
 
 ## 10. Choreography sanity check

@@ -123,14 +123,10 @@ describe('booking ref projection', () => {
     expect(await useCase.execute(input)).toEqual({ duplicate: false });
     expect(await useCase.execute(input)).toEqual({ duplicate: true });
 
-    const ref = await find(id.bookingId);
-    expect(ref).toMatchObject({
+    expect(await find(id.bookingId)).toMatchObject({
       ...id,
       status: 'held',
       holdExpiresAt: HOLD_EXPIRES_AT,
     });
-    expect(() => ref?.assertOrderableBy(id.userId)).toThrow(
-      'booking not confirmed',
-    );
   });
 });
