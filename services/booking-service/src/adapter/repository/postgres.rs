@@ -3,7 +3,9 @@ use chrono::{DateTime, Utc};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::domain::{Booking, BookingError, BookingStatus, DomainEvent, Pagination};
+use crate::domain::{
+    Booking, BookingError, BookingStatus, Discount, DiscountStatus, DomainEvent, Pagination,
+};
 use crate::platform::port::{database_error, BookingRepository, Tx};
 
 #[derive(Default)]
@@ -13,6 +15,18 @@ impl PostgresBookingRepository {
     pub fn new() -> Self {
         Self
     }
+}
+
+macro_rules! select_bookings {
+    ($clauses:literal) => {
+        concat!(
+            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, \
+             subtotal_minor, discount_request_id, discount_status, discount_stars, \
+             discount_percent, discount_minor, discount_reason, created_at, updated_at \
+             FROM bookings ",
+            $clauses
+        )
+    };
 }
 
 #[derive(sqlx::FromRow)]
@@ -25,14 +39,41 @@ struct BookingRow {
     failure_reason: Option<String>,
     hold_expires_at: Option<DateTime<Utc>>,
     subtotal_minor: Option<i64>,
+    discount_request_id: Option<Uuid>,
+    discount_status: Option<String>,
+    discount_stars: Option<i64>,
+    discount_percent: Option<i32>,
+    discount_minor: Option<i64>,
+    discount_reason: Option<String>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+}
+
+impl BookingRow {
+    fn discount(&mut self) -> Result<Option<Discount>, BookingError> {
+        let Some(status) = self.discount_status.take() else {
+            return Ok(None);
+        };
+        let (Some(request_id), Some(stars)) = (self.discount_request_id, self.discount_stars)
+        else {
+            return Err(BookingError::IncompleteDiscount);
+        };
+        Ok(Some(Discount {
+            request_id,
+            status: DiscountStatus::parse(&status)?,
+            stars,
+            percent: self.discount_percent,
+            discount_minor: self.discount_minor,
+            reason: self.discount_reason.take(),
+        }))
+    }
 }
 
 impl TryFrom<BookingRow> for Booking {
     type Error = BookingError;
 
-    fn try_from(row: BookingRow) -> Result<Self, Self::Error> {
+    fn try_from(mut row: BookingRow) -> Result<Self, Self::Error> {
+        let discount = row.discount()?;
         Ok(Booking::from_persisted(
             row.id,
             row.user_id,
@@ -42,6 +83,7 @@ impl TryFrom<BookingRow> for Booking {
             row.failure_reason,
             row.hold_expires_at,
             row.subtotal_minor,
+            discount,
             row.created_at,
             row.updated_at,
         ))
@@ -76,15 +118,13 @@ impl BookingRepository for PostgresBookingRepository {
         user_id: Uuid,
     ) -> Result<Booking, BookingError> {
         let conn = tx.conn();
-        let row = sqlx::query_as::<_, BookingRow>(
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, subtotal_minor, created_at, updated_at \
-             FROM bookings WHERE id = $1 AND user_id = $2",
-        )
-        .bind(id)
-        .bind(user_id)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(database_error)?;
+        let row =
+            sqlx::query_as::<_, BookingRow>(select_bookings!("WHERE id = $1 AND user_id = $2"))
+                .bind(id)
+                .bind(user_id)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(database_error)?;
 
         row.map(Booking::try_from)
             .transpose()?
@@ -93,13 +133,8 @@ impl BookingRepository for PostgresBookingRepository {
 
     async fn find_for_update(&self, tx: &mut Tx, id: Uuid) -> Result<Booking, BookingError> {
         let conn = tx.conn();
-        self.fetch_booking(
-            conn,
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, subtotal_minor, created_at, updated_at \
-             FROM bookings WHERE id = $1 FOR UPDATE",
-            id,
-        )
-        .await
+        self.fetch_booking(conn, select_bookings!("WHERE id = $1 FOR UPDATE"), id)
+            .await
     }
 
     async fn find_for_update_by_user(
@@ -109,10 +144,9 @@ impl BookingRepository for PostgresBookingRepository {
         user_id: Uuid,
     ) -> Result<Booking, BookingError> {
         let conn = tx.conn();
-        let row = sqlx::query_as::<_, BookingRow>(
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, subtotal_minor, created_at, updated_at \
-             FROM bookings WHERE id = $1 AND user_id = $2 FOR UPDATE",
-        )
+        let row = sqlx::query_as::<_, BookingRow>(select_bookings!(
+            "WHERE id = $1 AND user_id = $2 FOR UPDATE"
+        ))
         .bind(id)
         .bind(user_id)
         .fetch_optional(&mut *conn)
@@ -155,12 +189,7 @@ impl BookingRepository for PostgresBookingRepository {
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, BookingRow>(
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, subtotal_minor, created_at, updated_at \
-             FROM bookings \
-             WHERE status = 'pending' AND created_at < now() - make_interval(secs => $1) \
-             ORDER BY created_at \
-             FOR UPDATE SKIP LOCKED \
-             LIMIT 1",
+            select_bookings!("WHERE status = 'pending' AND created_at < now() - make_interval(secs => $1) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1"),
         )
         .bind(older_than_secs as f64)
         .fetch_optional(&mut *conn)
@@ -177,12 +206,7 @@ impl BookingRepository for PostgresBookingRepository {
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, BookingRow>(
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, subtotal_minor, created_at, updated_at \
-             FROM bookings \
-             WHERE status = 'held' AND hold_expires_at <= $1 \
-             ORDER BY hold_expires_at \
-             FOR UPDATE SKIP LOCKED \
-             LIMIT 1",
+            select_bookings!("WHERE status = 'held' AND hold_expires_at <= $1 ORDER BY hold_expires_at FOR UPDATE SKIP LOCKED LIMIT 1"),
         )
         .bind(now)
         .fetch_optional(&mut *conn)
@@ -239,10 +263,9 @@ impl BookingRepository for PostgresBookingRepository {
             .await
             .map_err(database_error)?;
 
-        let rows = sqlx::query_as::<_, BookingRow>(
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, subtotal_minor, created_at, updated_at \
-             FROM bookings WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3",
-        )
+        let rows = sqlx::query_as::<_, BookingRow>(select_bookings!(
+            "WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3"
+        ))
         .bind(user_id)
         .bind(pagination.limit)
         .bind(pagination.offset)
@@ -298,12 +321,24 @@ impl BookingRepository for PostgresBookingRepository {
 
     async fn update_pricing(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError> {
         let conn = tx.conn();
-        sqlx::query("UPDATE bookings SET subtotal_minor = $1 WHERE id = $2")
-            .bind(booking.subtotal_minor)
-            .bind(booking.id)
-            .execute(&mut *conn)
-            .await
-            .map_err(database_error)?;
+        let discount = booking.discount.as_ref();
+        sqlx::query(
+            "UPDATE bookings SET subtotal_minor = $1, discount_request_id = $2, \
+             discount_status = $3, discount_stars = $4, discount_percent = $5, \
+             discount_minor = $6, discount_reason = $7 \
+             WHERE id = $8",
+        )
+        .bind(booking.subtotal_minor)
+        .bind(discount.map(|d| d.request_id))
+        .bind(discount.map(|d| d.status.as_str()))
+        .bind(discount.map(|d| d.stars))
+        .bind(discount.and_then(|d| d.percent))
+        .bind(discount.and_then(|d| d.discount_minor))
+        .bind(discount.and_then(|d| d.reason.as_deref()))
+        .bind(booking.id)
+        .execute(&mut *conn)
+        .await
+        .map_err(database_error)?;
 
         Ok(())
     }
