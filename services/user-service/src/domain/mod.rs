@@ -7,6 +7,7 @@ pub mod membership_booking;
 pub mod pagination;
 pub mod ports;
 pub mod renewal_attempt;
+pub mod star_redemption;
 pub mod star_transaction;
 pub mod subscription;
 
@@ -14,8 +15,8 @@ pub use credentials::{normalize_email, validate_email, validate_password, LoginT
 pub use entities::User;
 pub use errors::{EmailError, PaymentError, PaymentMethodError, UserError};
 pub use events::{
-    DomainEvent, SubscriptionCanceled, SubscriptionPaymentFailed, SubscriptionRenewed, UserCreated,
-    UserLoggedIn,
+    DomainEvent, StarRedemptionRejected, StarsRedeemed, SubscriptionCanceled,
+    SubscriptionPaymentFailed, SubscriptionRenewed, UserCreated, UserLoggedIn,
 };
 pub use membership::{
     Membership, NextTier, RedemptionRejection, Tier, REDEEM_STEP_PERCENT, REDEEM_STEP_STARS,
@@ -30,5 +31,6 @@ pub use ports::{
 pub use renewal_attempt::{
     DunningOutcome, RenewalAttempt, RenewalAttemptStatus, RenewalPolicy, TransientOutcome,
 };
+pub use star_redemption::{RejectionReason, StarRedemption, StarRedemptionStatus};
 pub use star_transaction::{StarTransaction, StarTransactionKind};
 pub use subscription::{BillingInterval, Plan, Subscription, SubscriptionStatus};

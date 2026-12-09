@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::domain::{
     BillingInterval, DomainEvent, Membership, MembershipBooking, Pagination, Plan, RenewalAttempt,
-    StarTransaction, Subscription, SubscriptionStatus, User, UserError,
+    StarRedemption, StarTransaction, Subscription, SubscriptionStatus, User, UserError,
 };
 
 #[async_trait]
@@ -315,6 +315,32 @@ pub trait MembershipRepository: Send + Sync {
         tx: &mut Tx,
         transaction: &StarTransaction,
     ) -> Result<(), UserError>;
+
+    async fn find_member_for_update(
+        &self,
+        tx: &mut Tx,
+        user_id: Uuid,
+    ) -> Result<Option<Membership>, UserError>;
+
+    async fn find_redemption(
+        &self,
+        tx: &mut Tx,
+        request_id: Uuid,
+    ) -> Result<Option<StarRedemption>, UserError>;
+
+    async fn find_redeemed_for_booking(
+        &self,
+        tx: &mut Tx,
+        booking_id: Uuid,
+    ) -> Result<Option<StarRedemption>, UserError>;
+
+    async fn save_redemption(
+        &self,
+        tx: &mut Tx,
+        redemption: &StarRedemption,
+    ) -> Result<(), UserError>;
+
+    async fn write_outbox(&self, tx: &mut Tx, event: &DomainEvent) -> Result<(), UserError>;
 }
 
 #[cfg(test)]

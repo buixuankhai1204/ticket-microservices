@@ -2,6 +2,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::star_redemption::RejectionReason;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UserCreated {
     pub event_id: Uuid,
@@ -90,6 +92,70 @@ pub struct SubscriptionCanceled {
     pub canceled_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StarsRedeemed {
+    pub event_id: Uuid,
+    pub booking_id: Uuid,
+    pub user_id: Uuid,
+    pub request_id: Uuid,
+    pub stars: i64,
+    pub discount_percent: i64,
+    pub occurred_at: DateTime<Utc>,
+}
+
+impl StarsRedeemed {
+    pub fn new(
+        booking_id: Uuid,
+        user_id: Uuid,
+        request_id: Uuid,
+        stars: i64,
+        discount_percent: i64,
+        occurred_at: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            event_id: Uuid::new_v4(),
+            booking_id,
+            user_id,
+            request_id,
+            stars,
+            discount_percent,
+            occurred_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StarRedemptionRejected {
+    pub event_id: Uuid,
+    pub booking_id: Uuid,
+    pub user_id: Uuid,
+    pub request_id: Uuid,
+    pub stars: i64,
+    pub reason: RejectionReason,
+    pub occurred_at: DateTime<Utc>,
+}
+
+impl StarRedemptionRejected {
+    pub fn new(
+        booking_id: Uuid,
+        user_id: Uuid,
+        request_id: Uuid,
+        stars: i64,
+        reason: RejectionReason,
+        occurred_at: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            event_id: Uuid::new_v4(),
+            booking_id,
+            user_id,
+            request_id,
+            stars,
+            reason,
+            occurred_at,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DomainEvent {
     UserCreated(UserCreated),
@@ -97,6 +163,8 @@ pub enum DomainEvent {
     SubscriptionRenewed(SubscriptionRenewed),
     SubscriptionPaymentFailed(SubscriptionPaymentFailed),
     SubscriptionCanceled(SubscriptionCanceled),
+    StarsRedeemed(StarsRedeemed),
+    StarRedemptionRejected(StarRedemptionRejected),
 }
 
 impl DomainEvent {
@@ -107,6 +175,8 @@ impl DomainEvent {
             DomainEvent::SubscriptionRenewed(e) => e.event_id,
             DomainEvent::SubscriptionPaymentFailed(e) => e.event_id,
             DomainEvent::SubscriptionCanceled(e) => e.event_id,
+            DomainEvent::StarsRedeemed(e) => e.event_id,
+            DomainEvent::StarRedemptionRejected(e) => e.event_id,
         }
     }
 
@@ -119,6 +189,8 @@ impl DomainEvent {
             DomainEvent::SubscriptionRenewed(e) => e.subscription_id,
             DomainEvent::SubscriptionPaymentFailed(e) => e.subscription_id,
             DomainEvent::SubscriptionCanceled(e) => e.subscription_id,
+            DomainEvent::StarsRedeemed(e) => e.booking_id,
+            DomainEvent::StarRedemptionRejected(e) => e.booking_id,
         }
     }
 
@@ -129,6 +201,8 @@ impl DomainEvent {
             DomainEvent::SubscriptionRenewed(_) => "SubscriptionRenewed",
             DomainEvent::SubscriptionPaymentFailed(_) => "SubscriptionPaymentFailed",
             DomainEvent::SubscriptionCanceled(_) => "SubscriptionCanceled",
+            DomainEvent::StarsRedeemed(_) => "StarsRedeemed",
+            DomainEvent::StarRedemptionRejected(_) => "StarRedemptionRejected",
         }
     }
 
@@ -139,6 +213,7 @@ impl DomainEvent {
             DomainEvent::SubscriptionRenewed(_)
             | DomainEvent::SubscriptionPaymentFailed(_)
             | DomainEvent::SubscriptionCanceled(_) => "subscription",
+            DomainEvent::StarsRedeemed(_) | DomainEvent::StarRedemptionRejected(_) => "membership",
         }
     }
 
@@ -158,6 +233,12 @@ impl DomainEvent {
             }
             DomainEvent::SubscriptionCanceled(e) => {
                 serde_json::to_value(e).expect("SubscriptionCanceled is serializable")
+            }
+            DomainEvent::StarsRedeemed(e) => {
+                serde_json::to_value(e).expect("StarsRedeemed is serializable")
+            }
+            DomainEvent::StarRedemptionRejected(e) => {
+                serde_json::to_value(e).expect("StarRedemptionRejected is serializable")
             }
         }
     }
@@ -245,6 +326,72 @@ mod tests {
             assert_eq!(event.aggregate_type(), aggregate_type);
             assert_eq!(event.aggregate_id(), aggregate_id);
             assert_eq!(event.payload()["event_id"], event.event_id().to_string());
+        }
+    }
+
+    #[test]
+    fn the_redemption_answers_are_keyed_by_booking_and_carry_exactly_the_agreed_fields() {
+        use crate::domain::RedemptionRejection;
+        use serde_json::json;
+
+        let ts = Utc.with_ymd_and_hms(2031, 3, 4, 5, 6, 7).unwrap();
+        let (booking_id, user_id, request_id) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let redeemed = DomainEvent::StarsRedeemed(StarsRedeemed::new(
+            booking_id, user_id, request_id, 30, 15, ts,
+        ));
+        let rejected = DomainEvent::StarRedemptionRejected(StarRedemptionRejected::new(
+            booking_id,
+            user_id,
+            request_id,
+            30,
+            RedemptionRejection::InsufficientStars.into(),
+            ts,
+        ));
+
+        assert_eq!(
+            redeemed.payload(),
+            json!({
+                "event_id": redeemed.event_id(),
+                "booking_id": booking_id,
+                "user_id": user_id,
+                "request_id": request_id,
+                "stars": 30,
+                "discount_percent": 15,
+                "occurred_at": "2031-03-04T05:06:07Z"
+            })
+        );
+        assert_eq!(
+            rejected.payload(),
+            json!({
+                "event_id": rejected.event_id(),
+                "booking_id": booking_id,
+                "user_id": user_id,
+                "request_id": request_id,
+                "stars": 30,
+                "reason": "insufficient_stars",
+                "occurred_at": "2031-03-04T05:06:07Z"
+            })
+        );
+        for (event, event_type) in [
+            (&redeemed, "StarsRedeemed"),
+            (&rejected, "StarRedemptionRejected"),
+        ] {
+            assert_eq!(event.event_type(), event_type);
+            assert_eq!(event.aggregate_type(), "membership");
+            assert_eq!(event.aggregate_id(), booking_id);
+        }
+    }
+
+    #[test]
+    fn every_rejection_reason_has_its_wire_name() {
+        for (reason, wire) in [
+            (RejectionReason::InvalidAmount, "invalid_amount"),
+            (RejectionReason::TierLimit, "tier_limit"),
+            (RejectionReason::InsufficientStars, "insufficient_stars"),
+            (RejectionReason::BookingClosed, "booking_closed"),
+            (RejectionReason::AlreadyRedeemed, "already_redeemed"),
+        ] {
+            assert_eq!(serde_json::to_value(reason).unwrap(), wire);
         }
     }
 }
