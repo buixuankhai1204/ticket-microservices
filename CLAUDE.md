@@ -5,7 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project status
 
 Four services exist besides `product-service`: `user-service` (Rust/axum — register, login, profile, list; publishes
-`UserCreated` + `UserLoggedIn` through the outbox), `event-service` (Go — events + seat reads,
+`UserCreated` + `UserLoggedIn` through the outbox; consumes `booking.events` in group `user-service-booking-events` to
+earn and revoke membership stars), `event-service` (Go — events + seat reads,
 paginated; reserves seats for the saga), `booking-service` (Rust/axum — creates a pending
 booking, then holds or cancels it from `SeatReserved` / `SeatReservationFailed`, lets the owner
 confirm a held one within 10 minutes, reaps stale pending ones and expired holds, lets the owner cancel, and caps one user at 10 seats per event), and `analytics-service` (Go — consumes `user.events` into read models). Each has

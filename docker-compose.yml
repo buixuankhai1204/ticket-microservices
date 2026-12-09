@@ -217,18 +217,23 @@ services:
       JWT_ISSUER: ${JWT_ISSUER:-user-service}
       DB_MAX_CONNECTIONS: ${USER_DB_MAX_CONNECTIONS:-10}
       USER_ADMIN_USER_IDS: ${USER_ADMIN_USER_IDS:-}
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_BOOKING_EVENTS_TOPIC: ${KAFKA_BOOKING_EVENTS_TOPIC:-booking.events}
+      KAFKA_CONSUMER_MAX_ATTEMPTS: ${KAFKA_CONSUMER_MAX_ATTEMPTS:-20}
     volumes:
       - jwt_private_key:/run/jwt-private:ro
       - jwt_public_key:/run/jwt-public:ro
     ports:
         - "${HOST_BIND_IP:-127.0.0.1}:${USER_SERVICE_HOST_PORT:-8081}:8081"
-    # No Kafka dependency any more: user-service publishes UserCreated purely by
-    # writing outbox_events; the Debezium connector (kafka-connect) does the rest.
     depends_on:
       jwt-keys:
         condition: service_completed_successfully
       postgres-user:
         condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     networks:
       - ticket-network
 

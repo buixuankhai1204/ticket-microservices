@@ -5,6 +5,7 @@ use chrono::Duration;
 use uuid::Uuid;
 
 use crate::adapter::http::AppState;
+use crate::adapter::messaging::kafka::BookingStarsHandler;
 use crate::adapter::repository::membership_postgres::PostgresMembershipRepository;
 use crate::adapter::repository::postgres::PostgresUserRepository;
 use crate::adapter::repository::renewal_attempt_postgres::PostgresRenewalAttemptRepository;
@@ -17,10 +18,10 @@ use crate::platform::port::{
     Transactor, UserRepository,
 };
 use crate::usecase::{
-    CreateSubscriptionUseCase, EnqueueDueRenewalsUseCase, GetMembershipUseCase,
+    CreateSubscriptionUseCase, EarnStarsUseCase, EnqueueDueRenewalsUseCase, GetMembershipUseCase,
     GetSubscriptionUseCase, GetUserProfileUseCase, ListStarTransactionsUseCase,
     ListSubscriptionsUseCase, ListUsersUseCase, LoginUserUseCase, ProcessOutcome,
-    ProcessRenewalAttemptUseCase, RegisterUserUseCase, RetryRenewalNowUseCase,
+    ProcessRenewalAttemptUseCase, RegisterUserUseCase, RetryRenewalNowUseCase, RevokeStarsUseCase,
     SendDunningEmailUseCase,
 };
 
@@ -41,6 +42,8 @@ pub struct App {
     pub enqueue_due_renewals: Arc<EnqueueDueRenewalsUseCase>,
     pub process_renewal: Arc<ProcessRenewalAttemptUseCase>,
     pub send_dunning_email: Arc<SendDunningEmailUseCase>,
+    pub earn_stars: Arc<EarnStarsUseCase>,
+    pub revoke_stars: Arc<RevokeStarsUseCase>,
 }
 
 pub async fn migrate(pool: &DbPool) -> Result<(), sqlx::migrate::MigrateError> {
@@ -85,6 +88,15 @@ impl App {
             db.clone(),
             renewal_attempt_repository.clone(),
             gateways.email,
+        ));
+
+        let earn_stars = Arc::new(EarnStarsUseCase::new(
+            db.clone(),
+            membership_repository.clone(),
+        ));
+        let revoke_stars = Arc::new(RevokeStarsUseCase::new(
+            db.clone(),
+            membership_repository.clone(),
         ));
 
         let state = Arc::new(AppState {
@@ -132,7 +144,13 @@ impl App {
             enqueue_due_renewals,
             process_renewal,
             send_dunning_email,
+            earn_stars,
+            revoke_stars,
         }
+    }
+
+    pub fn booking_stars_handler(&self) -> BookingStarsHandler {
+        BookingStarsHandler::new(self.earn_stars.clone(), self.revoke_stars.clone(), "")
     }
 }
 

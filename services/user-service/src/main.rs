@@ -5,12 +5,14 @@ use std::sync::Arc;
 use axum::middleware::from_fn;
 use axum::routing::get;
 use chrono::Duration;
+use tokio_util::sync::CancellationToken;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 use uuid::Uuid;
 
 use user_service::adapter::email::{HttpEmailGateway, StubEmailGateway};
 use user_service::adapter::http::{build_router, metrics, request_log, ApiDoc};
+use user_service::adapter::messaging::kafka::SagaConsumer;
 use user_service::adapter::payment::{HttpPaymentGateway, StubOutcome, StubPaymentGateway};
 use user_service::adapter::security::JwtKeys;
 use user_service::app::{self, run_renewal_batch, App, AppConfig, Gateways};
@@ -140,6 +142,10 @@ async fn main() {
     platform::logging::init();
 
     let database_url = env::var("DATABASE_URL").expect("DATABASE_URL must be set");
+    let kafka_brokers = env::var("KAFKA_BROKERS").expect("KAFKA_BROKERS must be set");
+    let booking_events_topic =
+        env::var("KAFKA_BOOKING_EVENTS_TOPIC").unwrap_or_else(|_| "booking.events".to_string());
+    let consumer_max_attempts: u32 = env_parse("KAFKA_CONSUMER_MAX_ATTEMPTS", 20);
     let max_connections: u32 = env_parse("DB_MAX_CONNECTIONS", 10);
 
     let pool = db::build_pool(&database_url, max_connections)
@@ -224,6 +230,16 @@ async fn main() {
         application.send_dunning_email.clone(),
     );
 
+    let shutdown = CancellationToken::new();
+    let booking_consumer = SagaConsumer::new(
+        &kafka_brokers,
+        &booking_events_topic,
+        consumer_max_attempts,
+        application.booking_stars_handler(),
+    )
+    .expect("failed to create the booking.events consumer");
+    let booking_consumer_task = tokio::spawn(booking_consumer.run(shutdown.clone()));
+
     let metrics_pool = pool.clone();
     let state = application.state.clone();
 
@@ -253,12 +269,17 @@ async fn main() {
     tracing::info!(port, "user-service listening");
 
     axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(shutdown_signal(shutdown.clone()))
         .await
         .expect("server error");
+
+    shutdown.cancel();
+    if let Err(e) = booking_consumer_task.await {
+        tracing::error!(error = %e, "booking.events consumer task failed");
+    }
 }
 
-async fn shutdown_signal() {
+async fn shutdown_signal(shutdown: CancellationToken) {
     let ctrl_c = async {
         tokio::signal::ctrl_c()
             .await
@@ -281,5 +302,6 @@ async fn shutdown_signal() {
         _ = terminate => {},
     }
 
+    shutdown.cancel();
     tracing::info!("shutdown signal received, draining in-flight requests");
 }

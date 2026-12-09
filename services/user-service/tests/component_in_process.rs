@@ -5,14 +5,15 @@ use std::sync::Arc;
 
 use chrono::{Months, NaiveDate, Utc};
 use common::{
-    jwt_keys, new_database, published_events, published_of, Account, Api, Charge, ScriptedEmail,
-    ScriptedPayment, TestDb, TestKeys, PASSWORD,
+    booking_event_payload, jwt_keys, new_database, published_events, published_of, Account, Api,
+    Charge, ScriptedEmail, ScriptedPayment, TestDb, TestKeys, PASSWORD,
 };
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::task::JoinHandle;
 use user_service::adapter::http::build_router;
+use user_service::adapter::messaging::kafka::{HandlerError, Parsed, SagaHandler};
 use user_service::adapter::security::JwtKeys;
 use user_service::app::{run_renewal_batch, App, AppConfig, Gateways};
 use user_service::domain::RenewalPolicy;
@@ -110,6 +111,43 @@ fn token_signed_with_the_public_key(user_id: Uuid) -> String {
 }
 
 impl TestApp {
+    async fn deliver(
+        &self,
+        event_type: &str,
+        event_id: Uuid,
+        payload: &Value,
+    ) -> Result<(), HandlerError> {
+        let handler = self.app.booking_stars_handler();
+        let bytes = serde_json::to_vec(payload).unwrap();
+        match handler.parse(event_type, Some(&event_id.to_string()), Some(&bytes)) {
+            Parsed::Event(event) => handler.handle(&event).await,
+            _ => panic!("{event_type} was not parsed into an event"),
+        }
+    }
+
+    async fn membership(&self, account: &Account) -> (Value, Vec<(String, i64)>) {
+        let (_, membership) = self
+            .api
+            .get("/api/v1/membership", Some(&account.token))
+            .await;
+        let (_, history) = self
+            .api
+            .get("/api/v1/membership/transactions", Some(&account.token))
+            .await;
+        let transactions = history["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| {
+                (
+                    t["kind"].as_str().unwrap().to_string(),
+                    t["stars"].as_i64().unwrap(),
+                )
+            })
+            .collect();
+        (membership, transactions)
+    }
+
     async fn due_subscription(&self, account: &Account) -> Value {
         let subscription = self.api.subscribe(&account.token).await;
         let id: Uuid = subscription["id"].as_str().unwrap().parse().unwrap();
@@ -922,4 +960,78 @@ async fn each_user_pages_through_only_their_own_star_history() {
             .await;
         assert_eq!(status, 400, "{query}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_first_confirmed_booking_grants_ten_stars_once_even_when_the_event_is_redelivered() {
+    let app = spawn_app().await;
+    let account = app.api.signup().await;
+    let payload = booking_event_payload(Uuid::new_v4(), account.id, Uuid::new_v4());
+    let event_id = Uuid::new_v4();
+
+    assert!(app
+        .deliver("BookingConfirmed", event_id, &payload)
+        .await
+        .is_ok());
+    assert!(app
+        .deliver("BookingConfirmed", event_id, &payload)
+        .await
+        .is_ok());
+
+    let (membership, transactions) = app.membership(&account).await;
+    assert_eq!(membership["balance"], 10);
+    assert_eq!(membership["qualifying_stars"], 10);
+    assert_eq!(transactions, vec![("earned".to_string(), 10)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn cancelling_both_bookings_for_one_event_revokes_its_stars_once_and_a_foreign_cancel_is_refused(
+) {
+    let app = spawn_app().await;
+    let account = app.api.signup().await;
+    let stranger = app.api.signup().await;
+    let ticketed_event_id = Uuid::new_v4();
+    let first = booking_event_payload(Uuid::new_v4(), account.id, ticketed_event_id);
+    let second = booking_event_payload(Uuid::new_v4(), account.id, ticketed_event_id);
+    for payload in [&first, &second] {
+        let result = app
+            .deliver("BookingConfirmed", Uuid::new_v4(), payload)
+            .await;
+        assert!(result.is_ok());
+    }
+    assert_eq!(app.membership(&account).await.0["balance"], 10);
+
+    let first_cancelled = app
+        .deliver("BookingCancelled", Uuid::new_v4(), &first)
+        .await;
+    assert!(first_cancelled.is_ok());
+    assert_eq!(app.membership(&account).await.0["balance"], 10);
+
+    let foreign = booking_event_payload(
+        second["booking_id"].as_str().unwrap().parse().unwrap(),
+        stranger.id,
+        ticketed_event_id,
+    );
+    let refused = app
+        .deliver("BookingCancelled", Uuid::new_v4(), &foreign)
+        .await;
+    assert!(matches!(refused, Err(HandlerError::Permanent(_))));
+    assert_eq!(app.membership(&account).await.0["balance"], 10);
+
+    let last_event = Uuid::new_v4();
+    for _ in 0..2 {
+        let result = app.deliver("BookingCancelled", last_event, &second).await;
+        assert!(result.is_ok());
+    }
+
+    let (membership, transactions) = app.membership(&account).await;
+    assert_eq!(membership["balance"], 0);
+    assert_eq!(membership["qualifying_stars"], 0);
+    assert_eq!(
+        transactions,
+        vec![("revoked".to_string(), -10), ("earned".to_string(), 10)]
+    );
+    assert_eq!(app.membership(&stranger).await.0["balance"], 0);
 }

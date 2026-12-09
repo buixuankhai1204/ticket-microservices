@@ -40,6 +40,7 @@ enum Resolution {
 
 struct Stopped;
 
+const SESSION_TIMEOUT_MS: &str = "45000";
 const DLQ_MESSAGE_TIMEOUT_MS: &str = "30000";
 const INITIAL_BACKOFF: Duration = Duration::from_millis(250);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
@@ -70,6 +71,7 @@ impl<H: SagaHandler> SagaConsumer<H> {
             .set("group.id", handler.group_id())
             .set("enable.auto.commit", "false")
             .set("auto.offset.reset", "earliest")
+            .set("session.timeout.ms", SESSION_TIMEOUT_MS)
             .set(
                 "max.poll.interval.ms",
                 max_poll_interval_ms(max_attempts).to_string(),
@@ -179,7 +181,7 @@ impl<H: SagaHandler> SagaConsumer<H> {
             .parse(event_type, header_str(msg, "event_id"), msg.payload())
         {
             Parsed::Skip => {
-                tracing::info!(
+                tracing::debug!(
                     event_type,
                     "event_type not handled by this consumer, skipping"
                 );

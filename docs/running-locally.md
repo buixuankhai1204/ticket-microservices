@@ -325,6 +325,7 @@ cargo run
 ```bash
 cd services/user-service && \
 DATABASE_URL=postgres://user_service:user_service@localhost:5433/user_service \
+KAFKA_BROKERS=localhost:9094 \
 JWT_PRIVATE_KEY_FILE=../../.jwt/jwt-private.pem \
 JWT_PUBLIC_KEY_FILE=../../.jwt/jwt-public.pem \
 cargo run
