@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod kafka;
+
 use std::collections::VecDeque;
 use std::future::Future;
 use std::sync::{Arc, Mutex, OnceLock};
