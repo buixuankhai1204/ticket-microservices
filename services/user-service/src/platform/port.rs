@@ -7,8 +7,8 @@ use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::domain::{
-    BillingInterval, DomainEvent, Membership, Pagination, Plan, RenewalAttempt, StarTransaction,
-    Subscription, SubscriptionStatus, User, UserError,
+    BillingInterval, DomainEvent, Membership, MembershipBooking, Pagination, Plan, RenewalAttempt,
+    StarTransaction, Subscription, SubscriptionStatus, User, UserError,
 };
 
 #[async_trait]
@@ -287,6 +287,34 @@ pub trait MembershipRepository: Send + Sync {
         user_id: Uuid,
         pagination: Pagination,
     ) -> Result<(Vec<StarTransaction>, i64), UserError>;
+
+    async fn claim_event(&self, tx: &mut Tx, event_id: Uuid) -> Result<bool, UserError>;
+
+    async fn lock_member(&self, tx: &mut Tx, user_id: Uuid) -> Result<Membership, UserError>;
+
+    async fn save_member(&self, tx: &mut Tx, member: &Membership) -> Result<(), UserError>;
+
+    async fn find_booking(
+        &self,
+        tx: &mut Tx,
+        booking_id: Uuid,
+    ) -> Result<Option<MembershipBooking>, UserError>;
+
+    async fn save_booking(&self, tx: &mut Tx, booking: &MembershipBooking)
+        -> Result<(), UserError>;
+
+    async fn has_confirmed_booking(
+        &self,
+        tx: &mut Tx,
+        user_id: Uuid,
+        ticketed_event_id: Uuid,
+    ) -> Result<bool, UserError>;
+
+    async fn record_transaction(
+        &self,
+        tx: &mut Tx,
+        transaction: &StarTransaction,
+    ) -> Result<(), UserError>;
 }
 
 #[cfg(test)]

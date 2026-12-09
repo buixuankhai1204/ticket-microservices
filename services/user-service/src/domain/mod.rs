@@ -3,6 +3,7 @@ pub mod entities;
 pub mod errors;
 pub mod events;
 pub mod membership;
+pub mod membership_booking;
 pub mod pagination;
 pub mod ports;
 pub mod renewal_attempt;
@@ -20,6 +21,7 @@ pub use membership::{
     Membership, NextTier, RedemptionRejection, Tier, REDEEM_STEP_PERCENT, REDEEM_STEP_STARS,
     STARS_PER_EVENT,
 };
+pub use membership_booking::{MembershipBooking, MembershipBookingStatus};
 pub use pagination::{Pagination, DEFAULT_LIMIT};
 pub use ports::{
     ChargeOutcome, ChargeRequest, DunningEmail, EmailGateway, PasswordHasher, PaymentGateway,
