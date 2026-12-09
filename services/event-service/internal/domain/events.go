@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -54,15 +55,28 @@ type SeatReservedEvent struct {
 	BookingID       uuid.UUID   `json:"booking_id"`
 	TicketedEventID uuid.UUID   `json:"ticketed_event_id"`
 	SeatIDs         []uuid.UUID `json:"seat_ids"`
+	TotalPriceMinor int64       `json:"total_price_minor"`
 	ReservedAt      time.Time   `json:"reserved_at"`
 }
 
-func NewSeatReservedEvent(bookingID, ticketedEventID uuid.UUID, seatIDs []uuid.UUID, reservedAt time.Time) SeatReservedEvent {
+func TotalPriceMinor(seats []Seat) int64 {
+	var total int64
+	for _, seat := range seats {
+		if seat.PriceMinor > math.MaxInt64-total {
+			return math.MaxInt64
+		}
+		total += seat.PriceMinor
+	}
+	return total
+}
+
+func NewSeatReservedEvent(bookingID, ticketedEventID uuid.UUID, seatIDs []uuid.UUID, totalPriceMinor int64, reservedAt time.Time) SeatReservedEvent {
 	return SeatReservedEvent{
 		ID:              uuid.New(),
 		BookingID:       bookingID,
 		TicketedEventID: ticketedEventID,
 		SeatIDs:         seatIDs,
+		TotalPriceMinor: totalPriceMinor,
 		ReservedAt:      reservedAt,
 	}
 }
