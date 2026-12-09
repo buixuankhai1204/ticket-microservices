@@ -42,6 +42,7 @@ pub struct SeatReserved {
     pub booking_id: Uuid,
     pub ticketed_event_id: Uuid,
     pub seat_ids: Vec<Uuid>,
+    pub total_price_minor: Option<i64>,
     pub reserved_at: DateTime<Utc>,
 }
 

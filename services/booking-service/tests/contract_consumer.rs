@@ -92,6 +92,7 @@ async fn seat_outcomes_from_the_event_service_are_understood_by_the_booking_cons
                 "booking_id": term!(UUID_PATTERN, BOOKING_ID),
                 "ticketed_event_id": term!(UUID_PATTERN, TICKETED_EVENT_ID),
                 "seat_ids": each_like!(term!(UUID_PATTERN, SEAT_ID)),
+                "total_price_minor": like!(12550),
                 "reserved_at": term!(TIMESTAMP_PATTERN, "2030-05-01T12:00:00Z")
             }));
             i
@@ -119,6 +120,7 @@ async fn seat_outcomes_from_the_event_service_are_understood_by_the_booking_cons
     assert_eq!(reserved.booking_id, uuid(BOOKING_ID));
     assert_eq!(reserved.ticketed_event_id, uuid(TICKETED_EVENT_ID));
     assert_eq!(reserved.seat_ids, [uuid(SEAT_ID)]);
+    assert_eq!(reserved.total_price_minor, Some(12550));
     assert_eq!(
         reserved.reserved_at.to_rfc3339(),
         "2030-05-01T12:00:00+00:00"
