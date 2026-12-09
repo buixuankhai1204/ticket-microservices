@@ -1,5 +1,8 @@
 import { Link } from 'react-router';
 import { Profile } from '@/features/auth/components/Profile';
+import { MembershipCard } from '@/features/membership/components/MembershipCard';
+import { StarHistory } from '@/features/membership/components/StarHistory';
+import { useOffsetParam } from '@/shared/lib/useOffsetParam';
 import { useSession } from '@/shared/session/useSession';
 import { PageHeading } from '@/shared/ui/PageHeading';
 
@@ -18,11 +21,14 @@ const shortcuts = [
 
 export function ProfilePage() {
   const session = useSession();
+  const [offset, setOffset] = useOffsetParam();
 
   return (
     <div className="flex flex-col gap-4">
       <PageHeading title="Your profile" />
       {session && <Profile userId={session.userId} />}
+      {session && <MembershipCard />}
+      {session && <StarHistory offset={offset} onOffsetChange={setOffset} />}
       <ul className="grid max-w-2xl gap-3 sm:grid-cols-2">
         {shortcuts.map((shortcut) => (
           <li key={shortcut.to}>
