@@ -37,16 +37,20 @@ or cleared by the owner (stars returned). The booking itself ends `confirmed` or
 | # | Service | Role | Local transaction (one DB txn) | Emits |
 |---|---|---|---|---|
 | 1 | **booking-service** | **initiator** (`http:POST /api/v1/bookings/{id}/discount`) | `SELECT bookings FOR UPDATE` by owner (held, not expired, a price above zero, no `pending` or `applied` discount; a `rejected` one can be requested again) → discount `pending` with the request id → `outbox_events(StarRedemptionRequested)` | `StarRedemptionRequested` |
-| 2 | **user-service** | reactor (`consume:StarRedemptionRequested`) | `processed_events` claim → lock the member → any row for the request id is a no-op → booking recorded for another user is a permanent error → booking recorded `confirmed` or `cancelled` is rejected → booking already holding a `redeemed` redemption is rejected → amount, tier limit and balance checks → either (balance −stars, `star_redemptions(redeemed)`, `star_transactions(redeemed)`, `outbox_events(StarsRedeemed)`) or (`star_redemptions(rejected)`, `outbox_events(StarRedemptionRejected)`) | `StarsRedeemed` or `StarRedemptionRejected` |
+| 2 | **user-service** | reactor (`consume:StarRedemptionRequested`) | `processed_events` claim → lock the member if one exists → any row for the request id is a no-op → booking recorded for another user is a permanent error → booking recorded `confirmed` or `cancelled` is rejected → booking already holding a `redeemed` redemption is rejected → amount, tier limit and balance checks → either (balance −stars, `star_redemptions(redeemed)`, `star_transactions(redeemed)`, `outbox_events(StarsRedeemed)`) or (`star_redemptions(rejected)`, `outbox_events(StarRedemptionRejected)`) | `StarsRedeemed` or `StarRedemptionRejected` |
 | 3a | **booking-service** | reactor (`consume:StarsRedeemed`) | `processed_events` claim → `SELECT bookings FOR UPDATE` (held, discount pending, same request id) → discount `applied`, `discount_minor` | — (terminal) |
-| 3b | **booking-service** | reactor (`consume:StarRedemptionRejected`) | `processed_events` claim → `SELECT bookings FOR UPDATE` (discount pending, same request id) → discount `rejected` with the reason | — (terminal) |
+| 3b | **booking-service** | reactor (`consume:StarRedemptionRejected`) | `processed_events` claim → `SELECT bookings FOR UPDATE` (held, discount pending, same request id) → discount `rejected` with the reason | — (terminal) |
 | 4 | **booking-service** | **initiator** (`http:DELETE /api/v1/bookings/{id}/discount`) — compensation | `SELECT bookings FOR UPDATE` by owner (held) → discount cleared → `outbox_events(StarRedemptionWithdrawn)` when it was pending or applied | `StarRedemptionWithdrawn` |
 | 5 | **user-service** | reactor (`consume:StarRedemptionWithdrawn`) — compensation | claim → lock the member → find the redemption by request id → `redeemed` becomes `released`, balance +stars, `star_transactions(refunded)`; `rejected` or never seen is recorded `released` with no star change; already `released` changes nothing; a redemption recorded for another user or booking is a permanent error (`BookingMismatch`) | — |
-| 6 | **user-service** | reactor (`consume:BookingCancelled`) — compensation | claim → lock the member → booking recorded `cancelled` → a `redeemed` redemption for it is `released`, balance +stars, `star_transactions(refunded)` (same transaction as the revoke of earned stars) | — |
+| 6 | **user-service** | reactor (`consume:BookingCancelled`) — compensation | claim → lock the member → booking recorded `cancelled` → a `redeemed` redemption for it is `released`, balance +stars, `star_transactions(refunded)` (same transaction as the revoke of earned stars); a booking already recorded for another user or event, or a `redeemed` redemption of another user, is a permanent error (`BookingMismatch`, also raised by earning on `BookingConfirmed`) | — |
 | 7 | **booking-service** | existing | the owner's confirm is refused while the discount is `pending` (`409 discount pending`); a hold that expires follows the existing reaper | `BookingConfirmed`, `BookingCancelled` |
 
-Steps 3a and 3b answer only a booking whose discount is `pending` with the **same request id**; any other
-answer is ignored. Step 7 is what keeps stars from being spent without the booking showing the discount.
+Steps 3a and 3b change a booking only when it is `held` and its discount is `pending` with the **same
+request id**. An answer for an existing booking of the same user that does not match (another request id,
+or a booking that is not held or has no pending discount) is a no-op: it commits and changes nothing. An
+answer for an unknown booking, for a booking of another user (`AnswerForAnotherUser`), or a `StarsRedeemed`
+with `discount_percent` outside 0 to 100 is a permanent error: it is dead-lettered once to
+`membership.events.dlq` and the booking is unchanged. Step 7 is what keeps stars from being spent without the booking showing the discount.
 
 ## 3. Event catalog
 
@@ -62,11 +66,15 @@ answer is ignored. Step 7 is what keeps stars from being spent without the booki
 Headers: the Debezium Outbox Event Router puts `event_type` and `event_id` on every message. user-service
 takes the request id and its dedupe id for `StarRedemptionRequested` from the `event_id` header, and for
 `StarRedemptionWithdrawn` it dedupes on the header and reads the request to withdraw from `request_id` in
-the payload. A message with no `event_type` header, an empty payload or an invalid `event_id` header is
-poison and goes to the DLQ.
+the payload. In user-service a message with no `event_type` header, an empty payload or a missing or
+invalid `event_id` header is poison and goes to the DLQ. booking-service dedupes on the `event_id` in the
+payload and checks only the `event_type` header, an empty payload and that the payload parses.
 
 `reason` is one of `invalid_amount`, `tier_limit`, `insufficient_stars`, `booking_closed`,
-`already_redeemed`. Delivery is at-least-once on every hop (Debezium can re-emit, a consumer can crash
+`already_redeemed`. `invalid_amount` means the stars are not a positive multiple of 10 (each 10 stars is
+5 percent). `tier_limit` means more stars than the member's tier allows: 20 for Bronze (10 percent), 30
+for Silver (15), 40 for Gold (20) and 50 for Platinum (25). `insufficient_stars` means more than the
+balance. Delivery is at-least-once on every hop (Debezium can re-emit, a consumer can crash
 after its commit); the consumers' `processed_events` claim makes processing effectively once.
 
 `BookingConfirmed` and `BookingCancelled` also drive earning and revoking stars (requirements R3 to R5 of
@@ -136,7 +144,8 @@ in 5.4.
 ### 5.1 booking-service refuses at once
 
 No event is written, nothing is spent. `POST /discount` answers `400` for stars outside 1 to 1000
-(checked before any transaction), `404` for a booking that is not the caller's, and `409` for a booking
+(checked before any transaction; this is only a range check, so a `202` does not mean the amount is
+valid: user-service decides later, and `stars = 5` is rejected there as `invalid_amount`), `404` for a booking that is not the caller's, and `409` for a booking
 that is not `held`, whose hold expired, that has no price or a zero price (`SeatReserved` carried no
 total, or a total of zero), or that already has a `pending` or `applied` discount. A `rejected` discount
 can be requested again. `POST /confirm` answers `409 discount pending` while the
@@ -159,7 +168,7 @@ sequenceDiagram
     US->>UDB: txn: (same transaction) nothing deducted, star_redemptions(rejected) + outbox(StarRedemptionRejected with reason)
     US->>K: StarRedemptionRejected (membership.events, key=booking_id)
     K->>BS: StarRedemptionRejected
-    BS->>BDB: txn: processed_events? → SELECT bookings FOR UPDATE (pending, same request id) → rejected with reason
+    BS->>BDB: txn: processed_events? → SELECT bookings FOR UPDATE (held, pending, same request id) → rejected with reason
 ```
 
 The rejection is recorded against the request id, so a redelivery of the same request is a no-op rather
@@ -244,7 +253,7 @@ sequenceDiagram
         US->>UDB: txn: (same transaction) nothing deducted + outbox(StarRedemptionRejected booking_closed)
         US->>K: StarRedemptionRejected (membership.events, key=booking_id)
         K->>BS: StarRedemptionRejected
-        Note over BS: no pending request with that id, ignored
+        Note over BS: no pending request with that id, ignored (no-op)
     end
 ```
 
@@ -259,7 +268,10 @@ sequenceDiagram
 | `BookingConfirmed` dead-lettered in user-service | DLQ alert | stars are not granted until replay, and a replay after a cancellation grants nothing |
 | duplicate delivery | `processed_events` claim | commit, no change |
 | transient database error | SQLSTATE | retry with backoff, then DLQ |
-| unparsable payload, empty payload, missing or invalid `event_id` header, missing `event_type` | consumer | DLQ then commit |
+| unparsable payload, empty payload, missing `event_type` | either consumer | DLQ then commit |
+| missing or invalid `event_id` header | user-service consumer | DLQ then commit |
+| `StarsRedeemed` or `StarRedemptionRejected` for an unknown booking or another user's booking, or a `discount_percent` outside 0 to 100 | booking-service use case, permanent error | dead-lettered once to `membership.events.dlq`, booking unchanged |
+| a request, withdrawal, cancellation or confirmation that contradicts what user-service recorded for that booking or redemption | user-service use case, `BookingMismatch` | dead-lettered once to `booking.events.dlq`, nothing written |
 | `SeatReserved` without a total | null subtotal | the booking works, a discount is refused with `409` |
 
 Three behaviours of the decision in user-service, settled while building it, differ in detail from the
@@ -310,7 +322,7 @@ the record (`scripts/replay-dlq.sh`).
 Classification is the repo's: success or no-op → commit; transient SQLSTATE (`40001`, `40P01`, `55P03`,
 `55006`, `53300`, `08xxx`, `57P01`/`57P02`/`57P03`) or no database code → retry with backoff from 250 ms
 to 30 s up to `KAFKA_CONSUMER_MAX_ATTEMPTS` (default 20), then DLQ; constraint, data or schema errors,
-poison payloads and permanent domain rejections (such as `BookingMismatch`) → DLQ at once. The offset is
+poison payloads and permanent domain rejections (`BookingMismatch` in user-service, an answer for an unknown or another user's booking or an out-of-range percent in booking-service) → DLQ at once. The offset is
 committed only after the message is resolved.
 
 ## 9. Infra delta
