@@ -21,8 +21,8 @@ use crate::usecase::{
     CreateSubscriptionUseCase, EarnStarsUseCase, EnqueueDueRenewalsUseCase, GetMembershipUseCase,
     GetSubscriptionUseCase, GetUserProfileUseCase, ListStarTransactionsUseCase,
     ListSubscriptionsUseCase, ListUsersUseCase, LoginUserUseCase, ProcessOutcome,
-    ProcessRenewalAttemptUseCase, RegisterUserUseCase, RetryRenewalNowUseCase, RevokeStarsUseCase,
-    SendDunningEmailUseCase,
+    ProcessRenewalAttemptUseCase, RedeemStarsUseCase, RegisterUserUseCase, RetryRenewalNowUseCase,
+    RevokeStarsUseCase, SendDunningEmailUseCase,
 };
 
 pub struct AppConfig {
@@ -44,6 +44,7 @@ pub struct App {
     pub send_dunning_email: Arc<SendDunningEmailUseCase>,
     pub earn_stars: Arc<EarnStarsUseCase>,
     pub revoke_stars: Arc<RevokeStarsUseCase>,
+    pub redeem_stars: Arc<RedeemStarsUseCase>,
 }
 
 pub async fn migrate(pool: &DbPool) -> Result<(), sqlx::migrate::MigrateError> {
@@ -99,6 +100,11 @@ impl App {
             membership_repository.clone(),
         ));
 
+        let redeem_stars = Arc::new(RedeemStarsUseCase::new(
+            db.clone(),
+            membership_repository.clone(),
+        ));
+
         let state = Arc::new(AppState {
             register_user: RegisterUserUseCase::new(
                 db.clone(),
@@ -146,11 +152,17 @@ impl App {
             send_dunning_email,
             earn_stars,
             revoke_stars,
+            redeem_stars,
         }
     }
 
     pub fn booking_stars_handler(&self) -> BookingStarsHandler {
-        BookingStarsHandler::new(self.earn_stars.clone(), self.revoke_stars.clone(), "")
+        BookingStarsHandler::new(
+            self.earn_stars.clone(),
+            self.revoke_stars.clone(),
+            self.redeem_stars.clone(),
+            "",
+        )
     }
 }
 
