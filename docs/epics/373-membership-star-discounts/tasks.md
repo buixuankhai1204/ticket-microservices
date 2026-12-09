@@ -6,23 +6,23 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 
 | ID | Title | Service | Kind | Depends on | Wave | Size | Reviewers | Issue |
 |---|---|---|---|---|---|---|---|---|
-| T1 | Send the seat total in SeatReserved | event-service | saga-step | — | 1 | S | saga-consistency-reviewer | |
-| T2 | Add price and discount columns to bookings | booking-service | migration | — | 1 | S | migration-reviewer | |
-| T3 | Store and return the booking subtotal | booking-service | saga-step | T2 | 2 | M | saga-consistency-reviewer, security-reviewer | |
-| T4 | Add the membership tables | user-service | migration | — | 1 | S | migration-reviewer | |
-| T5 | Add the tier and star rules | user-service | endpoint | — | 1 | S | concurrency-reviewer | |
-| T6 | Add the membership read endpoints | user-service | endpoint | T4, T5, T7 | 2 | M | security-reviewer, api-contract-reviewer | |
-| T7 | Carry the SQLSTATE on user-service repository errors | user-service | consumer | — | 1 | S | security-reviewer | |
-| T8 | Earn and revoke stars for bookings | user-service | consumer | T6 | 3 | M | concurrency-reviewer, security-reviewer | |
-| T9 | Consume booking.events in user-service | user-service | consumer | T7, T8 | 4 | M | saga-consistency-reviewer, security-reviewer, scalability-reviewer | |
-| T10 | Redeem or reject stars | user-service | saga-step | T9 | 5 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | |
-| T11 | Release and refund redeemed stars | user-service | saga-step | T10 | 6 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | |
-| T12 | Add the discount rules to bookings | booking-service | endpoint | T3 | 3 | M | concurrency-reviewer, security-reviewer | |
-| T13 | Request and withdraw a booking discount | booking-service | endpoint | T12 | 4 | M | concurrency-reviewer, security-reviewer, api-contract-reviewer, saga-consistency-reviewer | |
-| T14 | Apply or reject the discount from membership.events | booking-service | consumer | T10, T13 | 6 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | |
-| T15 | Show membership on the profile page | web | web | T6 | 3 | M | security-reviewer | |
-| T16 | Spend stars on the booking page | web | web | T11, T14, T15 | 7 | M | security-reviewer | |
-| T17 | Cover the discount flow end to end | web | web | T16 | 8 | S | security-reviewer | |
+| T1 | Send the seat total in SeatReserved | event-service | saga-step | — | 1 | S | saga-consistency-reviewer | #375 |
+| T2 | Add price and discount columns to bookings | booking-service | migration | — | 1 | S | migration-reviewer | #376 |
+| T3 | Store and return the booking subtotal | booking-service | saga-step | T2 | 2 | M | saga-consistency-reviewer, security-reviewer | #377 |
+| T4 | Add the membership tables | user-service | migration | — | 1 | S | migration-reviewer | #378 |
+| T5 | Add the tier and star rules | user-service | endpoint | — | 1 | S | concurrency-reviewer | #379 |
+| T6 | Add the membership read endpoints | user-service | endpoint | T4, T5, T7 | 2 | M | security-reviewer, api-contract-reviewer | #380 |
+| T7 | Carry the SQLSTATE on user-service repository errors | user-service | consumer | — | 1 | S | security-reviewer | #381 |
+| T8 | Earn and revoke stars for bookings | user-service | consumer | T6 | 3 | M | concurrency-reviewer, security-reviewer | #382 |
+| T9 | Consume booking.events in user-service | user-service | consumer | T7, T8 | 4 | M | saga-consistency-reviewer, security-reviewer, scalability-reviewer | #383 |
+| T10 | Redeem or reject stars | user-service | saga-step | T9 | 5 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #384 |
+| T11 | Release and refund redeemed stars | user-service | saga-step | T10 | 6 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #385 |
+| T12 | Add the discount rules to bookings | booking-service | endpoint | T3 | 3 | M | concurrency-reviewer, security-reviewer | #386 |
+| T13 | Request and withdraw a booking discount | booking-service | endpoint | T12 | 4 | M | concurrency-reviewer, security-reviewer, api-contract-reviewer, saga-consistency-reviewer | #387 |
+| T14 | Apply or reject the discount from membership.events | booking-service | consumer | T10, T13 | 6 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #388 |
+| T15 | Show membership on the profile page | web | web | T6 | 3 | M | security-reviewer | #389 |
+| T16 | Spend stars on the booking page | web | web | T11, T14, T15 | 7 | M | security-reviewer | #390 |
+| T17 | Cover the discount flow end to end | web | web | T16 | 8 | S | security-reviewer | #391 |
 
 Kinds: `migration`, `endpoint`, `saga-step`, `consumer`, `job`, `web`, `infra`, `docs`.
 Every task also gets the `verifier` and `code-reviewer`, and the `diagram-conformance-reviewer`
