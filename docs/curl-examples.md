@@ -170,6 +170,33 @@ curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-0000000000
   -H "Authorization: Bearer $JWT_TOKEN"
 ```
 
+### Spend stars on a held booking
+
+`booking-routes`: 300 req/min, JWT required. The booking must be `held`, unexpired and have a
+`subtotal_minor` above zero. The discount starts `pending`; user-service then spends the stars and
+the booking reads `applied` (with `percent`, `discount_minor` and a lower `total_minor`) or `rejected`
+(with a `reason`). While it is pending, confirming answers `409 discount pending`. Expected status:
+`202`, `400` for stars outside 1 to 1000, `401`, `404` for someone else's booking, `409` when the
+booking is not held, has no price, or already has a pending or applied discount.
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/discount" \
+  -H "Authorization: Bearer $JWT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"stars": 100}'
+```
+
+### Remove the discount of a held booking
+
+`booking-routes`: 300 req/min, JWT required. Clears the discount and releases any spent stars;
+repeating the call changes nothing. Expected status: `200` with `discount` null, `401`, `404` for
+someone else's booking, `409` when the booking is not held.
+
+```bash
+curl -i -X DELETE "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/discount" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
 ### Place a product order (requires a held or confirmed booking)
 
 `product-order-routes`: 300 req/min, JWT required. `booking_id` must be one of the caller's

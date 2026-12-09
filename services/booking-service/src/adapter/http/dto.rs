@@ -11,6 +11,11 @@ pub struct CreateBookingRequest {
     pub seat_ids: Vec<Uuid>,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RequestDiscountRequest {
+    pub stars: i64,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DiscountResponse {
     pub status: String,

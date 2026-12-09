@@ -12,7 +12,7 @@ use crate::platform::port::{BookingRepository, PgTransactor, Transactor};
 use crate::usecase::{
     CancelBookingUseCase, CancelOwnBookingUseCase, ConfirmBookingUseCase, CreateBookingUseCase,
     GetBookingUseCase, HoldBookingUseCase, ListBookingsUseCase, ReapPendingBookingsUseCase,
-    ReportBookingHealthUseCase,
+    ReportBookingHealthUseCase, RequestDiscountUseCase, WithdrawDiscountUseCase,
 };
 
 pub struct AppConfig {
@@ -86,6 +86,14 @@ impl App {
                 Arc::clone(&booking_repository),
             ),
             create_booking: CreateBookingUseCase::new(
+                Arc::clone(&transactor),
+                Arc::clone(&booking_repository),
+            ),
+            request_discount: RequestDiscountUseCase::new(
+                Arc::clone(&transactor),
+                Arc::clone(&booking_repository),
+            ),
+            withdraw_discount: WithdrawDiscountUseCase::new(
                 Arc::clone(&transactor),
                 Arc::clone(&booking_repository),
             ),

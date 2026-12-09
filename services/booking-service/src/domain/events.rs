@@ -149,6 +149,62 @@ impl BookingCancelled {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StarRedemptionRequested {
+    pub event_id: Uuid,
+    pub booking_id: Uuid,
+    pub user_id: Uuid,
+    pub ticketed_event_id: Uuid,
+    pub stars: i64,
+    pub occurred_at: DateTime<Utc>,
+}
+
+impl StarRedemptionRequested {
+    pub fn new(
+        request_id: Uuid,
+        booking_id: Uuid,
+        user_id: Uuid,
+        ticketed_event_id: Uuid,
+        stars: i64,
+        occurred_at: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            event_id: request_id,
+            booking_id,
+            user_id,
+            ticketed_event_id,
+            stars,
+            occurred_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StarRedemptionWithdrawn {
+    pub event_id: Uuid,
+    pub booking_id: Uuid,
+    pub user_id: Uuid,
+    pub request_id: Uuid,
+    pub occurred_at: DateTime<Utc>,
+}
+
+impl StarRedemptionWithdrawn {
+    pub fn new(
+        booking_id: Uuid,
+        user_id: Uuid,
+        request_id: Uuid,
+        occurred_at: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            event_id: Uuid::new_v4(),
+            booking_id,
+            user_id,
+            request_id,
+            occurred_at,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
 pub enum DomainEvent {
@@ -156,6 +212,8 @@ pub enum DomainEvent {
     BookingHeld(BookingHeld),
     BookingConfirmed(BookingConfirmed),
     BookingCancelled(BookingCancelled),
+    StarRedemptionRequested(StarRedemptionRequested),
+    StarRedemptionWithdrawn(StarRedemptionWithdrawn),
 }
 
 impl DomainEvent {
@@ -165,6 +223,8 @@ impl DomainEvent {
             DomainEvent::BookingHeld(e) => e.event_id,
             DomainEvent::BookingConfirmed(e) => e.event_id,
             DomainEvent::BookingCancelled(e) => e.event_id,
+            DomainEvent::StarRedemptionRequested(e) => e.event_id,
+            DomainEvent::StarRedemptionWithdrawn(e) => e.event_id,
         }
     }
 
@@ -174,6 +234,8 @@ impl DomainEvent {
             DomainEvent::BookingHeld(e) => e.booking_id,
             DomainEvent::BookingConfirmed(e) => e.booking_id,
             DomainEvent::BookingCancelled(e) => e.booking_id,
+            DomainEvent::StarRedemptionRequested(e) => e.booking_id,
+            DomainEvent::StarRedemptionWithdrawn(e) => e.booking_id,
         }
     }
 
@@ -183,6 +245,8 @@ impl DomainEvent {
             DomainEvent::BookingHeld(_) => "BookingHeld",
             DomainEvent::BookingConfirmed(_) => "BookingConfirmed",
             DomainEvent::BookingCancelled(_) => "BookingCancelled",
+            DomainEvent::StarRedemptionRequested(_) => "StarRedemptionRequested",
+            DomainEvent::StarRedemptionWithdrawn(_) => "StarRedemptionWithdrawn",
         }
     }
 
@@ -192,6 +256,8 @@ impl DomainEvent {
             DomainEvent::BookingHeld(_) => "booking",
             DomainEvent::BookingConfirmed(_) => "booking",
             DomainEvent::BookingCancelled(_) => "booking",
+            DomainEvent::StarRedemptionRequested(_) => "booking",
+            DomainEvent::StarRedemptionWithdrawn(_) => "booking",
         }
     }
 
@@ -208,6 +274,12 @@ impl DomainEvent {
             }
             DomainEvent::BookingCancelled(e) => {
                 serde_json::to_value(e).expect("BookingCancelled is serializable")
+            }
+            DomainEvent::StarRedemptionRequested(e) => {
+                serde_json::to_value(e).expect("StarRedemptionRequested is serializable")
+            }
+            DomainEvent::StarRedemptionWithdrawn(e) => {
+                serde_json::to_value(e).expect("StarRedemptionWithdrawn is serializable")
             }
         }
     }
@@ -353,6 +425,39 @@ mod tests {
                 "requested_at",
                 "seat_ids",
                 "ticketed_event_id",
+                "user_id"
+            ]
+        );
+        let request_id = Uuid::new_v4();
+        let star_requested = StarRedemptionRequested::new(
+            request_id,
+            booking_id,
+            user_id,
+            ticketed_event_id,
+            20,
+            ts(),
+        );
+        let star_withdrawn = StarRedemptionWithdrawn::new(booking_id, user_id, request_id, ts());
+
+        assert_eq!(star_requested.event_id, request_id);
+        assert_eq!(
+            keys(DomainEvent::StarRedemptionRequested(star_requested)),
+            [
+                "booking_id",
+                "event_id",
+                "occurred_at",
+                "stars",
+                "ticketed_event_id",
+                "user_id"
+            ]
+        );
+        assert_eq!(
+            keys(DomainEvent::StarRedemptionWithdrawn(star_withdrawn)),
+            [
+                "booking_id",
+                "event_id",
+                "occurred_at",
+                "request_id",
                 "user_id"
             ]
         );

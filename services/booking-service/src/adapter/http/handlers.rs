@@ -11,11 +11,14 @@ use crate::domain::{BookingError, Pagination, DEFAULT_LIMIT};
 use crate::platform::db::DbPool;
 use crate::usecase::{
     CancelOwnBookingUseCase, ConfirmBookingUseCase, CreateBookingInput, CreateBookingUseCase,
-    GetBookingUseCase, ListBookingsUseCase,
+    GetBookingUseCase, ListBookingsUseCase, RequestDiscountUseCase, WithdrawDiscountUseCase,
 };
 
 use super::auth::AuthUser;
-use super::dto::{BookingResponse, CreateBookingRequest, ErrorResponse, PaginatedBookingsResponse};
+use super::dto::{
+    BookingResponse, CreateBookingRequest, ErrorResponse, PaginatedBookingsResponse,
+    RequestDiscountRequest,
+};
 
 pub struct AppState {
     pub confirm_booking: ConfirmBookingUseCase,
@@ -23,6 +26,8 @@ pub struct AppState {
     pub get_booking: GetBookingUseCase,
     pub list_bookings: ListBookingsUseCase,
     pub create_booking: CreateBookingUseCase,
+    pub request_discount: RequestDiscountUseCase,
+    pub withdraw_discount: WithdrawDiscountUseCase,
     pub db_pool: DbPool,
     pub jwt_decoding_key: DecodingKey,
     pub jwt_issuer: String,
@@ -166,6 +171,65 @@ pub async fn confirm_booking(
 ) -> Result<Json<BookingResponse>, (StatusCode, Json<ErrorResponse>)> {
     let booking = state
         .confirm_booking
+        .execute(user_id, id)
+        .await
+        .map_err(map_error)?;
+    Ok(Json(BookingResponse::from(&booking)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/bookings/{id}/discount",
+    params(
+        ("id" = Uuid, Path, description = "Booking ID"),
+    ),
+    request_body = RequestDiscountRequest,
+    responses(
+        (status = 202, description = "The discount is pending until the stars are spent", body = BookingResponse),
+        (status = 400, description = "Stars are not between 1 and 1000", body = ErrorResponse),
+        (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
+        (status = 404, description = "Booking not found", body = ErrorResponse),
+        (status = 409, description = "The booking is not held, its hold expired, it has no price, or a discount is already pending or applied", body = ErrorResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn request_discount(
+    State(state): State<Arc<AppState>>,
+    AuthUser(user_id): AuthUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<RequestDiscountRequest>,
+) -> Result<(StatusCode, Json<BookingResponse>), (StatusCode, Json<ErrorResponse>)> {
+    let booking = state
+        .request_discount
+        .execute(user_id, id, req.stars)
+        .await
+        .map_err(map_error)?;
+    Ok((StatusCode::ACCEPTED, Json(BookingResponse::from(&booking))))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/bookings/{id}/discount",
+    params(
+        ("id" = Uuid, Path, description = "Booking ID"),
+    ),
+    responses(
+        (status = 200, description = "The discount is removed; repeating the call changes nothing", body = BookingResponse),
+        (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
+        (status = 404, description = "Booking not found", body = ErrorResponse),
+        (status = 409, description = "The booking is not held", body = ErrorResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn withdraw_discount(
+    State(state): State<Arc<AppState>>,
+    AuthUser(user_id): AuthUser,
+    Path(id): Path<Uuid>,
+) -> Result<Json<BookingResponse>, (StatusCode, Json<ErrorResponse>)> {
+    let booking = state
+        .withdraw_discount
         .execute(user_id, id)
         .await
         .map_err(map_error)?;

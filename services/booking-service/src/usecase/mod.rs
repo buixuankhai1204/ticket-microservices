@@ -7,6 +7,8 @@ pub mod hold_booking;
 pub mod list_bookings;
 pub mod reap_pending_bookings;
 pub mod report_booking_health;
+pub mod request_discount;
+pub mod withdraw_discount;
 
 pub use cancel_booking::CancelBookingUseCase;
 pub use cancel_own_booking::CancelOwnBookingUseCase;
@@ -17,3 +19,5 @@ pub use hold_booking::HoldBookingUseCase;
 pub use list_bookings::ListBookingsUseCase;
 pub use reap_pending_bookings::ReapPendingBookingsUseCase;
 pub use report_booking_health::ReportBookingHealthUseCase;
+pub use request_discount::RequestDiscountUseCase;
+pub use withdraw_discount::WithdrawDiscountUseCase;
