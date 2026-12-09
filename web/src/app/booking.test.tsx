@@ -338,7 +338,7 @@ describe('stars on a held booking', () => {
       ...overrides,
     });
 
-  function starShop(booking: () => Booking) {
+  function starShop(booking: () => Booking, balance: () => number = () => 35) {
     sessionStore.signIn(testToken());
     eventWithSeats();
     server.use(
@@ -346,8 +346,8 @@ describe('stars on a held booking', () => {
         HttpResponse.json(
           testMembership({
             tier: 'silver',
-            balance: 35,
-            max_discount_percent: 10,
+            balance: balance(),
+            max_discount_percent: 15,
           }),
         ),
       ),
@@ -360,12 +360,17 @@ describe('stars on a held booking', () => {
   it('offers the stars the tier allows, follows a pending discount and lets the buyer remove it', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let booking = heldWithPrice();
+    let balance = 35;
     const sent: unknown[] = [];
-    starShop(() => booking);
+    starShop(
+      () => booking,
+      () => balance,
+    );
     server.use(
       http.post('*/api/v1/bookings/booking-1/discount', async ({ request }) => {
         sent.push(await request.json());
         booking = heldWithPrice({ discount: { status: 'pending', stars: 20 } });
+        balance = 15;
         return HttpResponse.json(booking, { status: 202 });
       }),
       http.delete('*/api/v1/bookings/booking-1/discount', () => {
@@ -383,7 +388,11 @@ describe('stars on a held booking', () => {
       within(choice)
         .getAllByRole('option')
         .map((option) => option.textContent),
-    ).toEqual(['10 stars (5% off)', '20 stars (10% off)']);
+    ).toEqual([
+      '10 stars (5% off)',
+      '20 stars (10% off)',
+      '30 stars (15% off)',
+    ]);
     await user.selectOptions(choice, '20');
     await user.click(screen.getByRole('button', { name: 'Use stars' }));
 
@@ -416,10 +425,54 @@ describe('stars on a held booking', () => {
 
     await user.click(screen.getByRole('button', { name: 'Remove stars' }));
 
+    const afterRemoval = await screen.findByRole('combobox', {
+      name: 'Stars to spend',
+    });
+    expect(screen.getAllByText('$20.00')).toHaveLength(2);
+    expect(within(afterRemoval).getAllByRole('option')).toHaveLength(1);
+
+    balance = 35;
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+
+    await waitFor(() =>
+      expect(
+        within(
+          screen.getByRole('combobox', { name: 'Stars to spend' }),
+        ).getAllByRole('option'),
+      ).toHaveLength(3),
+    );
+    expect(screen.getByText('You have 35 stars.')).toBeVisible();
+  });
+
+  it('lets the buyer remove a pending discount and confirm again', async () => {
+    let booking = heldWithPrice({ discount: { status: 'pending', stars: 20 } });
+    starShop(() => booking);
+    server.use(
+      http.delete('*/api/v1/bookings/booking-1/discount', () => {
+        booking = heldWithPrice();
+        return HttpResponse.json(booking);
+      }),
+    );
+    renderApp('/bookings/booking-1');
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByText('Applying 20 stars to your booking…'),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Confirm booking' }),
+    ).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Remove stars' }));
+
     expect(
       await screen.findByRole('combobox', { name: 'Stars to spend' }),
     ).toBeVisible();
-    expect(screen.getAllByText('$20.00')).toHaveLength(2);
+    expect(
+      screen.queryByText('Applying 20 stars to your booking…'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Confirm booking' }),
+    ).toBeEnabled();
   });
 
   it('says why stars were rejected and lets the buyer try again', async () => {

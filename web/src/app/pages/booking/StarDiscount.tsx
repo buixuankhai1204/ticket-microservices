@@ -18,6 +18,8 @@ import { ErrorState } from '@/shared/ui/ErrorState';
 import { Notice } from '@/shared/ui/Notice';
 import { SelectField } from '@/shared/ui/SelectField';
 
+const REFUND_RECHECKS_MS = [1_500, 4_000, 8_000];
+
 const money = (minor: number) => formatMoney(minor, SEAT_CURRENCY);
 
 function PriceSummary({ booking }: { booking: Booking }) {
@@ -62,6 +64,34 @@ function StarControls({ booking }: { booking: Booking }) {
     previous.current = discount?.status;
   }, [client, discount?.status]);
 
+  const balance = membership.data?.balance;
+  const [refundFrom, setRefundFrom] = useState<number | null>(null);
+
+  const awaitingRefund = refundFrom !== null && balance === refundFrom;
+
+  useEffect(() => {
+    if (!awaitingRefund) {
+      return;
+    }
+    const timers = REFUND_RECHECKS_MS.map((delay) =>
+      setTimeout(() => {
+        void client.invalidateQueries({ queryKey: membershipKeys.all });
+      }, delay),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [client, awaitingRefund]);
+
+  const removeStars = () => {
+    request.reset();
+    remove.reset();
+    remove.mutate(undefined, {
+      onSuccess: () => {
+        setRefundFrom(balance ?? null);
+        void client.invalidateQueries({ queryKey: membershipKeys.all });
+      },
+    });
+  };
+
   const mutationError = request.error ?? remove.error;
   const removable =
     discount?.status === 'pending' || discount?.status === 'applied';
@@ -89,7 +119,7 @@ function StarControls({ booking }: { booking: Booking }) {
         <Button
           variant="secondary"
           disabled={remove.isPending}
-          onClick={() => remove.mutate()}
+          onClick={removeStars}
         >
           {remove.isPending ? 'Removing…' : 'Remove stars'}
         </Button>
@@ -115,6 +145,9 @@ function StarControls({ booking }: { booking: Booking }) {
               className="flex flex-wrap items-end gap-3"
               onSubmit={(event) => {
                 event.preventDefault();
+                setRefundFrom(null);
+                remove.reset();
+                request.reset();
                 request.mutate(chosen.stars);
               }}
             >
