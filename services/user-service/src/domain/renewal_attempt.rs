@@ -33,7 +33,7 @@ impl RenewalAttemptStatus {
             "failed_retryable" => Ok(RenewalAttemptStatus::FailedRetryable),
             "failed_permanent" => Ok(RenewalAttemptStatus::FailedPermanent),
             "given_up" => Ok(RenewalAttemptStatus::GivenUp),
-            other => Err(UserError::Repository(format!(
+            other => Err(UserError::repository(format!(
                 "unknown renewal_attempts.status in database: '{other}'"
             ))),
         }

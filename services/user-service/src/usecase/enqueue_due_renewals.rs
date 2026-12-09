@@ -79,18 +79,14 @@ mod tests {
         let enqueue_log = log.clone();
         attempts.expect_enqueue_due().returning(move |_| {
             enqueue_log.note("enqueue_due");
-            script
-                .enqueue
-                .map_err(|m| UserError::Repository(m.to_string()))
+            script.enqueue.map_err(UserError::repository)
         });
         let release_log = log.clone();
         attempts
             .expect_release_advisory_lock()
             .returning(move |_, _| {
                 release_log.note("release_advisory_lock");
-                script
-                    .release
-                    .map_err(|m| UserError::Repository(m.to_string()))
+                script.release.map_err(UserError::repository)
             });
         attempts
     }
@@ -144,7 +140,9 @@ mod tests {
             release: Ok(()),
         })
         .await;
-        assert!(matches!(result, Err(UserError::Repository(m)) if m == "deadlock detected"));
+        assert!(
+            matches!(result, Err(UserError::Repository { message, .. }) if message == "deadlock detected")
+        );
         assert_eq!(
             calls.last().map(String::as_str),
             Some("release_advisory_lock")

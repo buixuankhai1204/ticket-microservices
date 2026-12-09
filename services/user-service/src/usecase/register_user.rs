@@ -141,11 +141,13 @@ mod tests {
         let mut broken = users(&log, None);
         broken
             .expect_create()
-            .returning(|_, _| Err(UserError::Repository("deadlock detected".to_string())));
+            .returning(|_, _| Err(UserError::repository("deadlock detected")));
         let failed = use_case(&db, broken, hasher(&log))
             .execute("grace@example.com".to_string(), "s3cret-pass".to_string())
             .await;
-        assert!(matches!(failed, Err(UserError::Repository(m)) if m == "deadlock detected"));
+        assert!(
+            matches!(failed, Err(UserError::Repository { message, .. }) if message == "deadlock detected")
+        );
         assert!(!log.committed());
     }
 }
