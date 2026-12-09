@@ -92,7 +92,55 @@
           },
           "response": []
         }
-      ]
+,
+        {
+          "name": "Get my membership",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/membership",
+              "host": ["{{gateway_url}}"],
+              "path": ["api", "v1", "membership"]
+            },
+            "description": "Rate limit: 100 req/min. Requires Authorization: Bearer {{jwt_token}}. 200 with tier, balance, qualifying_stars, next_tier, max_discount_percent and redeem_step; 401 if the token is missing or invalid."
+          },
+          "response": []
+        },
+        {
+          "name": "List my star history",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/membership/transactions?limit=20&offset=0",
+              "host": ["{{gateway_url}}"],
+              "path": ["api", "v1", "membership", "transactions"],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Rate limit: 100 req/min. Requires Authorization: Bearer {{jwt_token}}. Newest first, limit defaults to 20 and is clamped to 100. 200 with data and pagination; 400 for an invalid limit/offset; 401 if the token is missing or invalid."
+          },
+          "response": []
+        }      ]
     },
     {
       "name": "product-service",
@@ -481,6 +529,76 @@
         },
         "response": []
       }
+      ]
+    },
+    {
+      "name": "booking-service",
+      "item": [
+        {
+          "name": "Spend stars on a booking",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/bookings/:id/discount",
+              "host": ["{{gateway_url}}"],
+              "path": ["api", "v1", "bookings", ":id", "discount"],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Booking ID (UUID)"
+                }
+              ]
+            },
+            "description": "Rate limit: 300 req/min. Requires Authorization: Bearer {{jwt_token}}. The booking must be held, unexpired and priced. 202 and the discount is pending until user-service answers; 400 for stars outside 1 to 1000; 401; 404 for someone else's booking; 409 when the booking is not held, has no price, or already has a pending or applied discount.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stars\": 100\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Remove booking discount",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/bookings/:id/discount",
+              "host": ["{{gateway_url}}"],
+              "path": ["api", "v1", "bookings", ":id", "discount"],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Booking ID (UUID)"
+                }
+              ]
+            },
+            "description": "Rate limit: 300 req/min. Requires Authorization: Bearer {{jwt_token}}. 200 with discount null and any spent stars released; 401; 404 for someone else's booking; 409 when the booking is not held."
+          },
+          "response": []
+        }
       ]
     }
   ]
