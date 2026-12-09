@@ -135,9 +135,7 @@ impl ProcessRenewalAttemptUseCase {
                 let new_period_end = subscription
                     .billing_interval
                     .advance(subscription.current_period_end)
-                    .ok_or_else(|| {
-                        UserError::Repository("renewal period end out of range".to_string())
-                    })?;
+                    .ok_or_else(|| UserError::repository("renewal period end out of range"))?;
                 fresh.mark_succeeded(charge.provider_charge_id.clone());
                 self.renewal_attempt_repository
                     .settle(&mut tx, &fresh)
@@ -372,7 +370,7 @@ mod tests {
                 mark_log.note("mark_charging");
                 mark_capture.push(attempt.clone());
                 if mark_fails {
-                    Err(UserError::Repository("lock timeout".to_string()))
+                    Err(UserError::repository("lock timeout"))
                 } else {
                     Ok(())
                 }
@@ -428,7 +426,7 @@ mod tests {
                 outbox_log.note("write_outbox");
                 outbox_capture.push(event.clone());
                 if outbox_fails {
-                    Err(UserError::Repository("serialization failure".to_string()))
+                    Err(UserError::repository("serialization failure"))
                 } else {
                     Ok(())
                 }
@@ -703,7 +701,7 @@ mod tests {
         failing.fail_write_outbox = true;
         let failing = run(failing).await;
         assert!(
-            matches!(failing.result, Err(UserError::Repository(m)) if m == "serialization failure")
+            matches!(failing.result, Err(UserError::Repository { message, .. }) if message == "serialization failure")
         );
         let commits = failing
             .log

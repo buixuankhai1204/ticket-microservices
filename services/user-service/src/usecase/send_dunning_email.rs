@@ -121,7 +121,7 @@ mod tests {
                 record_log.note("record_dunning_email");
                 record_capture.push((event_id, user_id, template.to_string()));
                 if script.record_fails {
-                    Err(UserError::Repository("deadlock detected".to_string()))
+                    Err(UserError::repository("deadlock detected"))
                 } else {
                     Ok(())
                 }

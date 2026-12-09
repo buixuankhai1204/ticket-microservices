@@ -224,9 +224,39 @@ async fn only_a_taken_email_is_reported_as_already_registered() {
         "got {taken:?}"
     );
     assert!(
-        matches!(other, Err(UserError::Repository(_))),
+        matches!(&other, Err(UserError::Repository { sqlstate: Some(code), .. }) if code == "23505"),
         "got {other:?}"
     );
+}
+
+fn sqlstate<T: std::fmt::Debug>(result: Result<T, UserError>) -> Option<String> {
+    match result {
+        Err(UserError::Repository { sqlstate, .. }) => sqlstate,
+        other => panic!("expected a repository error, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn repository_errors_carry_the_database_sqlstate_and_none_without_one() {
+    let fx = fixture().await;
+    let orphan = RenewalAttempt::queued_now(Uuid::new_v4(), date(2031, 3, 31), Utc::now());
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let missing_parent = fx.attempts.create(&mut tx, &orphan).await;
+    tx.rollback().await.unwrap();
+    let mut tx = fx.transactor.begin_read_only().await.unwrap();
+    let read_only = fx
+        .subscriptions
+        .set_status(&mut tx, Uuid::new_v4(), SubscriptionStatus::Paused)
+        .await;
+    tx.rollback().await.unwrap();
+    fx.db.pool.close().await;
+    let no_database = fx.transactor.begin().await;
+
+    assert_eq!(sqlstate(missing_parent).as_deref(), Some("23503"));
+    assert_eq!(sqlstate(read_only).as_deref(), Some("25006"));
+    assert_eq!(sqlstate(no_database), None);
 }
 
 #[tokio::test]

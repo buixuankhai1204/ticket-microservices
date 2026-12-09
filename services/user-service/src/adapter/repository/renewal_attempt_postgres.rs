@@ -3,7 +3,7 @@ use chrono::{DateTime, Duration, NaiveDate, Utc};
 use uuid::Uuid;
 
 use crate::domain::{RenewalAttempt, RenewalAttemptStatus, UserError};
-use crate::platform::port::{RenewalAttemptRepository, Tx};
+use crate::platform::port::{database_error, RenewalAttemptRepository, Tx};
 
 #[derive(Default)]
 pub struct PostgresRenewalAttemptRepository;
@@ -12,10 +12,6 @@ impl PostgresRenewalAttemptRepository {
     pub fn new() -> Self {
         Self
     }
-}
-
-fn repo_err(e: sqlx::Error) -> UserError {
-    UserError::Repository(e.to_string())
 }
 
 const RENEWAL_COLS: &str = "id, subscription_id, period_end, idempotency_key, status, \
@@ -85,7 +81,7 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
         .bind(period_end)
         .fetch_optional(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         row.map(RenewalAttempt::try_from).transpose()
     }
@@ -117,7 +113,7 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
         .bind(attempt.manual_retry_used)
         .execute(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         Ok(())
     }
@@ -142,7 +138,7 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
         .bind(attempt.manual_retry_used)
         .execute(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         Ok(())
     }
@@ -166,7 +162,7 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
         ))
         .fetch_optional(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         row.map(RenewalAttempt::try_from).transpose()
     }
@@ -184,7 +180,7 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
         .bind(attempt.updated_at)
         .execute(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         Ok(())
     }
@@ -201,7 +197,7 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
         .bind(id)
         .fetch_optional(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         row.map(RenewalAttempt::try_from).transpose()
     }
@@ -230,7 +226,7 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
         .bind(attempt.manual_retry_used)
         .execute(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         Ok(())
     }
@@ -251,7 +247,7 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
         .bind(stale_after.num_seconds() as f64)
         .execute(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         Ok(result.rows_affected())
     }
@@ -263,7 +259,7 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
                 .bind(event_id)
                 .fetch_one(&mut *conn)
                 .await
-                .map_err(repo_err)?;
+                .map_err(database_error)?;
 
         Ok(exists)
     }
@@ -286,7 +282,7 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
         .bind(template)
         .execute(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         Ok(())
     }
@@ -297,7 +293,7 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
             .bind(key)
             .fetch_one(&mut *conn)
             .await
-            .map_err(repo_err)
+            .map_err(database_error)
     }
 
     async fn release_advisory_lock(&self, tx: &mut Tx, key: &str) -> Result<(), UserError> {
@@ -306,7 +302,7 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
             .bind(key)
             .execute(&mut *conn)
             .await
-            .map_err(repo_err)?;
+            .map_err(database_error)?;
 
         Ok(())
     }
@@ -323,7 +319,7 @@ impl RenewalAttemptRepository for PostgresRenewalAttemptRepository {
         )
         .execute(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         Ok(result.rows_affected())
     }
