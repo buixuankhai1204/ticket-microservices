@@ -2,12 +2,12 @@
 id: 373-membership-star-discounts
 title: Membership tiers and star discounts on tickets
 issue: 373
-status: in-review
+status: running
 merge_policy: auto
 services: [event-service, booking-service, user-service, web]
-approved_by:
-approved_at:
-approved_spec_sha:
+approved_by: buixuankhai1204
+approved_at: 2026-12-09T03:22:57Z
+approved_spec_sha: 66a92b1b4a0bc0bf1d0761fbc7793004ba96f52a
 ---
 
 # Membership tiers and star discounts on tickets
