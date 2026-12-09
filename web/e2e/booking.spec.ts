@@ -132,3 +132,101 @@ test('register, book, order an add-on during the hold and cancel', async ({
 
   expect(problems).toEqual([]);
 });
+
+test('earn stars on one booking, spend them on the next and get them back', async ({
+  page,
+  request,
+}) => {
+  const first = await seedEventWithAddOn(request);
+  const second = await seedEventWithAddOn(request);
+  const email = `e2e-${randomUUID()}@example.com`;
+  const password = randomUUID();
+  const seat = (number: number) =>
+    page.getByRole('button', {
+      name: new RegExp(`^Floor, row 1, seat ${number},`),
+    });
+  const balance = page
+    .getByRole('region', { name: 'Membership' })
+    .locator('dt:has-text("Star balance") + dd');
+  const priceAndStars = page.getByRole('region', { name: 'Price and stars' });
+  const total = priceAndStars.locator('dt:text-is("Total") + dd');
+
+  async function holdSeats(eventName: string, seats: number[]) {
+    await page.goto('/');
+    await page
+      .getByRole('region', { name: 'All events' })
+      .getByRole('link', { name: eventName })
+      .click();
+    for (const number of seats) {
+      await seat(number).click();
+    }
+    await page
+      .getByRole('button', {
+        name: seats.length === 1 ? 'Book 1 seat' : `Book ${seats.length} seats`,
+      })
+      .click();
+    await expect(page.getByRole('timer')).toBeVisible(SAGA);
+  }
+
+  await test.step('register', async () => {
+    await page.goto('/register');
+    await fillCredentials(page, email, password);
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page.getByRole('link', { name: email })).toBeVisible();
+  });
+
+  await test.step('confirm a booking on the first event', async () => {
+    await holdSeats(first.eventName, [1]);
+    await page.getByRole('button', { name: 'Confirm booking' }).click();
+    await expect(page.getByText('Your booking is confirmed.')).toBeVisible();
+  });
+
+  await test.step('the confirmed booking earns 10 stars', async () => {
+    await page.goto('/profile');
+    await eventuallyAfterReload(page, () =>
+      expect(balance).toHaveText('10', { timeout: 2_000 }),
+    );
+    await expect(
+      page.getByText('Earned from a confirmed booking'),
+    ).toBeVisible();
+  });
+
+  await test.step('hold two seats on the second event', async () => {
+    await holdSeats(second.eventName, [1, 2]);
+    await expect(total).toHaveText('$50.00', SAGA);
+  });
+  const bookingUrl = page.url();
+
+  await test.step('spend the 10 stars on a discount', async () => {
+    await priceAndStars.getByRole('button', { name: 'Use stars' }).click();
+    await expect(
+      priceAndStars.getByText('Stars discount (10 stars, 5% off)'),
+    ).toBeVisible(SAGA);
+    await expect(total).toHaveText('$47.50');
+    await expect(
+      page.getByRole('button', { name: 'Confirm booking' }),
+    ).toBeEnabled();
+    await page.goto('/profile');
+    await eventuallyAfterReload(page, () =>
+      expect(balance).toHaveText('0', { timeout: 2_000 }),
+    );
+    await expect(page.getByText('Spent on a discount')).toBeVisible();
+  });
+
+  await test.step('remove the discount and get the stars back', async () => {
+    await page.goto(bookingUrl);
+    await expect(total).toHaveText('$47.50');
+    await priceAndStars.getByRole('button', { name: 'Remove stars' }).click();
+    await expect(total).toHaveText('$50.00');
+    await expect(
+      priceAndStars.getByRole('button', { name: 'Use stars' }),
+    ).toBeVisible();
+    await page.goto('/profile');
+    await eventuallyAfterReload(page, () =>
+      expect(balance).toHaveText('10', { timeout: 2_000 }),
+    );
+    await expect(
+      page.getByText('Returned after a discount was removed'),
+    ).toBeVisible();
+  });
+});
