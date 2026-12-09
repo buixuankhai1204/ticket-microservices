@@ -30,6 +30,8 @@ pub enum BookingError {
     DiscountAlreadyApplied,
     #[error("discount percent {0} is outside 0 to 100")]
     InvalidDiscountPercent(i32),
+    #[error("the answer names another user than the booking owner")]
+    AnswerForAnotherUser,
     #[error("invalid pagination parameters")]
     InvalidPagination,
     #[error("unknown booking status {0:?}")]
