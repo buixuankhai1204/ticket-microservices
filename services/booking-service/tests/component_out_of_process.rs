@@ -5,8 +5,9 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use common::{
-    create_topics, free_port, install_outbox_tap, jwt_keys, kafka_brokers, key_file, produce,
-    published, seat_reservation_failed, seat_reserved, token_for, unique, Api, TestDb, JWT_ISSUER,
+    create_topics, eventually, free_port, install_outbox_tap, jwt_keys, kafka_brokers, key_file,
+    produce, published, read_all, seat_reservation_failed, seat_reserved, star_redemption_rejected,
+    stars_redeemed, token_for, unique, Api, TestDb, JWT_ISSUER,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -17,9 +18,16 @@ struct Running {
     db: TestDb,
     brokers: String,
     topic: String,
+    membership_topic: String,
 }
 
-fn service_env(port: u16, db_url: &str, brokers: &str, topic: &str) -> Vec<(String, String)> {
+fn service_env(
+    port: u16,
+    db_url: &str,
+    brokers: &str,
+    topic: &str,
+    membership_topic: &str,
+) -> Vec<(String, String)> {
     [
         ("PORT", port.to_string()),
         ("DATABASE_URL", db_url.to_string()),
@@ -28,6 +36,10 @@ fn service_env(port: u16, db_url: &str, brokers: &str, topic: &str) -> Vec<(Stri
         ("JWT_ISSUER", JWT_ISSUER.to_string()),
         ("KAFKA_BROKERS", brokers.to_string()),
         ("KAFKA_SEAT_RESERVATION_EVENTS_TOPIC", topic.to_string()),
+        (
+            "KAFKA_MEMBERSHIP_EVENTS_TOPIC",
+            membership_topic.to_string(),
+        ),
         (
             "KAFKA_GROUP_SUFFIX",
             format!("-{}", &Uuid::new_v4().simple().to_string()[..8]),
@@ -57,10 +69,20 @@ impl Running {
     async fn start(extra_env: &[(&str, &str)]) -> Running {
         let brokers = kafka_brokers().await;
         let topic = unique("seat_reservation.events");
-        create_topics(&brokers, &[&topic, &format!("{topic}.dlq")]).await;
+        let membership_topic = unique("membership.events");
+        create_topics(
+            &brokers,
+            &[
+                &topic,
+                &format!("{topic}.dlq"),
+                &membership_topic,
+                &format!("{membership_topic}.dlq"),
+            ],
+        )
+        .await;
         let db = TestDb::empty().await;
         let port = free_port();
-        let mut env = service_env(port, &db.url, &brokers, &topic);
+        let mut env = service_env(port, &db.url, &brokers, &topic, &membership_topic);
         env.extend(
             extra_env
                 .iter()
@@ -72,6 +94,7 @@ impl Running {
             db,
             brokers,
             topic,
+            membership_topic,
         };
         running.wait_until_ready().await;
         install_outbox_tap(&running.db.pool).await;
@@ -104,6 +127,47 @@ impl Running {
             Some(event_type),
         )
         .await;
+    }
+
+    async fn answer(&self, event_type: &str, booking_id: &str, event: &Value) {
+        produce(
+            &self.brokers,
+            &self.membership_topic,
+            booking_id,
+            Some(&serde_json::to_vec(event).unwrap()),
+            Some(event_type),
+        )
+        .await;
+    }
+
+    async fn hold_priced(&self, token: &str, user: Uuid, total: i64) -> (Value, Uuid) {
+        let booking = self.api.create_booking_with_seats(token, 1).await;
+        let id = booking["id"].as_str().unwrap();
+        let mut reserved = seat_reserved(id, event_of(&booking));
+        reserved["total_price_minor"] = total.into();
+        self.publish("SeatReserved", id, &reserved).await;
+        self.api.wait_for_status(token, id, "held").await;
+        let (status, _) = self
+            .api
+            .send(
+                reqwest::Method::POST,
+                &format!("/api/v1/bookings/{id}/discount"),
+                Some(token),
+                Some(serde_json::json!({ "stars": 20 })),
+            )
+            .await;
+        assert_eq!(status, 202);
+        let request_id = published(&self.db.pool)
+            .await
+            .into_iter()
+            .find(|event| {
+                event.event_type == "StarRedemptionRequested"
+                    && event.aggregate_id.to_string() == id
+                    && event.payload["user_id"] == user.to_string()
+            })
+            .expect("the request is announced")
+            .id;
+        (booking, request_id)
     }
 
     async fn terminate(&mut self) -> std::process::ExitStatus {
@@ -209,12 +273,130 @@ async fn the_binary_migrates_its_database_and_seat_outcomes_over_kafka_settle_bo
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires Docker (or TEST_DATABASE_URL and TEST_KAFKA_BROKERS)"]
+async fn membership_answers_over_kafka_price_or_clear_a_pending_discount_and_unusable_ones_are_dead_lettered(
+) {
+    let service = Running::start(&[]).await;
+    let user = Uuid::new_v4();
+    let token = token_for(user);
+    let stranger = Uuid::new_v4();
+    let (priced, priced_request) = service.hold_priced(&token, user, 999).await;
+    let (refused, refused_request) = service.hold_priced(&token, user, 999).await;
+    let (overflowing, overflowing_request) = service.hold_priced(&token, user, 999).await;
+    let (hijacked, hijacked_request) = service.hold_priced(&token, user, 999).await;
+    let (turned_down, turned_down_request) = service.hold_priced(&token, user, 999).await;
+    let id_of = |booking: &Value| booking["id"].as_str().unwrap().to_string();
+    let (priced_id, refused_id, overflowing_id, hijacked_id, turned_down_id) = (
+        id_of(&priced),
+        id_of(&refused),
+        id_of(&overflowing),
+        id_of(&hijacked),
+        id_of(&turned_down),
+    );
+
+    service
+        .answer(
+            "SomethingElse",
+            &priced_id,
+            &stars_redeemed(&priced_id, user, priced_request, 5),
+        )
+        .await;
+    service
+        .answer(
+            "StarsRedeemed",
+            &overflowing_id,
+            &stars_redeemed(&overflowing_id, user, overflowing_request, 5_000_000_000),
+        )
+        .await;
+    service
+        .answer(
+            "StarsRedeemed",
+            &hijacked_id,
+            &stars_redeemed(&hijacked_id, stranger, hijacked_request, 5),
+        )
+        .await;
+    service
+        .answer(
+            "StarRedemptionRejected",
+            &turned_down_id,
+            &star_redemption_rejected(&turned_down_id, stranger, turned_down_request, "tier_limit"),
+        )
+        .await;
+    service
+        .answer(
+            "StarsRedeemed",
+            &priced_id,
+            &stars_redeemed(&priced_id, user, priced_request, 5),
+        )
+        .await;
+    service
+        .answer(
+            "StarRedemptionRejected",
+            &refused_id,
+            &star_redemption_rejected(&refused_id, user, refused_request, "tier_limit"),
+        )
+        .await;
+
+    let applied = eventually(Duration::from_secs(60), "the discount to apply", || async {
+        let booking = service.api.booking(&token, &priced_id).await;
+        (booking["discount"]["status"] == "applied").then_some(booking)
+    })
+    .await;
+    let rejected = eventually(Duration::from_secs(60), "the rejection", || async {
+        let booking = service.api.booking(&token, &refused_id).await;
+        (booking["discount"]["status"] == "rejected").then_some(booking)
+    })
+    .await;
+    let dead = eventually(Duration::from_secs(60), "three dead letters", || async {
+        let dead = read_all(
+            &service.brokers,
+            &format!("{}.dlq", service.membership_topic),
+        )
+        .await;
+        (dead.len() >= 3).then_some(dead)
+    })
+    .await;
+
+    assert_eq!(applied["total_minor"], 950);
+    assert_eq!(applied["discount"]["percent"], 5);
+    assert_eq!(rejected["total_minor"], 999);
+    assert_eq!(rejected["discount"]["reason"], "tier_limit");
+    let mut dead_letters: Vec<(String, String)> = dead
+        .iter()
+        .map(|record| {
+            assert!(record
+                .header("x-dlq-reason")
+                .unwrap()
+                .starts_with("permanent:"));
+            (
+                String::from_utf8(record.key.clone()).unwrap(),
+                record.header("event_type").unwrap().to_string(),
+            )
+        })
+        .collect();
+    dead_letters.sort();
+    let mut expected = vec![
+        (overflowing_id.clone(), "StarsRedeemed".to_string()),
+        (hijacked_id.clone(), "StarsRedeemed".to_string()),
+        (turned_down_id.clone(), "StarRedemptionRejected".to_string()),
+    ];
+    expected.sort();
+    assert_eq!(dead_letters, expected);
+    for untouched in [&overflowing_id, &hijacked_id, &turned_down_id] {
+        assert_eq!(
+            service.api.booking(&token, untouched).await["discount"]["status"],
+            "pending"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL and TEST_KAFKA_BROKERS)"]
 async fn the_binary_refuses_to_start_without_its_required_configuration() {
     let brokers = kafka_brokers().await;
     let db = TestDb::empty().await;
 
     for missing in ["DATABASE_URL", "JWT_PUBLIC_KEY_FILE", "KAFKA_BROKERS"] {
-        let env: Vec<_> = service_env(free_port(), &db.url, &brokers, "unused")
+        let env: Vec<_> = service_env(free_port(), &db.url, &brokers, "unused", "unused")
             .into_iter()
             .filter(|(key, _)| key != missing)
             .collect();
