@@ -29,7 +29,7 @@ run_rust() {
       if [[ "$1" == "booking-service" ]]; then
         cargo test --test integration_repository --test integration_kafka --test integration_seat_lock -- --ignored
       else
-        cargo test --test integration_repository -- --ignored
+        cargo test --test integration_repository --test integration_kafka -- --ignored
         cargo test --test integration_gateways
       fi
       ;;
