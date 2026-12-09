@@ -56,11 +56,10 @@ impl RejectionReason {
     }
 }
 
-pub fn check_percent(percent: i32) -> Result<(), BookingError> {
-    if (0..=100).contains(&percent) {
-        Ok(())
-    } else {
-        Err(BookingError::InvalidDiscountPercent(percent))
+pub fn check_percent(percent: i64) -> Result<i32, BookingError> {
+    match i32::try_from(percent) {
+        Ok(bounded) if (0..=100).contains(&bounded) => Ok(bounded),
+        _ => Err(BookingError::InvalidDiscountPercent(percent)),
     }
 }
 
@@ -116,7 +115,7 @@ impl Booking {
     }
 
     pub fn apply_discount(&mut self, request_id: Uuid, percent: i32) -> Result<bool, BookingError> {
-        check_percent(percent)?;
+        check_percent(i64::from(percent))?;
         let Some(subtotal) = self.subtotal_minor else {
             return Ok(false);
         };
@@ -302,7 +301,7 @@ mod tests {
             let mut untouched = booking.clone();
             assert!(matches!(
                 untouched.apply_discount(request_id, percent),
-                Err(BookingError::InvalidDiscountPercent(p)) if p == percent
+                Err(BookingError::InvalidDiscountPercent(p)) if p == i64::from(percent)
             ));
             assert_eq!(untouched.discount, booking.discount);
         }

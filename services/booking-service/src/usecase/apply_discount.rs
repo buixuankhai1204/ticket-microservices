@@ -20,7 +20,7 @@ impl ApplyDiscountUseCase {
     }
 
     pub async fn execute(&self, ev: &StarsRedeemed) -> Result<bool, BookingError> {
-        check_percent(ev.discount_percent)?;
+        let percent = check_percent(ev.discount_percent)?;
         let mut tx = self.transactor.begin().await?;
 
         if self
@@ -40,7 +40,7 @@ impl ApplyDiscountUseCase {
             return Err(BookingError::AnswerForAnotherUser);
         }
 
-        if booking.apply_discount(ev.request_id, ev.discount_percent)? {
+        if booking.apply_discount(ev.request_id, percent)? {
             self.booking_repository
                 .update_pricing(&mut tx, &booking)
                 .await?;
@@ -73,7 +73,7 @@ mod tests {
         (booking, request_id)
     }
 
-    fn answer(booking: &Booking, request_id: Uuid, percent: i32) -> StarsRedeemed {
+    fn answer(booking: &Booking, request_id: Uuid, percent: i64) -> StarsRedeemed {
         StarsRedeemed {
             event_id: Uuid::new_v4(),
             booking_id: booking.id,
@@ -175,7 +175,7 @@ mod tests {
         );
         assert!(written.is_empty());
 
-        for percent in [-1, 101] {
+        for percent in [-1, 101, i64::from(i32::MAX) + 1, i64::MIN] {
             let (outcome, journal, written) =
                 deliver(&stored, false, &answer(&stored, request_id, percent)).await;
             assert!(matches!(
