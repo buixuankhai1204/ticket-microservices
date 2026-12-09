@@ -6,7 +6,9 @@ use uuid::Uuid;
 
 use crate::adapter::messaging::kafka::consumer::{HandlerError, Parsed, SagaHandler};
 use crate::domain::UserError;
-use crate::usecase::{BookingStarEvent, EarnStarsUseCase, RevokeStarsUseCase};
+use crate::usecase::{
+    BookingStarEvent, EarnStarsUseCase, RedeemStarsInput, RedeemStarsUseCase, RevokeStarsUseCase,
+};
 
 pub const BOOKING_STARS_GROUP: &str = "user-service-booking-events";
 
@@ -14,6 +16,7 @@ pub const BOOKING_STARS_GROUP: &str = "user-service-booking-events";
 pub enum BookingStarCommand {
     Earn(BookingStarEvent),
     Revoke(BookingStarEvent),
+    Redeem(RedeemStarsInput),
 }
 
 #[derive(Deserialize)]
@@ -21,6 +24,14 @@ struct BookingEventPayload {
     booking_id: Uuid,
     user_id: Uuid,
     ticketed_event_id: Uuid,
+}
+
+#[derive(Deserialize)]
+struct StarRedemptionPayload {
+    booking_id: Uuid,
+    user_id: Uuid,
+    ticketed_event_id: Uuid,
+    stars: i64,
 }
 
 pub fn parse_booking_event(
@@ -31,6 +42,7 @@ pub fn parse_booking_event(
     let revoke = match event_type {
         "BookingConfirmed" => false,
         "BookingCancelled" => true,
+        "StarRedemptionRequested" => return parse_redemption(event_id, payload),
         _ => return Parsed::Skip,
     };
     let Some(payload) = payload.filter(|bytes| !bytes.is_empty()) else {
@@ -54,6 +66,27 @@ pub fn parse_booking_event(
     } else {
         BookingStarCommand::Earn(event)
     })
+}
+
+fn parse_redemption(event_id: Option<&str>, payload: Option<&[u8]>) -> Parsed<BookingStarCommand> {
+    let Some(payload) = payload.filter(|bytes| !bytes.is_empty()) else {
+        return Parsed::Poison("empty payload".to_string());
+    };
+    let Some(event_id) = event_id.and_then(|raw| Uuid::parse_str(raw).ok()) else {
+        return Parsed::Poison("missing or invalid event_id header".to_string());
+    };
+    let body: StarRedemptionPayload = match serde_json::from_slice(payload) {
+        Ok(body) => body,
+        Err(e) => return Parsed::Poison(e.to_string()),
+    };
+    Parsed::Event(BookingStarCommand::Redeem(RedeemStarsInput {
+        event_id,
+        request_id: event_id,
+        booking_id: body.booking_id,
+        user_id: body.user_id,
+        ticketed_event_id: body.ticketed_event_id,
+        stars: body.stars,
+    }))
 }
 
 fn is_retryable_sqlstate(code: &str) -> bool {
@@ -93,6 +126,7 @@ fn classify(error: UserError) -> HandlerError {
 pub struct BookingStarsHandler {
     earn: Arc<EarnStarsUseCase>,
     revoke: Arc<RevokeStarsUseCase>,
+    redeem: Arc<RedeemStarsUseCase>,
     group: String,
 }
 
@@ -100,11 +134,13 @@ impl BookingStarsHandler {
     pub fn new(
         earn: Arc<EarnStarsUseCase>,
         revoke: Arc<RevokeStarsUseCase>,
+        redeem: Arc<RedeemStarsUseCase>,
         group_suffix: &str,
     ) -> Self {
         Self {
             earn,
             revoke,
+            redeem,
             group: format!("{BOOKING_STARS_GROUP}{group_suffix}"),
         }
     }
@@ -128,12 +164,20 @@ impl SagaHandler for BookingStarsHandler {
     }
 
     async fn handle(&self, command: &BookingStarCommand) -> Result<(), HandlerError> {
-        let outcome = match command {
-            BookingStarCommand::Earn(event) => self.earn.execute(event.clone()).await,
-            BookingStarCommand::Revoke(event) => self.revoke.execute(event.clone()).await,
+        match command {
+            BookingStarCommand::Earn(event) => {
+                let outcome = self.earn.execute(event.clone()).await.map_err(classify)?;
+                tracing::info!(?outcome, "booking star event processed");
+            }
+            BookingStarCommand::Revoke(event) => {
+                let outcome = self.revoke.execute(event.clone()).await.map_err(classify)?;
+                tracing::info!(?outcome, "booking star event processed");
+            }
+            BookingStarCommand::Redeem(input) => {
+                let outcome = self.redeem.execute(input.clone()).await.map_err(classify)?;
+                tracing::info!(?outcome, "star redemption request processed");
+            }
         }
-        .map_err(classify)?;
-        tracing::info!(?outcome, "booking star event processed");
         Ok(())
     }
 }
@@ -222,15 +266,74 @@ mod tests {
             parse_booking_event("BookingCancelled", Some(EVENT_ID), Some(&body)),
             Parsed::Event(BookingStarCommand::Revoke(e)) if e == expected
         ));
-        for other in [
-            "BookingRequested",
-            "BookingHeld",
-            "StarRedemptionRequested",
-            "StarRedemptionWithdrawn",
-        ] {
+        for other in ["BookingRequested", "BookingHeld", "StarRedemptionWithdrawn"] {
             assert!(
                 matches!(parse_booking_event(other, None, None), Parsed::Skip),
                 "{other} should be skipped"
+            );
+        }
+    }
+
+    #[test]
+    fn a_redemption_request_takes_its_request_id_from_the_event_id_and_bad_ones_are_poison() {
+        let (booking, user, event) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let request = |stars: serde_json::Value| {
+            serde_json::to_vec(&json!({
+                "event_id": EVENT_ID,
+                "booking_id": booking,
+                "user_id": user,
+                "ticketed_event_id": event,
+                "stars": stars,
+                "occurred_at": "2030-05-01T12:00:00Z"
+            }))
+            .unwrap()
+        };
+        let id = Uuid::parse_str(EVENT_ID).unwrap();
+
+        assert!(matches!(
+            parse_booking_event(
+                "StarRedemptionRequested",
+                Some(EVENT_ID),
+                Some(&request(json!(30)))
+            ),
+            Parsed::Event(BookingStarCommand::Redeem(input)) if input == RedeemStarsInput {
+                event_id: id,
+                request_id: id,
+                booking_id: booking,
+                user_id: user,
+                ticketed_event_id: event,
+                stars: 30,
+            }
+        ));
+        let one = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+        let missing_stars = json!({
+            "booking_id": one, "user_id": one, "ticketed_event_id": one
+        })
+        .to_string()
+        .into_bytes();
+        let bad_ids = json!({
+            "booking_id": "x", "user_id": "y", "ticketed_event_id": "z", "stars": 5
+        })
+        .to_string()
+        .into_bytes();
+        let cases: [(Option<&str>, Vec<u8>); 8] = [
+            (Some(EVENT_ID), request(json!("30"))),
+            (Some(EVENT_ID), request(json!(2.5))),
+            (Some(EVENT_ID), request(json!(null))),
+            (Some(EVENT_ID), missing_stars),
+            (Some(EVENT_ID), bad_ids),
+            (Some(EVENT_ID), Vec::new()),
+            (None, request(json!(30))),
+            (Some("not-a-uuid"), request(json!(30))),
+        ];
+        for (event_id, body) in cases {
+            assert!(
+                matches!(
+                    parse_booking_event("StarRedemptionRequested", event_id, Some(&body)),
+                    Parsed::Poison(_)
+                ),
+                "{event_id:?} {} should be poison",
+                String::from_utf8_lossy(&body)
             );
         }
     }
