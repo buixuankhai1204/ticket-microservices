@@ -14,6 +14,7 @@ pub mod register_user;
 pub mod retry_renewal_now;
 pub mod revoke_stars;
 pub mod send_dunning_email;
+pub mod withdraw_redemption;
 
 pub use create_subscription::{CreateSubscriptionInput, CreateSubscriptionUseCase};
 pub use earn_stars::{BookingStarEvent, EarnStarsUseCase, StarOutcome};
@@ -31,6 +32,7 @@ pub use register_user::RegisterUserUseCase;
 pub use retry_renewal_now::RetryRenewalNowUseCase;
 pub use revoke_stars::RevokeStarsUseCase;
 pub use send_dunning_email::SendDunningEmailUseCase;
+pub use withdraw_redemption::{WithdrawRedemptionInput, WithdrawRedemptionUseCase};
 
 #[cfg(test)]
 pub(crate) mod fixtures {

@@ -376,7 +376,8 @@ balances) decides it in one transaction and answers `StarsRedeemed` or `StarRede
 created in `kafka-init`). Its compensation is `StarRedemptionWithdrawn` or `BookingCancelled`, which refund the stars
 once; the request id is the event id, and a request that arrives after its withdrawal or the booking's end deducts
 nothing. The user-service consumer's one group handles four `booking.events` types, so the per-booking order of the
-partition holds. The booking-service side that applies the answer, and the refunds, are still being built.
+partition holds. user-service is complete (decision, withdrawal and cancellation refunds); booking-service publishes the
+request and the withdrawal, and the consumers that apply or reject its answers are still being built.
 
 The seat-reservation saga (`docs/sagas/seat-reservation.md`): `booking-service` publishes
 `BookingRequested` → `event-service` reserves the seat and publishes

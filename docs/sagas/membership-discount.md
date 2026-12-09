@@ -1,10 +1,10 @@
 # Saga: membership-discount
 
-> Status: **partly implemented.** user-service holds the stars, earns and revokes them from
-> `BookingConfirmed` / `BookingCancelled` and decides a redemption (`StarRedemptionRequested`);
-> booking-service publishes the request and the withdrawal. Arrows marked `(planned: T11)` (user-service
-> releases and refunds) and `(planned: T14)` (booking-service applies or rejects the answer) are not built
-> yet. The design is `docs/epics/373-membership-star-discounts/design.md`; this file is the contract that
+> Status: **partly implemented.** user-service is complete: it earns and revokes stars from
+> `BookingConfirmed` / `BookingCancelled`, decides a redemption (`StarRedemptionRequested`), and refunds
+> it on `StarRedemptionWithdrawn` or `BookingCancelled`. booking-service publishes the request and the
+> withdrawal and has the use cases that apply or reject an answer. Arrows marked `(planned: T14)` (its
+> consumers of `membership.events`, task T14b) are not built yet. The design is `docs/epics/373-membership-star-discounts/design.md`; this file is the contract that
 > `saga-consistency-reviewer` checks the code against.
 
 ## 1. Summary
@@ -39,13 +39,13 @@ or cleared by the owner (stars returned). The booking itself ends `confirmed` or
 
 | # | Service | Role | Local transaction (one DB txn) | Emits |
 |---|---|---|---|---|
-| 1 | **booking-service** | **initiator** (`http:POST /api/v1/bookings/{id}/discount`) | `SELECT bookings FOR UPDATE` by owner (held, not expired, priced, no discount) → discount `pending` with the request id → `outbox_events(StarRedemptionRequested)` | `StarRedemptionRequested` |
+| 1 | **booking-service** | **initiator** (`http:POST /api/v1/bookings/{id}/discount`) | `SELECT bookings FOR UPDATE` by owner (held, not expired, a price above zero, no `pending` or `applied` discount; a `rejected` one can be requested again) → discount `pending` with the request id → `outbox_events(StarRedemptionRequested)` | `StarRedemptionRequested` |
 | 2 | **user-service** | reactor (`consume:StarRedemptionRequested`) | `processed_events` claim → lock the member → any row for the request id is a no-op → booking recorded for another user is a permanent error → booking recorded `confirmed` or `cancelled` is rejected → booking already holding a `redeemed` redemption is rejected → amount, tier limit and balance checks → either (balance −stars, `star_redemptions(redeemed)`, `star_transactions(redeemed)`, `outbox_events(StarsRedeemed)`) or (`star_redemptions(rejected)`, `outbox_events(StarRedemptionRejected)`) | `StarsRedeemed` or `StarRedemptionRejected` |
 | 3a | **booking-service** | reactor (`consume:StarsRedeemed`, planned: T14) | `processed_events` claim → `SELECT bookings FOR UPDATE` (held, discount pending, same request id) → discount `applied`, `discount_minor` | — (terminal) |
 | 3b | **booking-service** | reactor (`consume:StarRedemptionRejected`, planned: T14) | `processed_events` claim → `SELECT bookings FOR UPDATE` (discount pending, same request id) → discount `rejected` with the reason | — (terminal) |
 | 4 | **booking-service** | **initiator** (`http:DELETE /api/v1/bookings/{id}/discount`) — compensation | `SELECT bookings FOR UPDATE` by owner (held) → discount cleared → `outbox_events(StarRedemptionWithdrawn)` when it was pending or applied | `StarRedemptionWithdrawn` |
-| 5 | **user-service** | reactor (`consume:StarRedemptionWithdrawn`, planned: T11) — compensation | claim → lock the member → find the redemption by request id → `redeemed` becomes `released`, balance +stars, `star_transactions(refunded)`; `rejected` or never seen is recorded `released` with no star change; already `released` changes nothing | — |
-| 6 | **user-service** | reactor (`consume:BookingCancelled`, the refund is planned: T11) — compensation | claim → lock the member → booking recorded `cancelled` → a `redeemed` redemption for it is `released`, balance +stars, `star_transactions(refunded)` (same transaction as the revoke of earned stars) | — |
+| 5 | **user-service** | reactor (`consume:StarRedemptionWithdrawn`) — compensation | claim → lock the member → find the redemption by request id → `redeemed` becomes `released`, balance +stars, `star_transactions(refunded)`; `rejected` or never seen is recorded `released` with no star change; already `released` changes nothing; a redemption recorded for another user or booking is a permanent error (`BookingMismatch`) | — |
+| 6 | **user-service** | reactor (`consume:BookingCancelled`) — compensation | claim → lock the member → booking recorded `cancelled` → a `redeemed` redemption for it is `released`, balance +stars, `star_transactions(refunded)` (same transaction as the revoke of earned stars) | — |
 | 7 | **booking-service** | existing | the owner's confirm is refused while the discount is `pending` (`409 discount pending`); a hold that expires follows the existing reaper | `BookingConfirmed`, `BookingCancelled` |
 
 Steps 3a and 3b answer only a booking whose discount is `pending` with the **same request id**; any other
@@ -61,6 +61,12 @@ answer is ignored. Step 7 is what keeps stars from being spent without the booki
 | `StarRedemptionRejected` | `membership` | `membership.events` | `booking_id` | user-service | `booking-service-StarRedemptionRejected` | effectively once | `event_id`, `booking_id`, `user_id`, `request_id`, `stars`, `reason`, `occurred_at` |
 | `BookingConfirmed`, `BookingCancelled` (existing) | `booking` | `booking.events` | `booking_id` | booking-service | adds `user-service-booking-events` | effectively once | unchanged |
 | `SeatReserved` (existing, new field) | `seat_reservation` | `seat_reservation.events` | `booking_id` | event-service | `booking-service-SeatReserved` | effectively once | adds `total_price_minor`, optional for the consumer |
+
+Headers: the Debezium Outbox Event Router puts `event_type` and `event_id` on every message. user-service
+takes the request id and its dedupe id for `StarRedemptionRequested` from the `event_id` header, and for
+`StarRedemptionWithdrawn` it dedupes on the header and reads the request to withdraw from `request_id` in
+the payload. A message with no `event_type` header, an empty payload or an invalid `event_id` header is
+poison and goes to the DLQ.
 
 `reason` is one of `invalid_amount`, `tier_limit`, `insufficient_stars`, `booking_closed`,
 `already_redeemed`. Delivery is at-least-once on every hop (Debezium can re-emit, a consumer can crash
@@ -134,8 +140,9 @@ in 5.4.
 
 No event is written, nothing is spent. `POST /discount` answers `400` for stars outside 1 to 1000
 (checked before any transaction), `404` for a booking that is not the caller's, and `409` for a booking
-that is not `held`, whose hold expired, that has no price (`SeatReserved` carried no total), or that
-already has a `pending` or `applied` discount. `POST /confirm` answers `409 discount pending` while the
+that is not `held`, whose hold expired, that has no price or a zero price (`SeatReserved` carried no
+total, or a total of zero), or that already has a `pending` or `applied` discount. A `rejected` discount
+can be requested again. `POST /confirm` answers `409 discount pending` while the
 discount is `pending`. `DELETE /discount` answers `404` for another user's booking and `409` for one that
 is not `held`.
 
@@ -177,14 +184,14 @@ sequenceDiagram
     BS->>BDB: txn: SELECT bookings FOR UPDATE by owner (held) → discount cleared + outbox(StarRedemptionWithdrawn) when it was pending or applied
     BS-->>C: 200 {discount: null}
     BS->>K: StarRedemptionWithdrawn (booking.events, key=booking_id)
-    K->>US: StarRedemptionWithdrawn (planned: T11)
-    US->>UDB: txn: processed_events? → memberships FOR UPDATE → star_redemptions by request id (planned: T11)
+    K->>US: StarRedemptionWithdrawn
+    US->>UDB: txn: processed_events? → memberships FOR UPDATE → star_redemptions by request id
     alt the redemption is redeemed
-        US->>UDB: txn: (same transaction) redemption released, balance +stars, star_transactions(refunded) (planned: T11)
+        US->>UDB: txn: (same transaction) redemption released, balance +stars, star_transactions(refunded)
     else rejected, or never seen
-        US->>UDB: txn: (same transaction) redemption recorded as released, no star change (planned: T11)
+        US->>UDB: txn: (same transaction) redemption recorded as released, no star change
     else already released
-        US->>UDB: txn: (same transaction) no change (planned: T11)
+        US->>UDB: txn: (same transaction) no change
     end
 ```
 
@@ -215,7 +222,7 @@ sequenceDiagram
     K->>US: BookingCancelled
     US->>UDB: txn: processed_events? → memberships FOR UPDATE → membership_bookings cancelled
     opt the booking has redeemed stars
-        US->>UDB: txn: (same transaction) redemption released, balance +stars, star_transactions(refunded) (planned: T11)
+        US->>UDB: txn: (same transaction) redemption released, balance +stars, star_transactions(refunded)
     end
     opt it was the user's last confirmed booking for the event
         US->>UDB: txn: (same transaction) balance -10, qualifying -10, star_transactions(revoked)
@@ -299,7 +306,7 @@ the record (`scripts/replay-dlq.sh`).
 
 | Consumer | Group id | Idempotency | DLQ |
 |---|---|---|---|
-| user-service `EarnStars`, `RevokeStars`, `RedeemStars`, `WithdrawRedemption` (planned: T11) | `user-service-booking-events` (one group, four types, other types acks-and-skips) | `processed_events` claim first, same transaction as the side effect; the request id is `event_id` | `booking.events.dlq` |
+| user-service `EarnStars`, `RevokeStars`, `RedeemStars`, `WithdrawRedemption` | `user-service-booking-events` (one group, four types, other types acks-and-skips) | `processed_events` claim first, same transaction as the side effect; the request id is `event_id` | `booking.events.dlq` |
 | booking-service `ApplyDiscount` (planned: T14) | `booking-service-StarsRedeemed` | `processed_events` claim, then the request-id match on the booking | `membership.events.dlq` |
 | booking-service `RejectDiscount` (planned: T14) | `booking-service-StarRedemptionRejected` | same | `membership.events.dlq` |
 

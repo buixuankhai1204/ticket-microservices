@@ -2,6 +2,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::discount::RejectionReason;
+
 pub const REASON_SEAT_UNAVAILABLE: &str = "seat_unavailable";
 pub const REASON_RESERVATION_TIMEOUT: &str = "reservation_timeout";
 pub const REASON_USER_CANCELLED: &str = "user_cancelled";
@@ -205,6 +207,28 @@ impl StarRedemptionWithdrawn {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StarsRedeemed {
+    pub event_id: Uuid,
+    pub booking_id: Uuid,
+    pub user_id: Uuid,
+    pub request_id: Uuid,
+    pub stars: i64,
+    pub discount_percent: i32,
+    pub occurred_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StarRedemptionRejected {
+    pub event_id: Uuid,
+    pub booking_id: Uuid,
+    pub user_id: Uuid,
+    pub request_id: Uuid,
+    pub stars: i64,
+    pub reason: RejectionReason,
+    pub occurred_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
 pub enum DomainEvent {
@@ -343,6 +367,52 @@ mod tests {
             assert_eq!(event.event_type(), event_type);
             assert_eq!(event.payload()["booking_id"], booking_id.to_string());
         }
+    }
+
+    #[test]
+    fn membership_answers_are_parsed_by_field_and_a_rejection_must_carry_one_of_the_five_reasons() {
+        let (event_id, booking_id, user_id, request_id) = (
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        );
+        let answer = |reason: &str| {
+            serde_json::json!({
+                "event_id": event_id,
+                "booking_id": booking_id,
+                "user_id": user_id,
+                "request_id": request_id,
+                "stars": 20,
+                "reason": reason,
+                "occurred_at": "2030-05-01T12:00:00Z",
+            })
+        };
+
+        for reason in [
+            "invalid_amount",
+            "tier_limit",
+            "insufficient_stars",
+            "booking_closed",
+            "already_redeemed",
+        ] {
+            let parsed: StarRedemptionRejected = serde_json::from_value(answer(reason)).unwrap();
+            assert_eq!(parsed.reason.as_str(), reason);
+            assert_eq!((parsed.request_id, parsed.stars), (request_id, 20));
+        }
+        for reason in ["", "TierLimit", "the user is rude"] {
+            assert!(serde_json::from_value::<StarRedemptionRejected>(answer(reason)).is_err());
+        }
+
+        let mut redeemed = answer("");
+        let fields = redeemed.as_object_mut().unwrap();
+        fields.remove("reason");
+        fields.insert("discount_percent".to_string(), 25.into());
+        let parsed: StarsRedeemed = serde_json::from_value(redeemed).unwrap();
+        assert_eq!(
+            (parsed.event_id, parsed.request_id, parsed.discount_percent),
+            (event_id, request_id, 25)
+        );
     }
 
     #[test]
