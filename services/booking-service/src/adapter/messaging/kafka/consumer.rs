@@ -10,8 +10,12 @@ use serde::de::DeserializeOwned;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 
-use crate::domain::{BookingError, SeatReservationFailed, SeatReserved};
-use crate::usecase::{CancelBookingUseCase, HoldBookingUseCase};
+use crate::domain::{
+    BookingError, SeatReservationFailed, SeatReserved, StarRedemptionRejected, StarsRedeemed,
+};
+use crate::usecase::{
+    ApplyDiscountUseCase, CancelBookingUseCase, HoldBookingUseCase, RejectDiscountUseCase,
+};
 
 pub enum HandlerError {
     Transient(String),
@@ -368,6 +372,68 @@ impl SagaHandler for CancelBookingHandler {
     }
 }
 
+pub struct ApplyDiscountHandler {
+    use_case: Arc<ApplyDiscountUseCase>,
+    group: String,
+}
+
+impl ApplyDiscountHandler {
+    pub fn new(use_case: Arc<ApplyDiscountUseCase>, group_suffix: &str) -> Self {
+        Self {
+            use_case,
+            group: format!("booking-service-StarsRedeemed{group_suffix}"),
+        }
+    }
+}
+
+#[async_trait]
+impl SagaHandler for ApplyDiscountHandler {
+    type Event = StarsRedeemed;
+
+    fn group_id(&self) -> &str {
+        &self.group
+    }
+
+    fn event_type(&self) -> &str {
+        "StarsRedeemed"
+    }
+
+    async fn handle(&self, ev: &StarsRedeemed) -> Result<bool, HandlerError> {
+        self.use_case.execute(ev).await.map_err(classify)
+    }
+}
+
+pub struct RejectDiscountHandler {
+    use_case: Arc<RejectDiscountUseCase>,
+    group: String,
+}
+
+impl RejectDiscountHandler {
+    pub fn new(use_case: Arc<RejectDiscountUseCase>, group_suffix: &str) -> Self {
+        Self {
+            use_case,
+            group: format!("booking-service-StarRedemptionRejected{group_suffix}"),
+        }
+    }
+}
+
+#[async_trait]
+impl SagaHandler for RejectDiscountHandler {
+    type Event = StarRedemptionRejected;
+
+    fn group_id(&self) -> &str {
+        &self.group
+    }
+
+    fn event_type(&self) -> &str {
+        "StarRedemptionRejected"
+    }
+
+    async fn handle(&self, ev: &StarRedemptionRejected) -> Result<bool, HandlerError> {
+        self.use_case.execute(ev).await.map_err(classify)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -419,6 +485,14 @@ mod tests {
         assert!(matches!(
             classify(BookingError::AlreadyTerminal),
             HandlerError::Permanent(_)
+        ));
+        assert!(matches!(
+            classify(BookingError::AnswerForAnotherUser),
+            HandlerError::Permanent(m) if m == "the answer names another user than the booking owner"
+        ));
+        assert!(matches!(
+            classify(BookingError::InvalidDiscountPercent(5_000_000_000)),
+            HandlerError::Permanent(m) if m == "discount percent 5000000000 is outside 0 to 100"
         ));
     }
 }

@@ -671,3 +671,32 @@ pub fn seat_reservation_failed(booking_id: &str, ticketed_event_id: Uuid, reason
         "failed_at": chrono::Utc::now(),
     })
 }
+
+pub fn stars_redeemed(booking_id: &str, user_id: Uuid, request_id: Uuid, percent: i64) -> Value {
+    json!({
+        "event_id": Uuid::new_v4(),
+        "booking_id": booking_id,
+        "user_id": user_id,
+        "request_id": request_id,
+        "stars": 20,
+        "discount_percent": percent,
+        "occurred_at": chrono::Utc::now(),
+    })
+}
+
+pub fn star_redemption_rejected(
+    booking_id: &str,
+    user_id: Uuid,
+    request_id: Uuid,
+    reason: &str,
+) -> Value {
+    json!({
+        "event_id": Uuid::new_v4(),
+        "booking_id": booking_id,
+        "user_id": user_id,
+        "request_id": request_id,
+        "stars": 20,
+        "reason": reason,
+        "occurred_at": chrono::Utc::now(),
+    })
+}

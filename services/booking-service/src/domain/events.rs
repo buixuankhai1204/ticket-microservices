@@ -214,7 +214,7 @@ pub struct StarsRedeemed {
     pub user_id: Uuid,
     pub request_id: Uuid,
     pub stars: i64,
-    pub discount_percent: i32,
+    pub discount_percent: i64,
     pub occurred_at: DateTime<Utc>,
 }
 
@@ -404,15 +404,17 @@ mod tests {
             assert!(serde_json::from_value::<StarRedemptionRejected>(answer(reason)).is_err());
         }
 
-        let mut redeemed = answer("");
-        let fields = redeemed.as_object_mut().unwrap();
-        fields.remove("reason");
-        fields.insert("discount_percent".to_string(), 25.into());
-        let parsed: StarsRedeemed = serde_json::from_value(redeemed).unwrap();
-        assert_eq!(
-            (parsed.event_id, parsed.request_id, parsed.discount_percent),
-            (event_id, request_id, 25)
-        );
+        for percent in [25_i64, 5_000_000_000] {
+            let mut redeemed = answer("");
+            let fields = redeemed.as_object_mut().unwrap();
+            fields.remove("reason");
+            fields.insert("discount_percent".to_string(), percent.into());
+            let parsed: StarsRedeemed = serde_json::from_value(redeemed).unwrap();
+            assert_eq!(
+                (parsed.event_id, parsed.request_id, parsed.discount_percent),
+                (event_id, request_id, percent)
+            );
+        }
     }
 
     #[test]

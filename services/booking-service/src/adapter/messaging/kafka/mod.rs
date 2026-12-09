@@ -1,3 +1,6 @@
 pub mod consumer;
 
-pub use consumer::{CancelBookingHandler, HoldBookingHandler, SagaConsumer};
+pub use consumer::{
+    ApplyDiscountHandler, CancelBookingHandler, HoldBookingHandler, RejectDiscountHandler,
+    SagaConsumer,
+};
