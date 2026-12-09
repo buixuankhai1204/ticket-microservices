@@ -1,26 +1,38 @@
 pub mod create_subscription;
+pub mod earn_stars;
 pub mod enqueue_due_renewals;
+pub mod get_membership;
 pub mod get_subscription;
 pub mod get_user_profile;
+pub mod list_star_transactions;
 pub mod list_subscriptions;
 pub mod list_users;
 pub mod login_user;
 pub mod process_renewal_attempt;
+pub mod redeem_stars;
 pub mod register_user;
 pub mod retry_renewal_now;
+pub mod revoke_stars;
 pub mod send_dunning_email;
+pub mod withdraw_redemption;
 
 pub use create_subscription::{CreateSubscriptionInput, CreateSubscriptionUseCase};
+pub use earn_stars::{BookingStarEvent, EarnStarsUseCase, StarOutcome};
 pub use enqueue_due_renewals::{EnqueueDueRenewalsUseCase, EnqueueOutcome};
+pub use get_membership::GetMembershipUseCase;
 pub use get_subscription::GetSubscriptionUseCase;
 pub use get_user_profile::GetUserProfileUseCase;
+pub use list_star_transactions::ListStarTransactionsUseCase;
 pub use list_subscriptions::ListSubscriptionsUseCase;
 pub use list_users::ListUsersUseCase;
 pub use login_user::LoginUserUseCase;
 pub use process_renewal_attempt::{ProcessOutcome, ProcessRenewalAttemptUseCase};
+pub use redeem_stars::{RedeemOutcome, RedeemStarsInput, RedeemStarsUseCase};
 pub use register_user::RegisterUserUseCase;
 pub use retry_renewal_now::RetryRenewalNowUseCase;
+pub use revoke_stars::RevokeStarsUseCase;
 pub use send_dunning_email::SendDunningEmailUseCase;
+pub use withdraw_redemption::{WithdrawRedemptionInput, WithdrawRedemptionUseCase};
 
 #[cfg(test)]
 pub(crate) mod fixtures {

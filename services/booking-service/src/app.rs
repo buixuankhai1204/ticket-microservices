@@ -5,14 +5,18 @@ use jsonwebtoken::DecodingKey;
 use rdkafka::error::KafkaError;
 
 use crate::adapter::http::AppState;
-use crate::adapter::messaging::kafka::{CancelBookingHandler, HoldBookingHandler, SagaConsumer};
+use crate::adapter::messaging::kafka::{
+    ApplyDiscountHandler, CancelBookingHandler, HoldBookingHandler, RejectDiscountHandler,
+    SagaConsumer,
+};
 use crate::adapter::repository::postgres::PostgresBookingRepository;
 use crate::platform::db::DbPool;
 use crate::platform::port::{BookingRepository, PgTransactor, Transactor};
 use crate::usecase::{
-    CancelBookingUseCase, CancelOwnBookingUseCase, ConfirmBookingUseCase, CreateBookingUseCase,
-    GetBookingUseCase, HoldBookingUseCase, ListBookingsUseCase, ReapPendingBookingsUseCase,
-    ReportBookingHealthUseCase,
+    ApplyDiscountUseCase, CancelBookingUseCase, CancelOwnBookingUseCase, ConfirmBookingUseCase,
+    CreateBookingUseCase, GetBookingUseCase, HoldBookingUseCase, ListBookingsUseCase,
+    ReapPendingBookingsUseCase, RejectDiscountUseCase, ReportBookingHealthUseCase,
+    RequestDiscountUseCase, WithdrawDiscountUseCase,
 };
 
 pub struct AppConfig {
@@ -20,6 +24,7 @@ pub struct AppConfig {
     pub jwt_issuer: String,
     pub kafka_brokers: String,
     pub seat_reservation_topic: String,
+    pub membership_events_topic: String,
     pub consumer_group_suffix: String,
     pub consumer_max_attempts: u32,
     pub pending_timeout_secs: i64,
@@ -33,6 +38,8 @@ pub struct App {
     pub health_reporter: ReportBookingHealthUseCase,
     hold_booking: Arc<HoldBookingUseCase>,
     cancel_booking: Arc<CancelBookingUseCase>,
+    apply_discount: Arc<ApplyDiscountUseCase>,
+    reject_discount: Arc<RejectDiscountUseCase>,
     config: AppConfig,
 }
 
@@ -52,6 +59,14 @@ impl App {
             TimeDelta::seconds(config.hold_timeout_secs.into()),
         ));
         let cancel_booking = Arc::new(CancelBookingUseCase::new(
+            Arc::clone(&transactor),
+            Arc::clone(&booking_repository),
+        ));
+        let apply_discount = Arc::new(ApplyDiscountUseCase::new(
+            Arc::clone(&transactor),
+            Arc::clone(&booking_repository),
+        ));
+        let reject_discount = Arc::new(RejectDiscountUseCase::new(
             Arc::clone(&transactor),
             Arc::clone(&booking_repository),
         ));
@@ -89,6 +104,14 @@ impl App {
                 Arc::clone(&transactor),
                 Arc::clone(&booking_repository),
             ),
+            request_discount: RequestDiscountUseCase::new(
+                Arc::clone(&transactor),
+                Arc::clone(&booking_repository),
+            ),
+            withdraw_discount: WithdrawDiscountUseCase::new(
+                Arc::clone(&transactor),
+                Arc::clone(&booking_repository),
+            ),
             db_pool: pool,
             jwt_decoding_key: config.jwt_public_key.clone(),
             jwt_issuer: config.jwt_issuer.clone(),
@@ -100,6 +123,8 @@ impl App {
             health_reporter,
             hold_booking,
             cancel_booking,
+            apply_discount,
+            reject_discount,
             config,
         }
     }
@@ -123,6 +148,34 @@ impl App {
             self.config.consumer_max_attempts,
             CancelBookingHandler::new(
                 Arc::clone(&self.cancel_booking),
+                &self.config.consumer_group_suffix,
+            ),
+        )
+    }
+
+    pub fn apply_discount_consumer(
+        &self,
+    ) -> Result<SagaConsumer<ApplyDiscountHandler>, KafkaError> {
+        SagaConsumer::new(
+            &self.config.kafka_brokers,
+            &self.config.membership_events_topic,
+            self.config.consumer_max_attempts,
+            ApplyDiscountHandler::new(
+                Arc::clone(&self.apply_discount),
+                &self.config.consumer_group_suffix,
+            ),
+        )
+    }
+
+    pub fn reject_discount_consumer(
+        &self,
+    ) -> Result<SagaConsumer<RejectDiscountHandler>, KafkaError> {
+        SagaConsumer::new(
+            &self.config.kafka_brokers,
+            &self.config.membership_events_topic,
+            self.config.consumer_max_attempts,
+            RejectDiscountHandler::new(
+                Arc::clone(&self.reject_discount),
                 &self.config.consumer_group_suffix,
             ),
         )

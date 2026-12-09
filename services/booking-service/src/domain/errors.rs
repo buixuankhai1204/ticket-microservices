@@ -18,10 +18,28 @@ pub enum BookingError {
     NotAwaitingConfirmation,
     #[error("the seat hold has expired")]
     HoldExpired,
+    #[error("invalid stars")]
+    InvalidStars,
+    #[error("booking is not held")]
+    NotHeld,
+    #[error("booking has no price")]
+    NoPrice,
+    #[error("discount pending")]
+    DiscountPending,
+    #[error("discount already applied")]
+    DiscountAlreadyApplied,
+    #[error("discount percent {0} is outside 0 to 100")]
+    InvalidDiscountPercent(i64),
+    #[error("the answer names another user than the booking owner")]
+    AnswerForAnotherUser,
     #[error("invalid pagination parameters")]
     InvalidPagination,
     #[error("unknown booking status {0:?}")]
     InvalidStatus(String),
+    #[error("unknown discount status {0:?}")]
+    InvalidDiscountStatus(String),
+    #[error("a stored discount has no request id or stars")]
+    IncompleteDiscount,
     /// `sqlstate` is the Postgres error code when the failure came from the
     /// database (`None` for a non-database repository failure, e.g. a
     /// pool-acquire timeout). Kept alongside the message so the Kafka consumer

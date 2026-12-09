@@ -4,16 +4,20 @@ use std::sync::Arc;
 
 use booking_service::adapter::http::build_router;
 use booking_service::adapter::messaging::kafka::consumer::{
-    CancelBookingHandler, HandlerError, HoldBookingHandler, SagaHandler,
+    ApplyDiscountHandler, CancelBookingHandler, HandlerError, HoldBookingHandler,
+    RejectDiscountHandler, SagaHandler,
 };
 use booking_service::adapter::repository::postgres::PostgresBookingRepository;
 use booking_service::app::{App, AppConfig};
+use booking_service::domain::{Booking, Discount};
 use booking_service::platform::port::{BookingRepository, PgTransactor, Transactor};
-use booking_service::usecase::{CancelBookingUseCase, HoldBookingUseCase};
+use booking_service::usecase::{
+    ApplyDiscountUseCase, CancelBookingUseCase, HoldBookingUseCase, RejectDiscountUseCase,
+};
 use common::{
     install_outbox_tap, jwt_keys, published, published_types, seat_reservation_failed,
-    seat_reserved, token_for, token_signed_with_the_public_key, token_with, Api, TestDb, TestKeys,
-    JWT_ISSUER,
+    seat_reserved, star_redemption_rejected, stars_redeemed, token_for,
+    token_signed_with_the_public_key, token_with, Api, TestDb, TestKeys, JWT_ISSUER,
 };
 use serde_json::{json, Value};
 use tokio::task::JoinHandle;
@@ -35,6 +39,8 @@ struct Service {
     app: App,
     hold: HoldBookingHandler,
     cancel: CancelBookingHandler,
+    apply: ApplyDiscountHandler,
+    reject: RejectDiscountHandler,
     server: JoinHandle<()>,
 }
 
@@ -55,6 +61,7 @@ async fn service() -> Service {
             jwt_issuer: JWT_ISSUER.to_string(),
             kafka_brokers: "unused:9092".to_string(),
             seat_reservation_topic: "unused".to_string(),
+            membership_events_topic: "unused".to_string(),
             consumer_group_suffix: String::new(),
             consumer_max_attempts: 3,
             pending_timeout_secs: 120,
@@ -80,7 +87,21 @@ async fn service() -> Service {
         "",
     );
     let cancel = CancelBookingHandler::new(
-        Arc::new(CancelBookingUseCase::new(transactor, repository)),
+        Arc::new(CancelBookingUseCase::new(
+            transactor.clone(),
+            repository.clone(),
+        )),
+        "",
+    );
+    let apply = ApplyDiscountHandler::new(
+        Arc::new(ApplyDiscountUseCase::new(
+            transactor.clone(),
+            repository.clone(),
+        )),
+        "",
+    );
+    let reject = RejectDiscountHandler::new(
+        Arc::new(RejectDiscountUseCase::new(transactor, repository)),
         "",
     );
     Service {
@@ -89,6 +110,8 @@ async fn service() -> Service {
         app,
         hold,
         cancel,
+        apply,
+        reject,
         server,
     }
 }
@@ -110,6 +133,8 @@ impl Service {
         match event_type {
             "SeatReserved" => run(&self.hold, payload).await,
             "SeatReservationFailed" => run(&self.cancel, payload).await,
+            "StarsRedeemed" => run(&self.apply, payload).await,
+            "StarRedemptionRejected" => run(&self.reject, payload).await,
             _ => Outcome::Ignored,
         }
     }
@@ -139,6 +164,47 @@ impl Service {
             .await
     }
 
+    async fn discount_as(
+        &self,
+        method: reqwest::Method,
+        token: Option<&str>,
+        booking: &Value,
+        stars: Option<i64>,
+    ) -> (u16, Value) {
+        let path = format!("/api/v1/bookings/{}/discount", id_of(booking));
+        self.api
+            .send(
+                method,
+                &path,
+                token,
+                stars.map(|stars| json!({ "stars": stars })),
+            )
+            .await
+    }
+
+    async fn hold_priced(&self, token: &str, total: i64) -> Value {
+        let booking = self.api.create_booking_with_seats(token, 1).await;
+        let mut reserved = seat_reserved(id_of(&booking), event_of(&booking));
+        reserved["total_price_minor"] = json!(total);
+        assert_eq!(
+            self.deliver_json("SeatReserved", &reserved).await,
+            Outcome::Applied
+        );
+        booking
+    }
+
+    async fn ask_for_discount(&self, token: &str, booking: &Value, stars: i64) -> Uuid {
+        let (status, _) = self
+            .discount_as(reqwest::Method::POST, Some(token), booking, Some(stars))
+            .await;
+        assert_eq!(status, 202);
+        sqlx::query_scalar("SELECT discount_request_id FROM bookings WHERE id = $1")
+            .bind(id_of(booking).parse::<Uuid>().unwrap())
+            .fetch_one(&self.db.pool)
+            .await
+            .unwrap()
+    }
+
     async fn reserve_and_confirm(&self, token: &str, booking: &Value) {
         let reserved = seat_reserved(id_of(booking), event_of(booking));
         assert_eq!(
@@ -157,6 +223,19 @@ impl Service {
         .execute(&self.db.pool)
         .await
         .unwrap();
+    }
+
+    async fn reprice(&self, booking: &Value, change: impl FnOnce(&mut Booking)) {
+        let transactor = PgTransactor::new(self.db.pool.clone());
+        let repository = PostgresBookingRepository::new();
+        let mut tx = transactor.begin().await.unwrap();
+        let mut stored = repository
+            .find_for_update(&mut tx, id_of(booking).parse().unwrap())
+            .await
+            .unwrap();
+        change(&mut stored);
+        repository.update_pricing(&mut tx, &stored).await.unwrap();
+        tx.commit().await.unwrap();
     }
 
     async fn backdate(&self, booking: &Value) {
@@ -328,6 +407,434 @@ async fn seat_reserved_holds_and_announces_the_booking_and_only_its_owner_confir
     assert_eq!(events[2].aggregate_id.to_string(), id_of(&booking));
     assert_eq!(events[2].payload["user_id"], user.to_string());
     assert_eq!(events[2].payload["seat_ids"], booking["seat_ids"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_held_booking_reports_the_total_seat_reserved_carried_and_nulls_when_it_carried_none() {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let priced = svc.api.create_booking_with_seats(&token, 2).await;
+    let unpriced = svc.api.create_booking_with_seats(&token, 1).await;
+    let mut with_total = seat_reserved(id_of(&priced), event_of(&priced));
+    with_total["total_price_minor"] = json!(12_550);
+    let without_total = seat_reserved(id_of(&unpriced), event_of(&unpriced));
+    let amounts = |booking: &Value| {
+        let field = |name: &str| booking.as_object().unwrap().get(name).cloned();
+        (
+            field("subtotal_minor"),
+            field("total_minor"),
+            field("discount"),
+        )
+    };
+    let known = (Some(json!(12_550)), Some(json!(12_550)), Some(Value::Null));
+    let unknown = (Some(Value::Null), Some(Value::Null), Some(Value::Null));
+    assert_eq!(amounts(&priced), unknown);
+
+    let outcomes = (
+        svc.deliver_json("SeatReserved", &with_total).await,
+        svc.deliver_json("SeatReserved", &without_total).await,
+    );
+
+    assert_eq!(outcomes, (Outcome::Applied, Outcome::Applied));
+    assert_eq!(amounts(&svc.status_of(&token, &priced).await), known);
+    let held_without = svc.status_of(&token, &unpriced).await;
+    assert_eq!(held_without["status"], "held");
+    assert_eq!(amounts(&held_without), unknown);
+    let (_, page) = svc.api.get("/api/v1/bookings", Some(&token)).await;
+    assert_eq!(amounts(&page["data"][0]), unknown);
+    assert_eq!(amounts(&page["data"][1]), known);
+    let (confirmed, body) = svc.confirm_as(Some(&token), &priced).await;
+    assert_eq!((confirmed, amounts(&body)), (200, known));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_pending_discount_blocks_confirming_and_an_applied_one_shows_until_cancellation() {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let booking = svc.api.create_booking_with_seats(&token, 1).await;
+    let mut reserved = seat_reserved(id_of(&booking), event_of(&booking));
+    reserved["total_price_minor"] = json!(999);
+    assert_eq!(
+        svc.deliver_json("SeatReserved", &reserved).await,
+        Outcome::Applied
+    );
+    let discount = Discount::request(10).unwrap();
+    let request_id = discount.request_id;
+    svc.reprice(&booking, |stored| {
+        stored
+            .request_discount(discount, chrono::Utc::now())
+            .unwrap();
+    })
+    .await;
+
+    let (blocked, refusal) = svc.confirm_as(Some(&token), &booking).await;
+    let waiting = svc.status_of(&token, &booking).await;
+    svc.reprice(&booking, |stored| {
+        assert!(stored.apply_discount(request_id, 5).unwrap());
+    })
+    .await;
+    let (confirmed, applied) = svc.confirm_as(Some(&token), &booking).await;
+    let (_, cancelled) = svc.cancel_as(Some(&token), &booking).await;
+
+    assert_eq!(
+        (blocked, &refusal["error"]),
+        (409, &json!("discount pending"))
+    );
+    assert_eq!(waiting["status"], "held");
+    assert_eq!(waiting["discount"]["status"], "pending");
+    assert_eq!(waiting["total_minor"], 999);
+    assert_eq!(confirmed, 200);
+    assert_eq!(applied["total_minor"], 950);
+    assert_eq!(applied["discount"]["status"], "applied");
+    assert_eq!(applied["discount"]["discount_minor"], 49);
+    assert_eq!(cancelled["total_minor"], 999);
+    assert_eq!(cancelled["discount"], Value::Null);
+    assert_eq!(
+        published_types(&svc.db.pool).await,
+        [
+            "BookingRequested",
+            "BookingHeld",
+            "BookingConfirmed",
+            "BookingCancelled"
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn the_answer_to_the_pending_request_prices_the_booking_and_every_other_answer_changes_nothing(
+) {
+    let svc = service().await;
+    let user = Uuid::new_v4();
+    let token = token_for(user);
+    let booking = svc.hold_priced(&token, 999).await;
+    let id = id_of(&booking);
+    let request_id = svc.ask_for_discount(&token, &booking, 20).await;
+    let waiting = svc.status_of(&token, &booking).await;
+
+    let wrong_owner = svc
+        .deliver_json(
+            "StarsRedeemed",
+            &stars_redeemed(id, Uuid::new_v4(), request_id, 5),
+        )
+        .await;
+    let too_big = svc
+        .deliver_json("StarsRedeemed", &stars_redeemed(id, user, request_id, 150))
+        .await;
+    let negative = svc
+        .deliver_json("StarsRedeemed", &stars_redeemed(id, user, request_id, -1))
+        .await;
+    let overflowing = svc
+        .deliver_json(
+            "StarsRedeemed",
+            &stars_redeemed(id, user, request_id, 5_000_000_000),
+        )
+        .await;
+    let other_request = svc
+        .deliver_json(
+            "StarsRedeemed",
+            &stars_redeemed(id, user, Uuid::new_v4(), 5),
+        )
+        .await;
+    let unknown_booking = svc
+        .deliver_json(
+            "StarsRedeemed",
+            &stars_redeemed(&Uuid::new_v4().to_string(), user, request_id, 5),
+        )
+        .await;
+    let untouched = svc.status_of(&token, &booking).await;
+
+    let matching = stars_redeemed(id, user, request_id, 5);
+    let applied_now = svc.deliver_json("StarsRedeemed", &matching).await;
+    let redelivered = svc.deliver_json("StarsRedeemed", &matching).await;
+    let late_rejection = svc
+        .deliver_json(
+            "StarRedemptionRejected",
+            &star_redemption_rejected(id, user, request_id, "booking_closed"),
+        )
+        .await;
+    let applied = svc.status_of(&token, &booking).await;
+    let (confirmed, _) = svc.confirm_as(Some(&token), &booking).await;
+    let after_confirm = svc
+        .deliver_json("StarsRedeemed", &stars_redeemed(id, user, request_id, 100))
+        .await;
+
+    assert_eq!(waiting["discount"]["status"], "pending");
+    assert_eq!(
+        [&wrong_owner, &too_big, &negative, &overflowing],
+        [
+            &Outcome::Permanent("the answer names another user than the booking owner".to_string()),
+            &Outcome::Permanent("discount percent 150 is outside 0 to 100".to_string()),
+            &Outcome::Permanent("discount percent -1 is outside 0 to 100".to_string()),
+            &Outcome::Permanent("discount percent 5000000000 is outside 0 to 100".to_string()),
+        ]
+    );
+    assert_eq!(
+        unknown_booking,
+        Outcome::Permanent("booking not found".to_string())
+    );
+    assert_eq!(other_request, Outcome::Applied);
+    assert_eq!(untouched, waiting);
+    assert_eq!(
+        (applied_now, redelivered, late_rejection),
+        (Outcome::Applied, Outcome::Duplicate, Outcome::Applied)
+    );
+    assert_eq!(applied["discount"]["status"], "applied");
+    assert_eq!(applied["discount"]["percent"], 5);
+    assert_eq!(applied["discount"]["discount_minor"], 49);
+    assert_eq!(applied["discount"]["reason"], Value::Null);
+    assert_eq!(applied["subtotal_minor"], 999);
+    assert_eq!(applied["total_minor"], 950);
+    assert_eq!((confirmed, after_confirm), (200, Outcome::Applied));
+    assert_eq!(svc.status_of(&token, &booking).await["total_minor"], 950);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_rejection_keeps_the_full_price_and_lets_the_owner_ask_again_but_an_answer_after_withdrawal_or_expiry_is_ignored(
+) {
+    let svc = service().await;
+    let user = Uuid::new_v4();
+    let token = token_for(user);
+    let booking = svc.hold_priced(&token, 999).await;
+    let id = id_of(&booking);
+    let first = svc.ask_for_discount(&token, &booking, 20).await;
+
+    let wrong_owner = svc
+        .deliver_json(
+            "StarRedemptionRejected",
+            &star_redemption_rejected(id, Uuid::new_v4(), first, "tier_limit"),
+        )
+        .await;
+    let still_pending = svc.status_of(&token, &booking).await;
+    let free_text = svc
+        .deliver_json(
+            "StarRedemptionRejected",
+            &star_redemption_rejected(id, user, first, "the user is rude"),
+        )
+        .await;
+    let rejected_now = svc
+        .deliver_json(
+            "StarRedemptionRejected",
+            &star_redemption_rejected(id, user, first, "insufficient_stars"),
+        )
+        .await;
+    let rejected = svc.status_of(&token, &booking).await;
+    let second = svc.ask_for_discount(&token, &booking, 10).await;
+    let late_first = svc
+        .deliver_json("StarsRedeemed", &stars_redeemed(id, user, first, 5))
+        .await;
+    let (withdrawn, _) = svc
+        .discount_as(reqwest::Method::DELETE, Some(&token), &booking, None)
+        .await;
+    let after_withdrawal = svc
+        .deliver_json("StarsRedeemed", &stars_redeemed(id, user, second, 5))
+        .await;
+    let withdrawn_view = svc.status_of(&token, &booking).await;
+    let third = svc.ask_for_discount(&token, &booking, 10).await;
+    svc.expire_hold(&booking).await;
+    let reaped = svc.app.reaper.reap_tick().await.unwrap();
+    let after_expiry = svc
+        .deliver_json("StarsRedeemed", &stars_redeemed(id, user, third, 5))
+        .await;
+    let expired = svc.status_of(&token, &booking).await;
+
+    assert_eq!(
+        wrong_owner,
+        Outcome::Permanent("the answer names another user than the booking owner".to_string())
+    );
+    assert_eq!(still_pending["discount"]["status"], "pending");
+    assert_eq!(free_text, Outcome::Unparseable);
+    assert_eq!(rejected_now, Outcome::Applied);
+    assert_eq!(rejected["status"], "held");
+    assert_eq!(rejected["discount"]["status"], "rejected");
+    assert_eq!(rejected["discount"]["reason"], "insufficient_stars");
+    assert_eq!(rejected["total_minor"], 999);
+    assert_ne!(first, second);
+    assert_eq!(late_first, Outcome::Applied);
+    assert_eq!(withdrawn, 200);
+    assert_eq!(after_withdrawal, Outcome::Applied);
+    assert_eq!(withdrawn_view["discount"], Value::Null);
+    assert_eq!(withdrawn_view["total_minor"], 999);
+    assert_eq!((reaped, after_expiry), (1, Outcome::Applied));
+    assert_eq!(expired["status"], "cancelled");
+    assert_eq!(expired["discount"], Value::Null);
+    assert_eq!(expired["total_minor"], 999);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn the_owner_requests_a_discount_once_and_withdrawing_it_announces_the_withdrawal_once() {
+    use reqwest::Method;
+
+    let svc = service().await;
+    let user = Uuid::new_v4();
+    let token = token_for(user);
+    let booking = svc.hold_priced(&token, 1_000).await;
+    let unpriced = svc.api.create_booking_with_seats(&token, 1).await;
+    let id: Uuid = id_of(&booking).parse().unwrap();
+    let stranger = token_for(Uuid::new_v4());
+
+    let too_few = svc
+        .discount_as(Method::POST, Some(&token), &booking, Some(0))
+        .await;
+    let too_many = svc
+        .discount_as(Method::POST, Some(&token), &booking, Some(1_001))
+        .await;
+    let not_theirs = svc
+        .discount_as(Method::POST, Some(&stranger), &booking, Some(10))
+        .await;
+    let not_held = svc
+        .discount_as(Method::POST, Some(&token), &unpriced, Some(10))
+        .await;
+    let anonymous = svc
+        .discount_as(Method::POST, None, &booking, Some(10))
+        .await;
+    let nothing_written = published_types(&svc.db.pool).await;
+
+    let (accepted, pending) = svc
+        .discount_as(Method::POST, Some(&token), &booking, Some(20))
+        .await;
+    let repeated = svc
+        .discount_as(Method::POST, Some(&token), &booking, Some(20))
+        .await;
+    let (confirm_status, confirm_body) = svc.confirm_as(Some(&token), &booking).await;
+    let requested = published(&svc.db.pool).await;
+    let request_id: Uuid =
+        sqlx::query_scalar("SELECT discount_request_id FROM bookings WHERE id = $1")
+            .bind(id)
+            .fetch_one(&svc.db.pool)
+            .await
+            .unwrap();
+
+    let (withdrawn_status, withdrawn) = svc
+        .discount_as(Method::DELETE, Some(&token), &booking, None)
+        .await;
+    let again = svc
+        .discount_as(Method::DELETE, Some(&token), &booking, None)
+        .await;
+    let renewed = svc
+        .discount_as(Method::POST, Some(&token), &booking, Some(30))
+        .await;
+    let events = published(&svc.db.pool).await;
+
+    assert_eq!(
+        [too_few.0, too_many.0, not_theirs.0, not_held.0, anonymous.0],
+        [400, 400, 404, 409, 401]
+    );
+    assert_eq!(too_few.1["error"], "invalid stars");
+    assert_eq!(not_held.1["error"], "booking is not held");
+    assert_eq!(
+        nothing_written,
+        ["BookingRequested", "BookingHeld", "BookingRequested"]
+    );
+    assert_eq!(accepted, 202);
+    assert_eq!(pending["discount"]["status"], "pending");
+    assert_eq!(pending["discount"]["stars"], 20);
+    assert_eq!(pending["total_minor"], 1_000);
+    assert_eq!(
+        (repeated.0, &repeated.1["error"]),
+        (409, &json!("discount pending"))
+    );
+    assert_eq!(
+        (confirm_status, &confirm_body["error"]),
+        (409, &json!("discount pending"))
+    );
+    let sent = &requested[requested.len() - 1];
+    assert_eq!(sent.event_type, "StarRedemptionRequested");
+    assert_eq!(sent.aggregate_type, "booking");
+    assert_eq!(sent.aggregate_id, id);
+    assert_eq!(sent.id, request_id);
+    assert_eq!(
+        sent.payload,
+        json!({
+            "event_id": request_id,
+            "booking_id": id,
+            "user_id": user,
+            "ticketed_event_id": booking["event_id"],
+            "stars": 20,
+            "occurred_at": sent.payload["occurred_at"],
+        })
+    );
+    assert!(sent.payload["occurred_at"].is_string());
+    assert_eq!(withdrawn_status, 200);
+    assert_eq!(withdrawn["discount"], Value::Null);
+    assert_eq!(withdrawn["status"], "held");
+    assert_eq!(again.0, 200);
+    assert_eq!(renewed.0, 202);
+    let types: Vec<&str> = events.iter().map(|e| e.event_type.as_str()).collect();
+    assert_eq!(
+        types,
+        [
+            "BookingRequested",
+            "BookingHeld",
+            "BookingRequested",
+            "StarRedemptionRequested",
+            "StarRedemptionWithdrawn",
+            "StarRedemptionRequested"
+        ]
+    );
+    let withdrawal = &events[4];
+    assert_eq!(withdrawal.aggregate_id, id);
+    assert_ne!(withdrawal.id, request_id);
+    assert_eq!(
+        withdrawal.payload,
+        json!({
+            "event_id": withdrawal.id,
+            "booking_id": id,
+            "user_id": user,
+            "request_id": request_id,
+            "occurred_at": withdrawal.payload["occurred_at"],
+        })
+    );
+    assert_ne!(events[5].id, request_id);
+    assert_eq!(events[5].payload["stars"], 30);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn withdrawing_another_users_or_a_not_held_bookings_discount_is_refused_and_writes_nothing() {
+    use reqwest::Method;
+
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let booking = svc.hold_priced(&token, 1_000).await;
+    let (accepted, _) = svc
+        .discount_as(Method::POST, Some(&token), &booking, Some(20))
+        .await;
+    assert_eq!(accepted, 202);
+    let before = published_types(&svc.db.pool).await;
+
+    let not_theirs = svc
+        .discount_as(
+            Method::DELETE,
+            Some(&token_for(Uuid::new_v4())),
+            &booking,
+            None,
+        )
+        .await;
+    let anonymous = svc.discount_as(Method::DELETE, None, &booking, None).await;
+    let after_stranger = svc.status_of(&token, &booking).await;
+    let (cancelled, _) = svc.cancel_as(Some(&token), &booking).await;
+    let events_before_refusal = published_types(&svc.db.pool).await;
+    let not_held = svc
+        .discount_as(Method::DELETE, Some(&token), &booking, None)
+        .await;
+
+    assert_eq!((not_theirs.0, anonymous.0), (404, 401));
+    assert_eq!(after_stranger["discount"]["status"], "pending");
+    assert_eq!(cancelled, 200);
+    assert_eq!(
+        (not_held.0, &not_held.1["error"]),
+        (409, &json!("booking is not held"))
+    );
+    assert_eq!(published_types(&svc.db.pool).await, events_before_refusal);
+    assert_eq!(
+        before,
+        ["BookingRequested", "BookingHeld", "StarRedemptionRequested"]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

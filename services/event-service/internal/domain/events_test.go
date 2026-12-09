@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 	"time"
 
@@ -14,7 +15,7 @@ func TestSeatReservationOutcomesAreRoutedByBookingAndPublishedWithTheAgreedField
 	bookingID, eventID, seatID := uuid.New(), uuid.New(), uuid.New()
 	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 
-	reserved := domain.NewSeatReservedEvent(bookingID, eventID, []uuid.UUID{seatID}, at)
+	reserved := domain.NewSeatReservedEvent(bookingID, eventID, []uuid.UUID{seatID}, 12550, at)
 	failed := domain.NewSeatReservationFailedEvent(bookingID, eventID, []uuid.UUID{seatID}, domain.ReasonSeatUnavailable, at)
 
 	tests := []struct {
@@ -25,7 +26,7 @@ func TestSeatReservationOutcomesAreRoutedByBookingAndPublishedWithTheAgreedField
 	}{
 		{"reserved", reserved, "SeatReserved", map[string]any{
 			"event_id": reserved.ID.String(), "booking_id": bookingID.String(), "ticketed_event_id": eventID.String(),
-			"seat_ids": []any{seatID.String()}, "reserved_at": "2030-01-02T03:04:05Z",
+			"seat_ids": []any{seatID.String()}, "total_price_minor": 12550, "reserved_at": "2030-01-02T03:04:05Z",
 		}},
 		{"failed", failed, "SeatReservationFailed", map[string]any{
 			"event_id": failed.ID.String(), "booking_id": bookingID.String(), "ticketed_event_id": eventID.String(),
@@ -54,5 +55,13 @@ func TestSeatReservationOutcomesAreRoutedByBookingAndPublishedWithTheAgreedField
 				t.Fatalf("payload = %s, want %s", gotRaw, want)
 			}
 		})
+	}
+}
+
+func TestASeatTotalTooLargeToHoldStaysAtTheMaximumInsteadOfTurningNegative(t *testing.T) {
+	seats := []domain.Seat{{PriceMinor: math.MaxInt64 - 1}, {PriceMinor: 2}, {PriceMinor: 5}}
+
+	if got := domain.TotalPriceMinor(seats); got != math.MaxInt64 {
+		t.Fatalf("total = %d, want %d", got, int64(math.MaxInt64))
 	}
 }

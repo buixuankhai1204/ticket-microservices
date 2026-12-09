@@ -49,6 +49,32 @@ curl -i -X GET "$GATEWAY_URL/api/v1/users/00000000-0000-0000-0000-000000000000" 
   -H "Authorization: Bearer $JWT_TOKEN"
 ```
 
+### Get your membership
+
+Rate limit: 100 req/min (`membership-routes` Kong route, local policy). Requires
+`Authorization: Bearer $JWT_TOKEN`; the member is the token's `sub`.
+Expected status: `200` with `tier`, `balance`, `qualifying_stars`, `next_tier`,
+`max_discount_percent` and `redeem_step` (bronze with zero stars for a user with no history),
+`401` if the token is missing/invalid, `429` if the rate limit is exceeded.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/membership" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### List your star history
+
+Rate limit: 100 req/min (`membership-routes` Kong route, local policy). Requires
+`Authorization: Bearer $JWT_TOKEN`. Newest first, `limit` defaults to 20 and is clamped to 100.
+Expected status: `200` with `data` and `pagination`, `400` for a non-integer or negative
+`limit`/`offset` or `limit=0`, `401` if the token is missing/invalid, `429` if the rate limit is
+exceeded.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/membership/transactions?limit=20&offset=0" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
 ## product-service
 
 Catalog reads are public (`product-catalog-routes`, 600 req/min). Writes go through
@@ -137,10 +163,37 @@ curl -i -X POST "$GATEWAY_URL/api/v1/products/events/00000000-0000-0000-0000-000
 
 `booking-routes`: 300 req/min, JWT required. A booking whose seats are reserved is `held` for
 10 minutes (`hold_expires_at`, `hold_seconds_remaining`). Expected status: `200` (also when already
-confirmed), `401`, `404`, `409` while `pending`, after the hold expired, or when cancelled.
+confirmed), `401`, `404`, `409` while `pending`, after the hold expired, while a discount is pending, or when cancelled.
 
 ```bash
 curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/confirm" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### Spend stars on a held booking
+
+`booking-routes`: 300 req/min, JWT required. The booking must be `held`, unexpired and have a
+`subtotal_minor` above zero. The discount starts `pending`; user-service then spends the stars and
+the booking reads `applied` (with `percent`, `discount_minor` and a lower `total_minor`) or `rejected`
+(with a `reason`). While it is pending, confirming answers `409 discount pending`. Expected status:
+`202`, `400` for stars outside 1 to 1000, `401`, `404` for someone else's booking, `409` when the
+booking is not held, has no price, or already has a pending or applied discount.
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/discount" \
+  -H "Authorization: Bearer $JWT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"stars": 100}'
+```
+
+### Remove the discount of a held booking
+
+`booking-routes`: 300 req/min, JWT required. Clears the discount and releases any spent stars;
+repeating the call changes nothing. Expected status: `200` with `discount` null, `401`, `404` for
+someone else's booking, `409` when the booking is not held.
+
+```bash
+curl -i -X DELETE "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/discount" \
   -H "Authorization: Bearer $JWT_TOKEN"
 ```
 

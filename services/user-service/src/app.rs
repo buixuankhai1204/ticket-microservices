@@ -5,6 +5,8 @@ use chrono::Duration;
 use uuid::Uuid;
 
 use crate::adapter::http::AppState;
+use crate::adapter::messaging::kafka::BookingStarsHandler;
+use crate::adapter::repository::membership_postgres::PostgresMembershipRepository;
 use crate::adapter::repository::postgres::PostgresUserRepository;
 use crate::adapter::repository::renewal_attempt_postgres::PostgresRenewalAttemptRepository;
 use crate::adapter::repository::subscription_postgres::PostgresSubscriptionRepository;
@@ -12,13 +14,15 @@ use crate::adapter::security::{Argon2PasswordHasher, JwtKeys, JwtTokenIssuer};
 use crate::domain::{EmailGateway, PasswordHasher, PaymentGateway, RenewalPolicy, TokenIssuer};
 use crate::platform::db::DbPool;
 use crate::platform::port::{
-    PgTransactor, RenewalAttemptRepository, SubscriptionRepository, Transactor, UserRepository,
+    MembershipRepository, PgTransactor, RenewalAttemptRepository, SubscriptionRepository,
+    Transactor, UserRepository,
 };
 use crate::usecase::{
-    CreateSubscriptionUseCase, EnqueueDueRenewalsUseCase, GetSubscriptionUseCase,
-    GetUserProfileUseCase, ListSubscriptionsUseCase, ListUsersUseCase, LoginUserUseCase,
-    ProcessOutcome, ProcessRenewalAttemptUseCase, RegisterUserUseCase, RetryRenewalNowUseCase,
-    SendDunningEmailUseCase,
+    CreateSubscriptionUseCase, EarnStarsUseCase, EnqueueDueRenewalsUseCase, GetMembershipUseCase,
+    GetSubscriptionUseCase, GetUserProfileUseCase, ListStarTransactionsUseCase,
+    ListSubscriptionsUseCase, ListUsersUseCase, LoginUserUseCase, ProcessOutcome,
+    ProcessRenewalAttemptUseCase, RedeemStarsUseCase, RegisterUserUseCase, RetryRenewalNowUseCase,
+    RevokeStarsUseCase, SendDunningEmailUseCase, WithdrawRedemptionUseCase,
 };
 
 pub struct AppConfig {
@@ -38,6 +42,10 @@ pub struct App {
     pub enqueue_due_renewals: Arc<EnqueueDueRenewalsUseCase>,
     pub process_renewal: Arc<ProcessRenewalAttemptUseCase>,
     pub send_dunning_email: Arc<SendDunningEmailUseCase>,
+    pub earn_stars: Arc<EarnStarsUseCase>,
+    pub revoke_stars: Arc<RevokeStarsUseCase>,
+    pub redeem_stars: Arc<RedeemStarsUseCase>,
+    pub withdraw_redemption: Arc<WithdrawRedemptionUseCase>,
 }
 
 pub async fn migrate(pool: &DbPool) -> Result<(), sqlx::migrate::MigrateError> {
@@ -51,6 +59,8 @@ impl App {
             Arc::new(PostgresSubscriptionRepository::new());
         let renewal_attempt_repository: Arc<dyn RenewalAttemptRepository> =
             Arc::new(PostgresRenewalAttemptRepository::new());
+        let membership_repository: Arc<dyn MembershipRepository> =
+            Arc::new(PostgresMembershipRepository::new());
         let password_hasher: Arc<dyn PasswordHasher> = Arc::new(Argon2PasswordHasher::new());
         let token_issuer: Arc<dyn TokenIssuer> = Arc::new(JwtTokenIssuer::new(
             config.jwt_keys.signing,
@@ -82,6 +92,24 @@ impl App {
             gateways.email,
         ));
 
+        let earn_stars = Arc::new(EarnStarsUseCase::new(
+            db.clone(),
+            membership_repository.clone(),
+        ));
+        let revoke_stars = Arc::new(RevokeStarsUseCase::new(
+            db.clone(),
+            membership_repository.clone(),
+        ));
+
+        let redeem_stars = Arc::new(RedeemStarsUseCase::new(
+            db.clone(),
+            membership_repository.clone(),
+        ));
+        let withdraw_redemption = Arc::new(WithdrawRedemptionUseCase::new(
+            db.clone(),
+            membership_repository.clone(),
+        ));
+
         let state = Arc::new(AppState {
             register_user: RegisterUserUseCase::new(
                 db.clone(),
@@ -110,10 +138,12 @@ impl App {
                 subscription_repository.clone(),
             ),
             retry_renewal_now: RetryRenewalNowUseCase::new(
-                db,
+                db.clone(),
                 subscription_repository,
                 renewal_attempt_repository,
             ),
+            get_membership: GetMembershipUseCase::new(db.clone(), membership_repository.clone()),
+            list_star_transactions: ListStarTransactionsUseCase::new(db, membership_repository),
             db_pool: pool,
             jwt_decoding_key,
             jwt_validation,
@@ -125,7 +155,21 @@ impl App {
             enqueue_due_renewals,
             process_renewal,
             send_dunning_email,
+            earn_stars,
+            revoke_stars,
+            redeem_stars,
+            withdraw_redemption,
         }
+    }
+
+    pub fn booking_stars_handler(&self) -> BookingStarsHandler {
+        BookingStarsHandler::new(
+            self.earn_stars.clone(),
+            self.revoke_stars.clone(),
+            self.redeem_stars.clone(),
+            self.withdraw_redemption.clone(),
+            "",
+        )
     }
 }
 

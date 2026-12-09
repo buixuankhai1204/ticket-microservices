@@ -5,7 +5,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project status
 
 Four services exist besides `product-service`: `user-service` (Rust/axum — register, login, profile, list; publishes
-`UserCreated` + `UserLoggedIn` through the outbox), `event-service` (Go — events + seat reads,
+`UserCreated` + `UserLoggedIn` through the outbox; consumes `booking.events` in group `user-service-booking-events` to
+earn and revoke membership stars and to decide star redemptions, answering `StarsRedeemed` / `StarRedemptionRejected` on
+`membership.events` through the outbox), `event-service` (Go — events + seat reads,
 paginated; reserves seats for the saga), `booking-service` (Rust/axum — creates a pending
 booking, then holds or cancels it from `SeatReserved` / `SeatReservationFailed`, lets the owner
 confirm a held one within 10 minutes, reaps stale pending ones and expired holds, lets the owner cancel, and caps one user at 10 seats per event), and `analytics-service` (Go — consumes `user.events` into read models). Each has
@@ -38,7 +40,7 @@ Planned services, each expected to be its own deployable unit reachable at
 
 | Service | Port | Routes | Auth / limits |
 |---|---|---|---|
-| `user-service` | 8081 | `/api/v1/auth` (60 req/min), `/api/v1/users` (100 req/min) | `/api/v1/users` requires JWT (`exp` claim verified); a user reads only their own record, the list and other records need `USER_ADMIN_USER_IDS` |
+| `user-service` | 8081 | `/api/v1/auth` (60 req/min), `/api/v1/users` (100 req/min), `/api/v1/membership` (100 req/min) | `/api/v1/users` and `/api/v1/membership` require JWT (`exp` claim verified); a user reads only their own record, the list and other records need `USER_ADMIN_USER_IDS`; membership reads are always the caller's own |
 | `event-service` | 8082 | `/api/v1/events` — `GET` public (1000 req/min), `POST` JWT (60 req/min); creating events also gated in-service by `EVENT_ADMIN_USER_IDS` | JWT (`exp` claim verified) on writes, signature re-checked in-service |
 | `booking-service` | 8083 | `/api/v1/bookings` (300 req/min) | JWT (`exp` claim verified) |
 | `analytics-service` | 8084 | `/api/v1/analytics` (60 req/min) | JWT (`exp` claim verified), signature re-checked in-service; admins only (`ANALYTICS_ADMIN_USER_IDS`) |
@@ -366,6 +368,16 @@ with the `Repository` port in `internal/platform/port/`.
 order and stock change, and reacts to `BookingConfirmed` / `BookingCancelled` (monotonic `booking_refs`, so
 `cancelled` always wins). analytics-service consumes the two order events with one group per event type and
 a commutative upsert, so either arrival order converges.
+
+The membership-discount saga (`docs/sagas/membership-discount.md`): `booking-service` records a `pending` discount
+on a held booking and publishes `StarRedemptionRequested` on `booking.events`; `user-service` (the only writer of star
+balances) decides it in one transaction and answers `StarsRedeemed` or `StarRedemptionRejected` on `membership.events`
+(`aggregate_type = "membership"`, key `booking_id`, routed by the existing `user-service-outbox` connector, topic and DLQ
+created in `kafka-init`). Its compensation is `StarRedemptionWithdrawn` or `BookingCancelled`, which refund the stars
+once; the request id is the event id, and a request that arrives after its withdrawal or the booking's end deducts
+nothing. The user-service consumer's one group handles four `booking.events` types, so the per-booking order of the
+partition holds. booking-service consumes the two answers in groups `booking-service-StarsRedeemed` and
+`booking-service-StarRedemptionRejected` (`KAFKA_MEMBERSHIP_EVENTS_TOPIC`) and applies or rejects the discount.
 
 The seat-reservation saga (`docs/sagas/seat-reservation.md`): `booking-service` publishes
 `BookingRequested` → `event-service` reserves the seat and publishes

@@ -24,12 +24,26 @@ pub enum UserError {
     PaymentMethodRejected,
     #[error("payment provider unavailable: {0}")]
     PaymentProviderUnavailable(String),
-    #[error("repository error: {0}")]
-    Repository(String),
+    #[error("booking is recorded for a different user or event")]
+    BookingMismatch,
+    #[error("repository error: {message}")]
+    Repository {
+        message: String,
+        sqlstate: Option<String>,
+    },
     #[error("password hashing error: {0}")]
     Hashing(String),
     #[error("token error: {0}")]
     Token(String),
+}
+
+impl UserError {
+    pub fn repository(message: impl Into<String>) -> Self {
+        UserError::Repository {
+            message: message.into(),
+            sqlstate: None,
+        }
+    }
 }
 
 /// Outcome of an outbound charge against the payment provider

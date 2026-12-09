@@ -2,6 +2,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::discount::RejectionReason;
+
 pub const REASON_SEAT_UNAVAILABLE: &str = "seat_unavailable";
 pub const REASON_RESERVATION_TIMEOUT: &str = "reservation_timeout";
 pub const REASON_USER_CANCELLED: &str = "user_cancelled";
@@ -42,6 +44,7 @@ pub struct SeatReserved {
     pub booking_id: Uuid,
     pub ticketed_event_id: Uuid,
     pub seat_ids: Vec<Uuid>,
+    pub total_price_minor: Option<i64>,
     pub reserved_at: DateTime<Utc>,
 }
 
@@ -148,6 +151,84 @@ impl BookingCancelled {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StarRedemptionRequested {
+    pub event_id: Uuid,
+    pub booking_id: Uuid,
+    pub user_id: Uuid,
+    pub ticketed_event_id: Uuid,
+    pub stars: i64,
+    pub occurred_at: DateTime<Utc>,
+}
+
+impl StarRedemptionRequested {
+    pub fn new(
+        request_id: Uuid,
+        booking_id: Uuid,
+        user_id: Uuid,
+        ticketed_event_id: Uuid,
+        stars: i64,
+        occurred_at: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            event_id: request_id,
+            booking_id,
+            user_id,
+            ticketed_event_id,
+            stars,
+            occurred_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StarRedemptionWithdrawn {
+    pub event_id: Uuid,
+    pub booking_id: Uuid,
+    pub user_id: Uuid,
+    pub request_id: Uuid,
+    pub occurred_at: DateTime<Utc>,
+}
+
+impl StarRedemptionWithdrawn {
+    pub fn new(
+        booking_id: Uuid,
+        user_id: Uuid,
+        request_id: Uuid,
+        occurred_at: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            event_id: Uuid::new_v4(),
+            booking_id,
+            user_id,
+            request_id,
+            occurred_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StarsRedeemed {
+    pub event_id: Uuid,
+    pub booking_id: Uuid,
+    pub user_id: Uuid,
+    pub request_id: Uuid,
+    pub stars: i64,
+    pub discount_percent: i64,
+    pub occurred_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StarRedemptionRejected {
+    pub event_id: Uuid,
+    pub booking_id: Uuid,
+    pub user_id: Uuid,
+    pub request_id: Uuid,
+    pub stars: i64,
+    pub reason: RejectionReason,
+    pub occurred_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
 pub enum DomainEvent {
@@ -155,6 +236,8 @@ pub enum DomainEvent {
     BookingHeld(BookingHeld),
     BookingConfirmed(BookingConfirmed),
     BookingCancelled(BookingCancelled),
+    StarRedemptionRequested(StarRedemptionRequested),
+    StarRedemptionWithdrawn(StarRedemptionWithdrawn),
 }
 
 impl DomainEvent {
@@ -164,6 +247,8 @@ impl DomainEvent {
             DomainEvent::BookingHeld(e) => e.event_id,
             DomainEvent::BookingConfirmed(e) => e.event_id,
             DomainEvent::BookingCancelled(e) => e.event_id,
+            DomainEvent::StarRedemptionRequested(e) => e.event_id,
+            DomainEvent::StarRedemptionWithdrawn(e) => e.event_id,
         }
     }
 
@@ -173,6 +258,8 @@ impl DomainEvent {
             DomainEvent::BookingHeld(e) => e.booking_id,
             DomainEvent::BookingConfirmed(e) => e.booking_id,
             DomainEvent::BookingCancelled(e) => e.booking_id,
+            DomainEvent::StarRedemptionRequested(e) => e.booking_id,
+            DomainEvent::StarRedemptionWithdrawn(e) => e.booking_id,
         }
     }
 
@@ -182,6 +269,8 @@ impl DomainEvent {
             DomainEvent::BookingHeld(_) => "BookingHeld",
             DomainEvent::BookingConfirmed(_) => "BookingConfirmed",
             DomainEvent::BookingCancelled(_) => "BookingCancelled",
+            DomainEvent::StarRedemptionRequested(_) => "StarRedemptionRequested",
+            DomainEvent::StarRedemptionWithdrawn(_) => "StarRedemptionWithdrawn",
         }
     }
 
@@ -191,6 +280,8 @@ impl DomainEvent {
             DomainEvent::BookingHeld(_) => "booking",
             DomainEvent::BookingConfirmed(_) => "booking",
             DomainEvent::BookingCancelled(_) => "booking",
+            DomainEvent::StarRedemptionRequested(_) => "booking",
+            DomainEvent::StarRedemptionWithdrawn(_) => "booking",
         }
     }
 
@@ -207,6 +298,12 @@ impl DomainEvent {
             }
             DomainEvent::BookingCancelled(e) => {
                 serde_json::to_value(e).expect("BookingCancelled is serializable")
+            }
+            DomainEvent::StarRedemptionRequested(e) => {
+                serde_json::to_value(e).expect("StarRedemptionRequested is serializable")
+            }
+            DomainEvent::StarRedemptionWithdrawn(e) => {
+                serde_json::to_value(e).expect("StarRedemptionWithdrawn is serializable")
             }
         }
     }
@@ -269,6 +366,54 @@ mod tests {
             assert_eq!(event.aggregate_type(), "booking");
             assert_eq!(event.event_type(), event_type);
             assert_eq!(event.payload()["booking_id"], booking_id.to_string());
+        }
+    }
+
+    #[test]
+    fn membership_answers_are_parsed_by_field_and_a_rejection_must_carry_one_of_the_five_reasons() {
+        let (event_id, booking_id, user_id, request_id) = (
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        );
+        let answer = |reason: &str| {
+            serde_json::json!({
+                "event_id": event_id,
+                "booking_id": booking_id,
+                "user_id": user_id,
+                "request_id": request_id,
+                "stars": 20,
+                "reason": reason,
+                "occurred_at": "2030-05-01T12:00:00Z",
+            })
+        };
+
+        for reason in [
+            "invalid_amount",
+            "tier_limit",
+            "insufficient_stars",
+            "booking_closed",
+            "already_redeemed",
+        ] {
+            let parsed: StarRedemptionRejected = serde_json::from_value(answer(reason)).unwrap();
+            assert_eq!(parsed.reason.as_str(), reason);
+            assert_eq!((parsed.request_id, parsed.stars), (request_id, 20));
+        }
+        for reason in ["", "TierLimit", "the user is rude"] {
+            assert!(serde_json::from_value::<StarRedemptionRejected>(answer(reason)).is_err());
+        }
+
+        for percent in [25_i64, 5_000_000_000] {
+            let mut redeemed = answer("");
+            let fields = redeemed.as_object_mut().unwrap();
+            fields.remove("reason");
+            fields.insert("discount_percent".to_string(), percent.into());
+            let parsed: StarsRedeemed = serde_json::from_value(redeemed).unwrap();
+            assert_eq!(
+                (parsed.event_id, parsed.request_id, parsed.discount_percent),
+                (event_id, request_id, percent)
+            );
         }
     }
 
@@ -352,6 +497,39 @@ mod tests {
                 "requested_at",
                 "seat_ids",
                 "ticketed_event_id",
+                "user_id"
+            ]
+        );
+        let request_id = Uuid::new_v4();
+        let star_requested = StarRedemptionRequested::new(
+            request_id,
+            booking_id,
+            user_id,
+            ticketed_event_id,
+            20,
+            ts(),
+        );
+        let star_withdrawn = StarRedemptionWithdrawn::new(booking_id, user_id, request_id, ts());
+
+        assert_eq!(star_requested.event_id, request_id);
+        assert_eq!(
+            keys(DomainEvent::StarRedemptionRequested(star_requested)),
+            [
+                "booking_id",
+                "event_id",
+                "occurred_at",
+                "stars",
+                "ticketed_event_id",
+                "user_id"
+            ]
+        );
+        assert_eq!(
+            keys(DomainEvent::StarRedemptionWithdrawn(star_withdrawn)),
+            [
+                "booking_id",
+                "event_id",
+                "occurred_at",
+                "request_id",
                 "user_id"
             ]
         );

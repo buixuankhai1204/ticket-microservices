@@ -5,14 +5,15 @@ use std::sync::Arc;
 
 use chrono::{Months, NaiveDate, Utc};
 use common::{
-    jwt_keys, new_database, published_events, published_of, Account, Api, Charge, ScriptedEmail,
-    ScriptedPayment, TestDb, TestKeys, PASSWORD,
+    booking_event_payload, jwt_keys, new_database, published_events, published_of, Account, Api,
+    Charge, ScriptedEmail, ScriptedPayment, TestDb, TestKeys, PASSWORD,
 };
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::task::JoinHandle;
 use user_service::adapter::http::build_router;
+use user_service::adapter::messaging::kafka::{HandlerError, Parsed, SagaHandler};
 use user_service::adapter::security::JwtKeys;
 use user_service::app::{run_renewal_batch, App, AppConfig, Gateways};
 use user_service::domain::RenewalPolicy;
@@ -110,6 +111,43 @@ fn token_signed_with_the_public_key(user_id: Uuid) -> String {
 }
 
 impl TestApp {
+    async fn deliver(
+        &self,
+        event_type: &str,
+        event_id: Uuid,
+        payload: &Value,
+    ) -> Result<(), HandlerError> {
+        let handler = self.app.booking_stars_handler();
+        let bytes = serde_json::to_vec(payload).unwrap();
+        match handler.parse(event_type, Some(&event_id.to_string()), Some(&bytes)) {
+            Parsed::Event(event) => handler.handle(&event).await,
+            _ => panic!("{event_type} was not parsed into an event"),
+        }
+    }
+
+    async fn membership(&self, account: &Account) -> (Value, Vec<(String, i64)>) {
+        let (_, membership) = self
+            .api
+            .get("/api/v1/membership", Some(&account.token))
+            .await;
+        let (_, history) = self
+            .api
+            .get("/api/v1/membership/transactions", Some(&account.token))
+            .await;
+        let transactions = history["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| {
+                (
+                    t["kind"].as_str().unwrap().to_string(),
+                    t["stars"].as_i64().unwrap(),
+                )
+            })
+            .collect();
+        (membership, transactions)
+    }
+
     async fn due_subscription(&self, account: &Account) -> Value {
         let subscription = self.api.subscribe(&account.token).await;
         let id: Uuid = subscription["id"].as_str().unwrap().parse().unwrap();
@@ -812,4 +850,428 @@ async fn a_past_due_subscription_survives_an_outage_and_a_manual_retry_recovers_
     );
     assert_eq!(app.payment.requests().len(), 4);
     assert_eq!(app.retry(&owner, &due).await, 409);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_member_reads_their_tier_and_a_user_with_no_history_reads_as_bronze() {
+    let app = spawn_app().await;
+    let newcomer = app.api.signup().await;
+    let regular = app.api.signup().await;
+    sqlx::query("INSERT INTO memberships (user_id, balance, qualifying_stars) VALUES ($1, 20, 60)")
+        .bind(regular.id)
+        .execute(&app.db.pool)
+        .await
+        .unwrap();
+
+    for path in ["/api/v1/membership", "/api/v1/membership/transactions"] {
+        let (anonymous, _) = app.api.get(path, None).await;
+        let (forged, _) = app.api.get(path, Some("not.a.jwt")).await;
+        assert_eq!((anonymous, forged), (401, 401), "{path}");
+    }
+    let (status, fresh) = app
+        .api
+        .get("/api/v1/membership", Some(&newcomer.token))
+        .await;
+    assert_eq!(status, 200, "{fresh}");
+    assert_eq!(
+        fresh,
+        json!({
+            "tier": "bronze",
+            "balance": 0,
+            "qualifying_stars": 0,
+            "next_tier": { "tier": "silver", "stars_needed": 50 },
+            "max_discount_percent": 10,
+            "redeem_step": { "stars": 10, "percent": 5 }
+        })
+    );
+    let (status, silver) = app
+        .api
+        .get("/api/v1/membership", Some(&regular.token))
+        .await;
+    assert_eq!(status, 200, "{silver}");
+    assert_eq!(
+        silver,
+        json!({
+            "tier": "silver",
+            "balance": 20,
+            "qualifying_stars": 60,
+            "next_tier": { "tier": "gold", "stars_needed": 90 },
+            "max_discount_percent": 15,
+            "redeem_step": { "stars": 10, "percent": 5 }
+        })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn each_user_pages_through_only_their_own_star_history() {
+    let app = spawn_app().await;
+    let alice = app.api.signup().await;
+    let bob = app.api.signup().await;
+    for (user_id, rows) in [(alice.id, 21), (bob.id, 1)] {
+        sqlx::query(
+            "INSERT INTO star_transactions (user_id, booking_id, kind, stars, created_at) \
+             SELECT $1, gen_random_uuid(), 'earned', n, now() - make_interval(mins => $2 - n) \
+             FROM generate_series(1, $2) AS n",
+        )
+        .bind(user_id)
+        .bind(rows)
+        .execute(&app.db.pool)
+        .await
+        .unwrap();
+    }
+    let path = "/api/v1/membership/transactions";
+
+    let (status, first) = app.api.get(path, Some(&alice.token)).await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(
+        first["pagination"],
+        json!({ "limit": 20, "offset": 0, "total": 21, "has_more": true })
+    );
+    assert_eq!(first["data"].as_array().unwrap().len(), 20);
+    assert_eq!(first["data"][0]["stars"], 21);
+    assert_eq!(first["data"][0]["kind"], "earned");
+    assert_eq!(first["data"][0]["event_id"], Value::Null);
+    for field in ["id", "booking_id", "created_at"] {
+        assert!(first["data"][0][field].is_string(), "{field}: {first}");
+    }
+
+    let (_, last) = app
+        .api
+        .get(&format!("{path}?limit=500&offset=20"), Some(&alice.token))
+        .await;
+    assert_eq!(
+        last["pagination"],
+        json!({ "limit": 100, "offset": 20, "total": 21, "has_more": false })
+    );
+    assert_eq!(last["data"][0]["stars"], 1);
+
+    let (_, bobs) = app
+        .api
+        .get(&format!("{path}?user_id={}", alice.id), Some(&bob.token))
+        .await;
+    assert_eq!(bobs["pagination"]["total"], 1);
+
+    for query in ["limit=0", "offset=-1", "limit=abc"] {
+        let (status, _) = app
+            .api
+            .get(&format!("{path}?{query}"), Some(&alice.token))
+            .await;
+        assert_eq!(status, 400, "{query}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_first_confirmed_booking_grants_ten_stars_once_even_when_the_event_is_redelivered() {
+    let app = spawn_app().await;
+    let account = app.api.signup().await;
+    let payload = booking_event_payload(Uuid::new_v4(), account.id, Uuid::new_v4());
+    let event_id = Uuid::new_v4();
+
+    assert!(app
+        .deliver("BookingConfirmed", event_id, &payload)
+        .await
+        .is_ok());
+    assert!(app
+        .deliver("BookingConfirmed", event_id, &payload)
+        .await
+        .is_ok());
+
+    let (membership, transactions) = app.membership(&account).await;
+    assert_eq!(membership["balance"], 10);
+    assert_eq!(membership["qualifying_stars"], 10);
+    assert_eq!(transactions, vec![("earned".to_string(), 10)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn cancelling_both_bookings_for_one_event_revokes_its_stars_once_and_a_foreign_cancel_is_refused(
+) {
+    let app = spawn_app().await;
+    let account = app.api.signup().await;
+    let stranger = app.api.signup().await;
+    let ticketed_event_id = Uuid::new_v4();
+    let first = booking_event_payload(Uuid::new_v4(), account.id, ticketed_event_id);
+    let second = booking_event_payload(Uuid::new_v4(), account.id, ticketed_event_id);
+    for payload in [&first, &second] {
+        let result = app
+            .deliver("BookingConfirmed", Uuid::new_v4(), payload)
+            .await;
+        assert!(result.is_ok());
+    }
+    assert_eq!(app.membership(&account).await.0["balance"], 10);
+
+    let first_cancelled = app
+        .deliver("BookingCancelled", Uuid::new_v4(), &first)
+        .await;
+    assert!(first_cancelled.is_ok());
+    assert_eq!(app.membership(&account).await.0["balance"], 10);
+
+    let foreign = booking_event_payload(
+        second["booking_id"].as_str().unwrap().parse().unwrap(),
+        stranger.id,
+        ticketed_event_id,
+    );
+    let refused = app
+        .deliver("BookingCancelled", Uuid::new_v4(), &foreign)
+        .await;
+    assert!(matches!(refused, Err(HandlerError::Permanent(_))));
+    assert_eq!(app.membership(&account).await.0["balance"], 10);
+
+    let last_event = Uuid::new_v4();
+    for _ in 0..2 {
+        let result = app.deliver("BookingCancelled", last_event, &second).await;
+        assert!(result.is_ok());
+    }
+
+    let (membership, transactions) = app.membership(&account).await;
+    assert_eq!(membership["balance"], 0);
+    assert_eq!(membership["qualifying_stars"], 0);
+    assert_eq!(
+        transactions,
+        vec![("revoked".to_string(), -10), ("earned".to_string(), 10)]
+    );
+    assert_eq!(app.membership(&stranger).await.0["balance"], 0);
+}
+
+fn redemption_request(request_id: Uuid, booking_id: Uuid, user_id: Uuid, stars: i64) -> Value {
+    json!({
+        "event_id": request_id,
+        "booking_id": booking_id,
+        "user_id": user_id,
+        "ticketed_event_id": Uuid::new_v4(),
+        "stars": stars,
+        "occurred_at": "2030-05-01T12:00:00Z"
+    })
+}
+
+impl TestApp {
+    async fn earn_stars_from_bookings(&self, account: &Account, bookings: usize) {
+        for _ in 0..bookings {
+            let payload = booking_event_payload(Uuid::new_v4(), account.id, Uuid::new_v4());
+            let result = self
+                .deliver("BookingConfirmed", Uuid::new_v4(), &payload)
+                .await;
+            assert!(result.is_ok());
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_redemption_spends_the_stars_and_publishes_stars_redeemed_once_even_when_redelivered() {
+    let app = spawn_app().await;
+    let account = app.api.signup().await;
+    app.earn_stars_from_bookings(&account, 2).await;
+    let booking_id = Uuid::new_v4();
+    let request_id = Uuid::new_v4();
+    let request = redemption_request(request_id, booking_id, account.id, 20);
+
+    for _ in 0..2 {
+        let result = app
+            .deliver("StarRedemptionRequested", request_id, &request)
+            .await;
+        assert!(result.is_ok());
+    }
+
+    let (membership, transactions) = app.membership(&account).await;
+    assert_eq!(membership["balance"], 0);
+    assert_eq!(
+        transactions,
+        vec![
+            ("redeemed".to_string(), -20),
+            ("earned".to_string(), 10),
+            ("earned".to_string(), 10)
+        ]
+    );
+    let answers = published_of(&app.db.pool, "StarsRedeemed").await;
+    assert_eq!(answers.len(), 1);
+    assert_eq!(answers[0].aggregate_id, booking_id);
+    assert_eq!(answers[0].aggregate_type, "membership");
+    let payload = &answers[0].payload;
+    assert_eq!(payload["booking_id"], booking_id.to_string());
+    assert_eq!(payload["user_id"], account.id.to_string());
+    assert_eq!(payload["request_id"], request_id.to_string());
+    assert_eq!(payload["stars"], 20);
+    assert_eq!(payload["discount_percent"], 10);
+    assert!(payload["event_id"].is_string() && payload["occurred_at"].is_string());
+    assert_eq!(
+        published_of(&app.db.pool, "StarRedemptionRejected")
+            .await
+            .len(),
+        0
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_request_for_more_stars_than_the_balance_is_rejected_and_deducts_nothing() {
+    let app = spawn_app().await;
+    let account = app.api.signup().await;
+    app.earn_stars_from_bookings(&account, 1).await;
+    let booking_id = Uuid::new_v4();
+    let request_id = Uuid::new_v4();
+    let request = redemption_request(request_id, booking_id, account.id, 20);
+
+    let result = app
+        .deliver("StarRedemptionRequested", request_id, &request)
+        .await;
+
+    assert!(result.is_ok());
+    let (membership, transactions) = app.membership(&account).await;
+    assert_eq!(membership["balance"], 10);
+    assert_eq!(transactions, vec![("earned".to_string(), 10)]);
+    let answers = published_of(&app.db.pool, "StarRedemptionRejected").await;
+    assert_eq!(answers.len(), 1);
+    assert_eq!(answers[0].aggregate_id, booking_id);
+    assert_eq!(answers[0].aggregate_type, "membership");
+    assert_eq!(answers[0].payload["reason"], "insufficient_stars");
+    assert_eq!(answers[0].payload["request_id"], request_id.to_string());
+    assert_eq!(answers[0].payload["user_id"], account.id.to_string());
+    assert_eq!(answers[0].payload["stars"], 20);
+    assert_eq!(published_of(&app.db.pool, "StarsRedeemed").await.len(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_request_for_a_cancelled_booking_deducts_nothing_and_one_for_another_users_booking_is_dead_lettered(
+) {
+    let app = spawn_app().await;
+    let account = app.api.signup().await;
+    let stranger = app.api.signup().await;
+    app.earn_stars_from_bookings(&account, 1).await;
+    let booking = booking_event_payload(Uuid::new_v4(), account.id, Uuid::new_v4());
+    let booking_id: Uuid = booking["booking_id"].as_str().unwrap().parse().unwrap();
+    for event_type in ["BookingConfirmed", "BookingCancelled"] {
+        let result = app.deliver(event_type, Uuid::new_v4(), &booking).await;
+        assert!(result.is_ok());
+    }
+    assert_eq!(app.membership(&account).await.0["balance"], 10);
+
+    let late_id = Uuid::new_v4();
+    let late = redemption_request(late_id, booking_id, account.id, 10);
+    let result = app.deliver("StarRedemptionRequested", late_id, &late).await;
+    assert!(result.is_ok());
+
+    let foreign_id = Uuid::new_v4();
+    let foreign = redemption_request(foreign_id, booking_id, stranger.id, 10);
+    let refused = app
+        .deliver("StarRedemptionRequested", foreign_id, &foreign)
+        .await;
+    assert!(matches!(refused, Err(HandlerError::Permanent(_))));
+
+    assert_eq!(app.membership(&account).await.0["balance"], 10);
+    assert_eq!(app.membership(&stranger).await.0["balance"], 0);
+    let answers = published_of(&app.db.pool, "StarRedemptionRejected").await;
+    assert_eq!(answers.len(), 1);
+    assert_eq!(answers[0].aggregate_id, booking_id);
+    assert_eq!(answers[0].payload["reason"], "booking_closed");
+    assert_eq!(answers[0].payload["request_id"], late_id.to_string());
+    assert_eq!(published_of(&app.db.pool, "StarsRedeemed").await.len(), 0);
+}
+
+fn redemption_withdrawal(request_id: Uuid, booking_id: Uuid, user_id: Uuid) -> Value {
+    json!({
+        "event_id": Uuid::new_v4(),
+        "booking_id": booking_id,
+        "user_id": user_id,
+        "request_id": request_id,
+        "occurred_at": "2030-05-01T12:00:00Z"
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_withdrawal_and_a_cancellation_each_refund_the_redeemed_stars_once_in_either_order() {
+    let app = spawn_app().await;
+    let account = app.api.signup().await;
+    app.earn_stars_from_bookings(&account, 4).await;
+    let withdrawn_booking = Uuid::new_v4();
+    let withdrawn_request = Uuid::new_v4();
+    let cancelled = booking_event_payload(Uuid::new_v4(), account.id, Uuid::new_v4());
+    let cancelled_booking: Uuid = cancelled["booking_id"].as_str().unwrap().parse().unwrap();
+    let cancelled_request = Uuid::new_v4();
+    for (request_id, booking_id) in [
+        (withdrawn_request, withdrawn_booking),
+        (cancelled_request, cancelled_booking),
+    ] {
+        let request = redemption_request(request_id, booking_id, account.id, 20);
+        let result = app
+            .deliver("StarRedemptionRequested", request_id, &request)
+            .await;
+        assert!(result.is_ok());
+    }
+    assert_eq!(app.membership(&account).await.0["balance"], 0);
+
+    let withdrawal = redemption_withdrawal(withdrawn_request, withdrawn_booking, account.id);
+    let cancellation_id = Uuid::new_v4();
+    for _ in 0..2 {
+        let result = app
+            .deliver("StarRedemptionWithdrawn", Uuid::new_v4(), &withdrawal)
+            .await;
+        assert!(result.is_ok());
+        let result = app
+            .deliver("BookingCancelled", cancellation_id, &cancelled)
+            .await;
+        assert!(result.is_ok());
+    }
+    let late_withdrawal = redemption_withdrawal(cancelled_request, cancelled_booking, account.id);
+    let result = app
+        .deliver("StarRedemptionWithdrawn", Uuid::new_v4(), &late_withdrawal)
+        .await;
+    assert!(result.is_ok());
+    let late_cancellation = booking_event_payload(withdrawn_booking, account.id, Uuid::new_v4());
+    let result = app
+        .deliver("BookingCancelled", Uuid::new_v4(), &late_cancellation)
+        .await;
+    assert!(result.is_ok());
+
+    let (membership, transactions) = app.membership(&account).await;
+    assert_eq!(membership["balance"], 40);
+    assert_eq!(membership["qualifying_stars"], 40);
+    let refunds: Vec<_> = transactions
+        .iter()
+        .filter(|(kind, _)| kind == "refunded")
+        .collect();
+    assert_eq!(refunds.len(), 2);
+    assert!(refunds.iter().all(|(_, stars)| *stars == 20));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_request_processed_after_its_withdrawal_deducts_nothing_and_a_foreign_withdrawal_is_refused(
+) {
+    let app = spawn_app().await;
+    let account = app.api.signup().await;
+    let stranger = app.api.signup().await;
+    app.earn_stars_from_bookings(&account, 2).await;
+    let (booking_id, request_id) = (Uuid::new_v4(), Uuid::new_v4());
+
+    let withdrawal = redemption_withdrawal(request_id, booking_id, account.id);
+    let result = app
+        .deliver("StarRedemptionWithdrawn", Uuid::new_v4(), &withdrawal)
+        .await;
+    assert!(result.is_ok());
+    let request = redemption_request(request_id, booking_id, account.id, 20);
+    let result = app
+        .deliver("StarRedemptionRequested", request_id, &request)
+        .await;
+    assert!(result.is_ok());
+
+    assert_eq!(app.membership(&account).await.0["balance"], 20);
+    assert_eq!(published_of(&app.db.pool, "StarsRedeemed").await.len(), 0);
+    assert_eq!(
+        published_of(&app.db.pool, "StarRedemptionRejected")
+            .await
+            .len(),
+        0
+    );
+
+    let foreign = redemption_withdrawal(request_id, booking_id, stranger.id);
+    let refused = app
+        .deliver("StarRedemptionWithdrawn", Uuid::new_v4(), &foreign)
+        .await;
+    assert!(matches!(refused, Err(HandlerError::Permanent(_))));
 }

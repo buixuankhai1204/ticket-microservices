@@ -45,16 +45,17 @@ func expectUpcomingEvent(repo *MockRepository) {
 	repo.EXPECT().GetEvent(gomock.Any(), gomock.Any(), gomock.Any()).Return(upcomingEvent(), nil)
 }
 
-func outboxOf(eventType string, bookingID uuid.UUID) gomock.Matcher {
-	return gomock.Cond(func(ev domain.OutboxEvent) bool {
-		return ev.EventType() == eventType && ev.AggregateID() == bookingID
-	})
-}
-
 func failureWith(reason string, bookingID uuid.UUID) gomock.Matcher {
 	return gomock.Cond(func(ev domain.OutboxEvent) bool {
 		failed, ok := ev.(domain.SeatReservationFailedEvent)
 		return ok && failed.Reason == reason && failed.BookingID == bookingID
+	})
+}
+
+func reservedTotalling(totalPriceMinor int64, bookingID uuid.UUID) gomock.Matcher {
+	return gomock.Cond(func(ev domain.OutboxEvent) bool {
+		reserved, ok := ev.(domain.SeatReservedEvent)
+		return ok && reserved.TotalPriceMinor == totalPriceMinor && reserved.BookingID == bookingID
 	})
 }
 
@@ -63,16 +64,18 @@ func TestFreeSeatsAreHeldAndTheOutcomeIsPublishedInTheSameTransaction(t *testing
 	repo := NewMockRepository(gomock.NewController(t))
 	db := &FakeDB{}
 	ctx := gomock.Any()
+	seats := r.seats(domain.SeatAvailable, domain.SeatAvailable)
+	seats[0].PriceMinor, seats[1].PriceMinor = 5000, 12550
 	gomock.InOrder(
 		repo.EXPECT().MarkEventProcessed(ctx, inTx(db), r.request.ID).Return(false, nil),
 		repo.EXPECT().GetEvent(ctx, inTx(db), r.request.TicketedEventID).Return(upcomingEvent(), nil),
 		repo.EXPECT().LockSeatsForReservation(ctx, inTx(db), r.request.TicketedEventID, r.seatIDs).
-			Return(r.seats(domain.SeatAvailable, domain.SeatAvailable), nil),
+			Return(seats, nil),
 		repo.EXPECT().CreateSeatReservation(ctx, inTx(db), domain.SeatReservation{
 			BookingID: r.request.BookingID, EventID: r.request.TicketedEventID, SeatIDs: r.seatIDs, Status: domain.ReservationHeld,
 		}).Return(true, nil),
 		repo.EXPECT().UpdateSeatsStatus(ctx, inTx(db), r.seatIDs, domain.SeatReserved).Return(nil),
-		repo.EXPECT().WriteOutbox(ctx, inTx(db), outboxOf("SeatReserved", r.request.BookingID)).Return(nil),
+		repo.EXPECT().WriteOutbox(ctx, inTx(db), reservedTotalling(17550, r.request.BookingID)).Return(nil),
 	)
 
 	already, err := usecase.NewReserveSeatUseCase(db, repo).Execute(context.Background(), r.request)

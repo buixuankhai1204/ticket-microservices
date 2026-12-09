@@ -44,8 +44,12 @@ impl HoldBookingUseCase {
 
         if booking.status == BookingStatus::Pending {
             booking.hold(now, self.hold_ttl)?;
+            booking.subtotal_minor = ev.total_price_minor;
             self.booking_repository
                 .update_status(&mut tx, &booking)
+                .await?;
+            self.booking_repository
+                .update_pricing(&mut tx, &booking)
                 .await?;
             if let Some(hold_expires_at) = booking.hold_expires_at {
                 let held = DomainEvent::BookingHeld(BookingHeld::new(
@@ -90,6 +94,7 @@ mod tests {
             booking_id: booking.id,
             ticketed_event_id: booking.event_id,
             seat_ids: booking.seat_ids.clone(),
+            total_price_minor: Some(12_550),
             reserved_at: Utc::now(),
         }
     }
@@ -143,6 +148,11 @@ mod tests {
             outcome(fail_at, "update_status", ())
         });
         let j = journal.clone();
+        repo.expect_update_pricing().returning(move |_, _| {
+            j.note("update_pricing");
+            outcome(fail_at, "update_pricing", ())
+        });
+        let j = journal.clone();
         repo.expect_write_outbox().returning(move |_, _| {
             j.note("write_outbox");
             outcome(fail_at, "write_outbox", ())
@@ -151,7 +161,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn seat_reserved_holds_a_pending_booking_and_announces_the_hold_before_committing() {
+    async fn seat_reserved_holds_and_prices_a_pending_booking_and_announces_it_before_committing() {
         let journal = Journal::default();
         let booking = pending_booking();
         let ev = seat_reserved(&booking);
@@ -188,6 +198,14 @@ mod tests {
                 Ok(())
             });
         let j = journal.clone();
+        repo.expect_update_pricing()
+            .withf(move |_, b| b.id == booking_id && b.subtotal_minor == Some(12_550))
+            .times(1)
+            .returning(move |_, _| {
+                j.note("update_pricing");
+                Ok(())
+            });
+        let j = journal.clone();
         repo.expect_write_outbox()
             .withf(move |_, event| {
                 matches!(event, DomainEvent::BookingHeld(held)
@@ -214,10 +232,37 @@ mod tests {
                 "mark_processed",
                 "find_for_update",
                 "update_status",
+                "update_pricing",
                 "write_outbox",
                 "commit"
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_seat_reserved_without_a_total_holds_the_booking_unpriced() {
+        let journal = Journal::default();
+        let booking = pending_booking();
+        let ev = SeatReserved {
+            total_price_minor: None,
+            ..seat_reserved(&booking)
+        };
+        let mut repo = MockBookingRepository::new();
+        repo.expect_mark_processed().returning(|_, _| Ok(false));
+        repo.expect_find_for_update()
+            .returning(move |_, _| Ok(booking.clone()));
+        repo.expect_update_status().returning(|_, _| Ok(()));
+        repo.expect_update_pricing()
+            .withf(|_, b| b.status == BookingStatus::Held && b.subtotal_minor.is_none())
+            .times(1)
+            .returning(|_, _| Ok(()));
+        repo.expect_write_outbox().returning(|_, _| Ok(()));
+        let use_case = holding_for_ten_minutes(&journal, repo);
+
+        let already = use_case.execute(&ev).await.unwrap();
+
+        assert!(!already);
+        assert!(journal.committed());
     }
 
     #[tokio::test]
@@ -269,6 +314,7 @@ mod tests {
             "mark_processed",
             "find_for_update",
             "update_status",
+            "update_pricing",
             "write_outbox",
         ] {
             let journal = Journal::default();

@@ -78,6 +78,10 @@ services:
         kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
           --topic ${KAFKA_BOOKING_EVENTS_TOPIC:-booking.events}.dlq --partitions 1 --replication-factor 1
         kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+          --topic ${KAFKA_MEMBERSHIP_EVENTS_TOPIC:-membership.events} --partitions 3 --replication-factor 1
+        kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+          --topic ${KAFKA_MEMBERSHIP_EVENTS_TOPIC:-membership.events}.dlq --partitions 1 --replication-factor 1
+        kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
           --topic ${KAFKA_SEAT_RESERVATION_EVENTS_TOPIC:-seat_reservation.events} --partitions 3 --replication-factor 1
         kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
           --topic ${KAFKA_SEAT_RESERVATION_EVENTS_TOPIC:-seat_reservation.events}.dlq --partitions 1 --replication-factor 1
@@ -217,18 +221,23 @@ services:
       JWT_ISSUER: ${JWT_ISSUER:-user-service}
       DB_MAX_CONNECTIONS: ${USER_DB_MAX_CONNECTIONS:-10}
       USER_ADMIN_USER_IDS: ${USER_ADMIN_USER_IDS:-}
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_BOOKING_EVENTS_TOPIC: ${KAFKA_BOOKING_EVENTS_TOPIC:-booking.events}
+      KAFKA_CONSUMER_MAX_ATTEMPTS: ${KAFKA_CONSUMER_MAX_ATTEMPTS:-20}
     volumes:
       - jwt_private_key:/run/jwt-private:ro
       - jwt_public_key:/run/jwt-public:ro
     ports:
         - "${HOST_BIND_IP:-127.0.0.1}:${USER_SERVICE_HOST_PORT:-8081}:8081"
-    # No Kafka dependency any more: user-service publishes UserCreated purely by
-    # writing outbox_events; the Debezium connector (kafka-connect) does the rest.
     depends_on:
       jwt-keys:
         condition: service_completed_successfully
       postgres-user:
         condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     networks:
       - ticket-network
 
@@ -405,6 +414,7 @@ services:
       JWT_ISSUER: ${JWT_ISSUER:-user-service}
       KAFKA_BROKERS: kafka:9092
       KAFKA_SEAT_RESERVATION_EVENTS_TOPIC: ${KAFKA_SEAT_RESERVATION_EVENTS_TOPIC:-seat_reservation.events}
+      KAFKA_MEMBERSHIP_EVENTS_TOPIC: ${KAFKA_MEMBERSHIP_EVENTS_TOPIC:-membership.events}
       KAFKA_CONSUMER_MAX_ATTEMPTS: ${KAFKA_CONSUMER_MAX_ATTEMPTS:-20}
       BOOKING_PENDING_TIMEOUT: ${BOOKING_PENDING_TIMEOUT:-120}
       BOOKING_REAPER_INTERVAL: ${BOOKING_REAPER_INTERVAL:-30}

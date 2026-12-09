@@ -6,7 +6,7 @@ use super::postgres::publish_through_outbox;
 use crate::domain::{
     BillingInterval, DomainEvent, Pagination, Plan, Subscription, SubscriptionStatus, UserError,
 };
-use crate::platform::port::{SubscriptionRepository, Tx};
+use crate::platform::port::{database_error, SubscriptionRepository, Tx};
 
 #[derive(Default)]
 pub struct PostgresSubscriptionRepository;
@@ -15,10 +15,6 @@ impl PostgresSubscriptionRepository {
     pub fn new() -> Self {
         Self
     }
-}
-
-fn repo_err(e: sqlx::Error) -> UserError {
-    UserError::Repository(e.to_string())
 }
 
 const SUBSCRIPTION_COLS: &str = "id, user_id, plan_id, status, current_period_end, \
@@ -82,7 +78,7 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
         .bind(subscription.updated_at)
         .execute(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         Ok(())
     }
@@ -102,7 +98,7 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
         .bind(billing_interval.as_str())
         .fetch_optional(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         Ok(row.map(|(price_minor, currency)| Plan {
             code: code.to_string(),
@@ -126,7 +122,7 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
         .bind(user_id)
         .fetch_optional(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         row.ok_or(UserError::NotFound)?.try_into()
     }
@@ -143,7 +139,7 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
                 .bind(user_id)
                 .fetch_one(&mut *conn)
                 .await
-                .map_err(repo_err)?;
+                .map_err(database_error)?;
 
         let rows = sqlx::query_as::<_, SubscriptionRow>(&format!(
             "SELECT {SUBSCRIPTION_COLS} FROM subscriptions WHERE user_id = $1 \
@@ -154,7 +150,7 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
         .bind(pagination.offset)
         .fetch_all(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         let subscriptions = rows
             .into_iter()
@@ -172,7 +168,7 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
         .bind(id)
         .fetch_optional(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         row.ok_or(UserError::NotFound)?.try_into()
     }
@@ -193,7 +189,7 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
         .bind(new_period_end)
         .execute(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         Ok(())
     }
@@ -210,7 +206,7 @@ impl SubscriptionRepository for PostgresSubscriptionRepository {
             .bind(status.as_str())
             .execute(&mut *conn)
             .await
-            .map_err(repo_err)?;
+            .map_err(database_error)?;
 
         Ok(())
     }

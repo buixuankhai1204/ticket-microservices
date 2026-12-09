@@ -344,12 +344,25 @@ pub async fn produce(
     payload: Option<&[u8]>,
     event_type: Option<&str>,
 ) {
+    let headers: Vec<(&str, &str)> = event_type
+        .map(|event_type| vec![("event_type", event_type)])
+        .unwrap_or_default();
+    produce_with_headers(brokers, topic, key, payload, &headers).await
+}
+
+pub async fn produce_with_headers(
+    brokers: &str,
+    topic: &str,
+    key: &str,
+    payload: Option<&[u8]>,
+    header_pairs: &[(&str, &str)],
+) {
     let producer: FutureProducer = client_config(brokers).create().unwrap();
     let mut headers = OwnedHeaders::new();
-    if let Some(event_type) = event_type {
+    for (name, value) in header_pairs {
         headers = headers.insert(Header {
-            key: "event_type",
-            value: Some(event_type),
+            key: name,
+            value: Some(*value),
         });
     }
     let mut record = FutureRecord::to(topic).key(key).headers(headers);
@@ -669,5 +682,34 @@ pub fn seat_reservation_failed(booking_id: &str, ticketed_event_id: Uuid, reason
         "seat_ids": [Uuid::new_v4()],
         "reason": reason,
         "failed_at": chrono::Utc::now(),
+    })
+}
+
+pub fn stars_redeemed(booking_id: &str, user_id: Uuid, request_id: Uuid, percent: i64) -> Value {
+    json!({
+        "event_id": Uuid::new_v4(),
+        "booking_id": booking_id,
+        "user_id": user_id,
+        "request_id": request_id,
+        "stars": 20,
+        "discount_percent": percent,
+        "occurred_at": chrono::Utc::now(),
+    })
+}
+
+pub fn star_redemption_rejected(
+    booking_id: &str,
+    user_id: Uuid,
+    request_id: Uuid,
+    reason: &str,
+) -> Value {
+    json!({
+        "event_id": Uuid::new_v4(),
+        "booking_id": booking_id,
+        "user_id": user_id,
+        "request_id": request_id,
+        "stars": 20,
+        "reason": reason,
+        "occurred_at": chrono::Utc::now(),
     })
 }

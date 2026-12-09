@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
+import { emptyMembershipHandlers } from '@/features/membership/testing/membership';
 import { sessionStore } from '@/shared/session/sessionStore';
 import { server } from '@/shared/testing/server';
 import { TEST_USER_ID, testToken } from '@/shared/testing/token';
@@ -14,6 +15,7 @@ describe('protected pages', () => {
       http.get('*/api/v1/users/:id', () =>
         HttpResponse.json({ id: TEST_USER_ID, email: 'ana@example.com' }),
       ),
+      ...emptyMembershipHandlers(),
     );
     const { router } = renderApp('/profile');
     const user = userEvent.setup();

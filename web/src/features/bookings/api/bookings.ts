@@ -1,6 +1,16 @@
 import { z } from 'zod';
 import { request } from '@/shared/api/http';
 
+export const discountSchema = z.object({
+  status: z.enum(['pending', 'applied', 'rejected']),
+  stars: z.number().int(),
+  percent: z.number().int().nullish(),
+  discount_minor: z.number().int().nullish(),
+  reason: z.string().nullish(),
+});
+
+export type Discount = z.infer<typeof discountSchema>;
+
 export const bookingSchema = z.object({
   id: z.string(),
   event_id: z.string(),
@@ -9,6 +19,9 @@ export const bookingSchema = z.object({
   failure_reason: z.string().nullish(),
   hold_expires_at: z.string().nullish(),
   hold_seconds_remaining: z.number().nullish(),
+  subtotal_minor: z.number().int().nullish(),
+  total_minor: z.number().int().nullish(),
+  discount: discountSchema.nullish(),
   created_at: z.string(),
 });
 
@@ -49,6 +62,21 @@ export function confirmBooking(bookingId: string) {
 export function cancelBooking(bookingId: string) {
   return request(`/bookings/${encodeURIComponent(bookingId)}/cancel`, {
     method: 'POST',
+    schema: bookingSchema,
+  });
+}
+
+export function requestDiscount(bookingId: string, stars: number) {
+  return request(`/bookings/${encodeURIComponent(bookingId)}/discount`, {
+    method: 'POST',
+    body: { stars },
+    schema: bookingSchema,
+  });
+}
+
+export function removeDiscount(bookingId: string) {
+  return request(`/bookings/${encodeURIComponent(bookingId)}/discount`, {
+    method: 'DELETE',
     schema: bookingSchema,
   });
 }

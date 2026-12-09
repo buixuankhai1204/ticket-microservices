@@ -50,6 +50,7 @@ export function HeldBooking({
     },
   });
   const expired = remaining === 0;
+  const discountPending = booking.discount?.status === 'pending';
 
   return (
     <div className="flex flex-col items-start gap-3">
@@ -75,11 +76,16 @@ export function HeldBooking({
         />
       )}
       <Button
-        disabled={expired || confirm.isPending}
+        disabled={expired || confirm.isPending || discountPending}
         onClick={() => confirm.mutate(booking.id)}
       >
         {confirm.isPending ? 'Confirming…' : 'Confirm booking'}
       </Button>
+      {discountPending && !expired && (
+        <p className="text-sm text-slate-700">
+          Confirm opens once your stars are applied.
+        </p>
+      )}
     </div>
   );
 }

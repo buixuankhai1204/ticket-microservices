@@ -69,6 +69,7 @@ Ports are the ones inside the Docker network; see
 Event catalogs, failure paths and compensations:
 [seat reservation](docs/sagas/seat-reservation.md),
 [product order](docs/sagas/product-order.md),
+[membership discount](docs/sagas/membership-discount.md),
 [subscription renewal](docs/sagas/renewal-subscriptions.md).
 
 ## How AI is applied

@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod kafka;
+
 use std::collections::VecDeque;
 use std::future::Future;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -206,6 +208,17 @@ where
         assert!(Instant::now() < deadline, "timed out waiting for condition");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+}
+
+pub fn booking_event_payload(booking_id: Uuid, user_id: Uuid, ticketed_event_id: Uuid) -> Value {
+    json!({
+        "event_id": Uuid::new_v4(),
+        "booking_id": booking_id,
+        "user_id": user_id,
+        "ticketed_event_id": ticketed_event_id,
+        "seat_ids": [Uuid::new_v4()],
+        "occurred_at": "2030-05-01T12:00:00Z"
+    })
 }
 
 pub fn unique_email() -> String {
