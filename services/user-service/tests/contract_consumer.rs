@@ -8,7 +8,7 @@ use user_service::adapter::payment::HttpPaymentGateway;
 use user_service::domain::{
     ChargeRequest, DunningEmail, EmailGateway, PaymentError, PaymentGateway, PaymentMethodError,
 };
-use user_service::usecase::BookingStarEvent;
+use user_service::usecase::{BookingStarEvent, RedeemStarsInput};
 use uuid::Uuid;
 
 const PACT_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/pacts");
@@ -390,5 +390,51 @@ fn booking_outcomes_from_the_booking_service_are_understood_by_the_star_consumer
             Parsed::Skip => panic!("{event_type} was skipped by the consumer"),
             Parsed::Poison(reason) => panic!("{event_type} is poison to the consumer: {reason}"),
         }
+    }
+}
+
+#[test]
+fn a_star_redemption_request_from_the_booking_service_is_understood_by_the_star_consumer() {
+    std::env::set_var("PACT_DO_NOT_TRACK", "true");
+    let mut pact = PactBuilder::new_v4("user-service", "booking-service");
+    pact.with_output_dir(PACT_DIR).message_interaction(
+        "a buyer asked to spend stars on a held booking",
+        |mut i| {
+            i.given("a held booking has a pending star discount");
+            i.metadata("contentType", "application/json");
+            i.metadata("event_type", "StarRedemptionRequested");
+            i.metadata("event_id", EVENT_ID);
+            i.metadata("topic", "booking.events");
+            i.json_body(json_pattern!({
+                "event_id": term!(UUID_PATTERN, EVENT_ID),
+                "booking_id": term!(UUID_PATTERN, BOOKING_ID),
+                "user_id": term!(UUID_PATTERN, USER_ID),
+                "ticketed_event_id": term!(UUID_PATTERN, TICKETED_EVENT_ID),
+                "stars": like!(20),
+                "occurred_at": term!(TIMESTAMP_PATTERN, "2030-05-01T12:00:00Z")
+            }));
+            i
+        },
+    );
+    let message = pact.messages().next().unwrap();
+    let event_type = message.contents.metadata["event_type"].as_str().unwrap();
+    let event_id = message.contents.metadata["event_id"].as_str().unwrap();
+    let body = message.contents.contents.value().unwrap();
+
+    match parse_booking_event(event_type, Some(event_id), Some(&body)) {
+        Parsed::Event(BookingStarCommand::Redeem(input)) => assert_eq!(
+            input,
+            RedeemStarsInput {
+                event_id: Uuid::parse_str(EVENT_ID).unwrap(),
+                request_id: Uuid::parse_str(EVENT_ID).unwrap(),
+                booking_id: Uuid::parse_str(BOOKING_ID).unwrap(),
+                user_id: Uuid::parse_str(USER_ID).unwrap(),
+                ticketed_event_id: Uuid::parse_str(TICKETED_EVENT_ID).unwrap(),
+                stars: 20,
+            }
+        ),
+        Parsed::Event(_) => panic!("{event_type} drove the wrong star command"),
+        Parsed::Skip => panic!("{event_type} was skipped by the consumer"),
+        Parsed::Poison(reason) => panic!("{event_type} is poison to the consumer: {reason}"),
     }
 }

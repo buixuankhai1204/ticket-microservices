@@ -221,6 +221,91 @@
         }
       ],
       "type": "Asynchronous/Messages"
+    },
+    {
+      "contents": {
+        "content": {
+          "booking_id": "3f2b8c1e-5a47-4d0e-9a52-1c6f0e7d2b90",
+          "event_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "occurred_at": "2030-05-01T12:00:00Z",
+          "stars": 20,
+          "ticketed_event_id": "0d6f4b1a-93c2-4e55-8f3a-2b7c5d9e1a44",
+          "user_id": "9c1d0a64-7e1b-4f55-8f0a-2b6f3d4e5a61"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a buyer asked to spend stars on a held booking",
+      "matchingRules": {
+        "body": {
+          "$.booking_id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            ]
+          },
+          "$.event_id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            ]
+          },
+          "$.occurred_at": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+              }
+            ]
+          },
+          "$.stars": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.ticketed_event_id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            ]
+          },
+          "$.user_id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json",
+        "event_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "event_type": "StarRedemptionRequested",
+        "topic": "booking.events"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a held booking has a pending star discount"
+        }
+      ],
+      "type": "Asynchronous/Messages"
     }
   ],
   "metadata": {

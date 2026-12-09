@@ -6,7 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Four services exist besides `product-service`: `user-service` (Rust/axum — register, login, profile, list; publishes
 `UserCreated` + `UserLoggedIn` through the outbox; consumes `booking.events` in group `user-service-booking-events` to
-earn and revoke membership stars), `event-service` (Go — events + seat reads,
+earn and revoke membership stars and to decide star redemptions, answering `StarsRedeemed` / `StarRedemptionRejected` on
+`membership.events` through the outbox), `event-service` (Go — events + seat reads,
 paginated; reserves seats for the saga), `booking-service` (Rust/axum — creates a pending
 booking, then holds or cancels it from `SeatReserved` / `SeatReservationFailed`, lets the owner
 confirm a held one within 10 minutes, reaps stale pending ones and expired holds, lets the owner cancel, and caps one user at 10 seats per event), and `analytics-service` (Go — consumes `user.events` into read models). Each has
@@ -367,6 +368,15 @@ with the `Repository` port in `internal/platform/port/`.
 order and stock change, and reacts to `BookingConfirmed` / `BookingCancelled` (monotonic `booking_refs`, so
 `cancelled` always wins). analytics-service consumes the two order events with one group per event type and
 a commutative upsert, so either arrival order converges.
+
+The membership-discount saga (`docs/sagas/membership-discount.md`): `booking-service` records a `pending` discount
+on a held booking and publishes `StarRedemptionRequested` on `booking.events`; `user-service` (the only writer of star
+balances) decides it in one transaction and answers `StarsRedeemed` or `StarRedemptionRejected` on `membership.events`
+(`aggregate_type = "membership"`, key `booking_id`, routed by the existing `user-service-outbox` connector, topic and DLQ
+created in `kafka-init`). Its compensation is `StarRedemptionWithdrawn` or `BookingCancelled`, which refund the stars
+once; the request id is the event id, and a request that arrives after its withdrawal or the booking's end deducts
+nothing. The user-service consumer's one group handles four `booking.events` types, so the per-booking order of the
+partition holds. The booking-service side that applies the answer, and the refunds, are still being built.
 
 The seat-reservation saga (`docs/sagas/seat-reservation.md`): `booking-service` publishes
 `BookingRequested` → `event-service` reserves the seat and publishes

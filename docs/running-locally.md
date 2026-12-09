@@ -179,13 +179,16 @@ curl -s "http://localhost:8083/connectors?expand=status" \
 ```
 
 Follow a topic (`user.events`, `booking.events`, `seat_reservation.events`,
-`subscription.events`, `product_order.events`, or any of them with `.dlq`):
+`subscription.events`, `product_order.events`, `membership.events`, or any of them with `.dlq`):
 
 ```bash
 docker compose exec kafka kafka-console-consumer.sh \
   --bootstrap-server localhost:9092 --topic booking.events --from-beginning \
   --property print.headers=true
 ```
+
+`kafka-init` runs once, so a stack that was started before `membership.events` existed needs
+`docker compose up kafka-init` to create it and its `.dlq` topic.
 
 Read one service's logs:
 
