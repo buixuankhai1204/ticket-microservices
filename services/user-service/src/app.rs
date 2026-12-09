@@ -5,6 +5,7 @@ use chrono::Duration;
 use uuid::Uuid;
 
 use crate::adapter::http::AppState;
+use crate::adapter::repository::membership_postgres::PostgresMembershipRepository;
 use crate::adapter::repository::postgres::PostgresUserRepository;
 use crate::adapter::repository::renewal_attempt_postgres::PostgresRenewalAttemptRepository;
 use crate::adapter::repository::subscription_postgres::PostgresSubscriptionRepository;
@@ -12,12 +13,14 @@ use crate::adapter::security::{Argon2PasswordHasher, JwtKeys, JwtTokenIssuer};
 use crate::domain::{EmailGateway, PasswordHasher, PaymentGateway, RenewalPolicy, TokenIssuer};
 use crate::platform::db::DbPool;
 use crate::platform::port::{
-    PgTransactor, RenewalAttemptRepository, SubscriptionRepository, Transactor, UserRepository,
+    MembershipRepository, PgTransactor, RenewalAttemptRepository, SubscriptionRepository,
+    Transactor, UserRepository,
 };
 use crate::usecase::{
-    CreateSubscriptionUseCase, EnqueueDueRenewalsUseCase, GetSubscriptionUseCase,
-    GetUserProfileUseCase, ListSubscriptionsUseCase, ListUsersUseCase, LoginUserUseCase,
-    ProcessOutcome, ProcessRenewalAttemptUseCase, RegisterUserUseCase, RetryRenewalNowUseCase,
+    CreateSubscriptionUseCase, EnqueueDueRenewalsUseCase, GetMembershipUseCase,
+    GetSubscriptionUseCase, GetUserProfileUseCase, ListStarTransactionsUseCase,
+    ListSubscriptionsUseCase, ListUsersUseCase, LoginUserUseCase, ProcessOutcome,
+    ProcessRenewalAttemptUseCase, RegisterUserUseCase, RetryRenewalNowUseCase,
     SendDunningEmailUseCase,
 };
 
@@ -51,6 +54,8 @@ impl App {
             Arc::new(PostgresSubscriptionRepository::new());
         let renewal_attempt_repository: Arc<dyn RenewalAttemptRepository> =
             Arc::new(PostgresRenewalAttemptRepository::new());
+        let membership_repository: Arc<dyn MembershipRepository> =
+            Arc::new(PostgresMembershipRepository::new());
         let password_hasher: Arc<dyn PasswordHasher> = Arc::new(Argon2PasswordHasher::new());
         let token_issuer: Arc<dyn TokenIssuer> = Arc::new(JwtTokenIssuer::new(
             config.jwt_keys.signing,
@@ -110,10 +115,12 @@ impl App {
                 subscription_repository.clone(),
             ),
             retry_renewal_now: RetryRenewalNowUseCase::new(
-                db,
+                db.clone(),
                 subscription_repository,
                 renewal_attempt_repository,
             ),
+            get_membership: GetMembershipUseCase::new(db.clone(), membership_repository.clone()),
+            list_star_transactions: ListStarTransactionsUseCase::new(db, membership_repository),
             db_pool: pool,
             jwt_decoding_key,
             jwt_validation,

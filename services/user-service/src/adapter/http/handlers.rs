@@ -11,16 +11,17 @@ use uuid::Uuid;
 use crate::domain::{Pagination, UserError, DEFAULT_LIMIT};
 use crate::platform::db::DbPool;
 use crate::usecase::{
-    CreateSubscriptionInput, CreateSubscriptionUseCase, GetSubscriptionUseCase,
-    GetUserProfileUseCase, ListSubscriptionsUseCase, ListUsersUseCase, LoginUserUseCase,
-    RegisterUserUseCase, RetryRenewalNowUseCase,
+    CreateSubscriptionInput, CreateSubscriptionUseCase, GetMembershipUseCase,
+    GetSubscriptionUseCase, GetUserProfileUseCase, ListStarTransactionsUseCase,
+    ListSubscriptionsUseCase, ListUsersUseCase, LoginUserUseCase, RegisterUserUseCase,
+    RetryRenewalNowUseCase,
 };
 
 use super::auth::{AdminUser, AuthUser};
 use super::dto::{
-    CreateSubscriptionRequest, ErrorResponse, LoginRequest, LoginResponse,
-    PaginatedSubscriptionsResponse, PaginatedUsersResponse, RegisterRequest, RetryRenewalResponse,
-    SubscriptionResponse, UserResponse,
+    CreateSubscriptionRequest, ErrorResponse, LoginRequest, LoginResponse, MembershipResponse,
+    PaginatedStarTransactionsResponse, PaginatedSubscriptionsResponse, PaginatedUsersResponse,
+    RegisterRequest, RetryRenewalResponse, SubscriptionResponse, UserResponse,
 };
 
 pub struct AppState {
@@ -32,6 +33,8 @@ pub struct AppState {
     pub get_subscription: GetSubscriptionUseCase,
     pub list_subscriptions: ListSubscriptionsUseCase,
     pub retry_renewal_now: RetryRenewalNowUseCase,
+    pub get_membership: GetMembershipUseCase,
+    pub list_star_transactions: ListStarTransactionsUseCase,
     pub db_pool: DbPool,
     pub jwt_decoding_key: DecodingKey,
     pub jwt_validation: Validation,
@@ -325,6 +328,68 @@ pub async fn retry_renewal_now(
         StatusCode::ACCEPTED,
         Json(RetryRenewalResponse::from(&attempt)),
     ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/membership",
+    responses(
+        (status = 200, description = "The caller's tier and star balance", body = MembershipResponse),
+        (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn get_membership(
+    State(state): State<Arc<AppState>>,
+    auth: AuthUser,
+) -> Result<Json<MembershipResponse>, (StatusCode, Json<ErrorResponse>)> {
+    let membership = state
+        .get_membership
+        .execute(auth.user_id)
+        .await
+        .map_err(map_error)?;
+
+    Ok(Json(MembershipResponse::from(&membership)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/membership/transactions",
+    params(
+        ("limit" = Option<i64>, Query, description = "page size, default 20, max 100"),
+        ("offset" = Option<i64>, Query, description = "rows to skip, default 0"),
+    ),
+    responses(
+        (status = 200, description = "Page of the caller's star history, newest first", body = PaginatedStarTransactionsResponse),
+        (status = 400, description = "Invalid pagination parameters", body = ErrorResponse),
+        (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn list_star_transactions(
+    State(state): State<Arc<AppState>>,
+    auth: AuthUser,
+    Query(params): Query<PaginationParams>,
+) -> Result<Json<PaginatedStarTransactionsResponse>, (StatusCode, Json<ErrorResponse>)> {
+    let pagination = Pagination::new(
+        params.limit.unwrap_or(DEFAULT_LIMIT),
+        params.offset.unwrap_or(0),
+    )
+    .map_err(map_error)?;
+
+    let (transactions, total) = state
+        .list_star_transactions
+        .execute(auth.user_id, pagination)
+        .await
+        .map_err(map_error)?;
+
+    Ok(Json(PaginatedStarTransactionsResponse::new(
+        &transactions,
+        &pagination,
+        total,
+    )))
 }
 
 pub async fn healthz() -> StatusCode {
