@@ -18,9 +18,12 @@ struct Probe {
 }
 
 struct ProbeHandler {
+    brokers: &'static str,
+    topic: String,
     group: String,
     transient: bool,
     handled: Arc<Mutex<Vec<String>>>,
+    committed_when_handled: Arc<Mutex<Vec<i64>>>,
     attempts: Arc<Mutex<u32>>,
 }
 
@@ -55,6 +58,8 @@ impl SagaHandler for ProbeHandler {
         if self.transient {
             return Err(HandlerError::Transient("connection refused".to_string()));
         }
+        let committed = committed_offset(self.brokers, &self.group, &self.topic).await;
+        self.committed_when_handled.lock().unwrap().push(committed);
         self.handled
             .lock()
             .unwrap()
@@ -68,6 +73,7 @@ struct Running {
     topic: String,
     group: String,
     handled: Arc<Mutex<Vec<String>>>,
+    committed_when_handled: Arc<Mutex<Vec<i64>>>,
     attempts: Arc<Mutex<u32>>,
     shutdown: CancellationToken,
     join: tokio::task::JoinHandle<()>,
@@ -78,11 +84,15 @@ impl Running {
         let brokers = kafka_brokers();
         let group = unique("it-group");
         let handled = Arc::new(Mutex::new(Vec::new()));
+        let committed_when_handled = Arc::new(Mutex::new(Vec::new()));
         let attempts = Arc::new(Mutex::new(0));
         let handler = ProbeHandler {
+            brokers,
+            topic: topic.to_string(),
             group: group.clone(),
             transient,
             handled: handled.clone(),
+            committed_when_handled: committed_when_handled.clone(),
             attempts: attempts.clone(),
         };
         let consumer =
@@ -94,6 +104,7 @@ impl Running {
             topic: topic.to_string(),
             group,
             handled,
+            committed_when_handled,
             attempts,
             shutdown,
             join,
@@ -161,6 +172,11 @@ async fn an_event_is_handled_before_its_offset_is_committed_and_another_type_is_
 
     consumer.wait_for_commit(2).await;
     assert_eq!(consumer.handled(), ["e1:evt-1"]);
+    assert_eq!(
+        *consumer.committed_when_handled.lock().unwrap(),
+        [1],
+        "offset 0 was committed after being skipped, offset 1 not yet when it was handled"
+    );
     assert!(consumer.dead_letters().await.is_empty());
     consumer.stop().await;
 }
@@ -228,21 +244,26 @@ async fn no_message_is_committed_past_one_whose_dead_letter_write_keeps_failing(
     let consumer = Running::start(&topic, 3, false).await;
     let typed = [("event_type", "Probe"), ("event_id", "evt-g")];
     consumer
+        .produce("first", Some(br#"{"id":"first"}"#), &typed)
+        .await;
+    consumer
         .produce("poison", Some(&oversized_poison), &typed)
         .await;
     consumer
         .produce("good", Some(br#"{"id":"good"}"#), &typed)
         .await;
+    consumer.wait_for_commit(1).await;
 
-    let window = Instant::now() + Duration::from_secs(8);
+    let window = Instant::now() + Duration::from_secs(6);
     while Instant::now() < window {
         let committed = consumer.committed().await;
-        assert!(
-            committed <= 0,
-            "offset {committed} was committed while the poison message at offset 0 could not be dead-lettered"
+        assert_eq!(
+            committed, 1,
+            "offset {committed} was committed while the poison message at offset 1 could not be dead-lettered"
         );
-        assert!(
-            consumer.handled().is_empty(),
+        assert_eq!(
+            consumer.handled(),
+            ["first:evt-g"],
             "the consumer moved past the poison message"
         );
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -250,11 +271,12 @@ async fn no_message_is_committed_past_one_whose_dead_letter_write_keeps_failing(
 
     set_max_message_bytes(brokers, &dlq, 1_048_576).await;
 
-    consumer.wait_for_commit(2).await;
+    consumer.wait_for_commit(3).await;
     let dead = consumer.dead_letters().await;
     assert_eq!(dead.len(), 1);
     assert_eq!(dead[0].key, b"poison");
-    assert_eq!(consumer.handled(), ["good:evt-g"]);
+    assert_eq!(dead[0].header("x-dlq-source-offset"), Some("1"));
+    assert_eq!(consumer.handled(), ["first:evt-g", "good:evt-g"]);
     consumer.stop().await;
 }
 
