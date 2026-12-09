@@ -14,15 +14,18 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 | T6 | Add the membership read endpoints | user-service | endpoint | T4, T5, T7 | 2 | M | security-reviewer, api-contract-reviewer | #380 |
 | T7 | Carry the SQLSTATE on user-service repository errors | user-service | consumer | — | 1 | S | security-reviewer | #381 |
 | T8 | Earn and revoke stars for bookings | user-service | consumer | T6 | 3 | M | concurrency-reviewer, security-reviewer | #382 |
-| T9 | Consume booking.events in user-service | user-service | consumer | T7, T8 | 4 | M | saga-consistency-reviewer, security-reviewer, scalability-reviewer | #383 |
-| T10 | Redeem or reject stars | user-service | saga-step | T9 | 5 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #384 |
-| T11 | Release and refund redeemed stars | user-service | saga-step | T10 | 6 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #385 |
+| T9 | Add the booking.events consumer adapter to user-service | user-service | consumer | T7, T8 | 4 | M | saga-consistency-reviewer, security-reviewer, scalability-reviewer | #383 |
+| T9b | Test the user-service Kafka consumer against Kafka | user-service | consumer | T9 | 5 | M | saga-consistency-reviewer | #403 |
+| T9c | Wire the booking.events consumer into user-service | user-service | consumer | T9, T9b | 6 | M | saga-consistency-reviewer, scalability-reviewer | #404 |
+| T9d | Add the booking.events message pacts to user-service | user-service | consumer | T9 | 5 | S | saga-consistency-reviewer | #405 |
+| T10 | Redeem or reject stars | user-service | saga-step | T9c | 7 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #384 |
+| T11 | Release and refund redeemed stars | user-service | saga-step | T10 | 8 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #385 |
 | T12 | Add the discount rules to bookings | booking-service | endpoint | T3 | 3 | M | concurrency-reviewer, security-reviewer | #386 |
 | T13 | Request and withdraw a booking discount | booking-service | endpoint | T12 | 4 | M | concurrency-reviewer, security-reviewer, api-contract-reviewer, saga-consistency-reviewer | #387 |
-| T14 | Apply or reject the discount from membership.events | booking-service | consumer | T10, T13 | 6 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #388 |
+| T14 | Apply or reject the discount from membership.events | booking-service | consumer | T10, T13 | 8 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #388 |
 | T15 | Show membership on the profile page | web | web | T6 | 3 | M | security-reviewer | #389 |
-| T16 | Spend stars on the booking page | web | web | T11, T14, T15 | 7 | M | security-reviewer | #390 |
-| T17 | Cover the discount flow end to end | web | web | T16 | 8 | S | security-reviewer | #391 |
+| T16 | Spend stars on the booking page | web | web | T11, T14, T15 | 9 | M | security-reviewer | #390 |
+| T17 | Cover the discount flow end to end | web | web | T16 | 10 | S | security-reviewer | #391 |
 
 Kinds: `migration`, `endpoint`, `saga-step`, `consumer`, `job`, `web`, `infra`, `docs`.
 Every task also gets the `verifier` and `code-reviewer`, and the `diagram-conformance-reviewer`
@@ -38,7 +41,11 @@ flowchart LR
     T6 --> T8
     T7 --> T9
     T8 --> T9
-    T9 --> T10
+    T9 --> T9b
+    T9 --> T9d
+    T9b --> T9c
+    T9 --> T9c
+    T9c --> T10
     T10 --> T11
     T3 --> T12
     T12 --> T13
@@ -158,21 +165,60 @@ flowchart LR
 - **Verify:** `scripts/run-tests.sh unit user`, `scripts/run-tests.sh integration user`
 - **Out of scope:** the Kafka consumer (T9), refunds (T11)
 
-## T9 — Consume booking.events in user-service
+## T9 — Add the booking.events consumer adapter to user-service
 
-- **Goal:** user-service's first consumer drives T8 with the repo's retry and dead-letter contract.
+- **Goal:** user-service has a consumer adapter for `booking.events` that drives the T8 use cases with the repo's retry and dead-letter contract. It is not wired into `main` yet (T9c).
 - **Requirements:** R3, R4, R5
 - **Diagram steps:** D2.5, D8.6
 - **Skill:** `/new-rust-api-endpoint`
-- **Files:** `services/user-service/src/{adapter/messaging/kafka,main.rs,app.rs}`, `services/user-service/Cargo.toml` (testcontainers `kafka` feature), `services/user-service/tests/{integration_kafka.rs,common,component_out_of_process.rs,contract_consumer.rs}`, `services/user-service/pacts/`, `scripts/run-tests.sh`, `docker-compose.yml`, `docs/sagas/seat-reservation.md`, `CLAUDE.md` (user-service now consumes), `services/user-service/tests/{component_in_process.rs,contract_provider.rs}`
+- **Files:** `services/user-service/src/adapter/messaging/kafka/`, `services/user-service/Cargo.toml` (testcontainers `kafka` feature)
 - **Done when:**
-  - [ ] group `user-service-booking-events` handles `BookingConfirmed` and `BookingCancelled` and skips other types
-  - [ ] `KAFKA_BROKERS` is required, and the out-of-process test starts Kafka and passes it
+  - [ ] group `user-service-booking-events` handles `BookingConfirmed` and `BookingCancelled` and acks and skips other types
+  - [ ] unit tests: transient SQLSTATE codes retry, other database errors and `BookingMismatch` are permanent, undeserializable or empty payloads and a missing `event_type` header are poison
+  - [ ] offsets are committed only after the transaction, the backoff stops on shutdown without committing
+- **Verify:** `scripts/run-tests.sh unit user`
+- **Out of scope:** the Kafka integration tests (T9b), wiring (T9c), pacts (T9d), the redemption events (T10, T11)
+
+## T9b — Test the user-service Kafka consumer against Kafka
+
+- **Goal:** the consumer adapter is proven against a real broker.
+- **Requirements:** R3, R4, R5
+- **Diagram steps:** D2.5, D8.6
+- **Skill:** none
+- **Files:** `services/user-service/tests/{integration_kafka.rs,common}`, `scripts/run-tests.sh`
+- **Done when:**
   - [ ] `scripts/run-tests.sh integration user` runs `integration_kafka`
-  - [ ] poison goes to `booking.events.dlq`, offsets are committed only after the transaction, shutdown is graceful
-  - [ ] message pacts exist for the two consumed types
+  - [ ] poison goes to `booking.events.dlq` with the original key and headers plus the diagnostic headers
+  - [ ] the offset is committed only after the transaction, and not past a message whose dead-letter write failed
+  - [ ] shutdown during backoff is graceful
+- **Verify:** `scripts/run-tests.sh integration user`
+- **Out of scope:** wiring into `main` (T9c)
+
+## T9c — Wire the booking.events consumer into user-service
+
+- **Goal:** user-service consumes `booking.events` when it runs.
+- **Requirements:** R3, R4, R5
+- **Diagram steps:** D2.5, D8.6
+- **Skill:** none
+- **Files:** `services/user-service/src/{main.rs,app.rs}`, `docker-compose.yml`, `services/user-service/tests/{component_in_process.rs,component_out_of_process.rs}`, `docs/sagas/seat-reservation.md`, `CLAUDE.md` (user-service now consumes)
+- **Done when:**
+  - [ ] `KAFKA_BROKERS` is required, and the out-of-process test starts Kafka and passes it
+  - [ ] compose gives user-service the Kafka settings and waits for Kafka
+  - [ ] shutdown cancels the consumer and awaits it
   - [ ] component tests: a first confirm grants 10 stars, and cancelling both of two bookings for one event revokes them once
-- **Verify:** `scripts/run-tests.sh unit user`, `scripts/run-tests.sh integration user`, `scripts/run-tests.sh component user`, `scripts/run-tests.sh contract user`
+- **Verify:** `scripts/run-tests.sh component user`, `scripts/run-tests.sh unit user`
+- **Out of scope:** the redemption events (T10, T11)
+
+## T9d — Add the booking.events message pacts to user-service
+
+- **Goal:** the two consumed event shapes are pinned as message pacts.
+- **Requirements:** R3, R4
+- **Diagram steps:** D2.5, D8.6
+- **Skill:** none
+- **Files:** `services/user-service/tests/{contract_consumer.rs,contract_provider.rs}`, `services/user-service/pacts/`
+- **Done when:**
+  - [ ] message pacts exist for `BookingConfirmed` and `BookingCancelled`
+- **Verify:** `scripts/run-tests.sh contract user`
 - **Out of scope:** the redemption events (T10, T11)
 
 ## T10 — Redeem or reject stars
@@ -293,3 +339,5 @@ flowchart LR
 
 Changes after approval. Splitting a task or adding a fix task is recorded here; a change to a
 requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
+
+- 2026-12-09: T9 split into T9 (consumer adapter), T9b (Kafka integration tier), T9c (wiring, compose, component tests) and T9d (message pacts), because the work was estimated at about 1,100 changed lines. No requirement or diagram changes. T10 now depends on T9c, so T10 is wave 7, T11 and T14 wave 8, T16 wave 9 and T17 wave 10.
