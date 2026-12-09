@@ -1,4 +1,5 @@
 use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::entities::{Booking, BookingStatus};
@@ -30,6 +31,36 @@ impl DiscountStatus {
             "rejected" => Ok(DiscountStatus::Rejected),
             other => Err(BookingError::InvalidDiscountStatus(other.to_string())),
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RejectionReason {
+    InvalidAmount,
+    TierLimit,
+    InsufficientStars,
+    BookingClosed,
+    AlreadyRedeemed,
+}
+
+impl RejectionReason {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            RejectionReason::InvalidAmount => "invalid_amount",
+            RejectionReason::TierLimit => "tier_limit",
+            RejectionReason::InsufficientStars => "insufficient_stars",
+            RejectionReason::BookingClosed => "booking_closed",
+            RejectionReason::AlreadyRedeemed => "already_redeemed",
+        }
+    }
+}
+
+pub fn check_percent(percent: i32) -> Result<(), BookingError> {
+    if (0..=100).contains(&percent) {
+        Ok(())
+    } else {
+        Err(BookingError::InvalidDiscountPercent(percent))
     }
 }
 
@@ -85,9 +116,7 @@ impl Booking {
     }
 
     pub fn apply_discount(&mut self, request_id: Uuid, percent: i32) -> Result<bool, BookingError> {
-        if !(0..=100).contains(&percent) {
-            return Err(BookingError::InvalidDiscountPercent(percent));
-        }
+        check_percent(percent)?;
         let Some(subtotal) = self.subtotal_minor else {
             return Ok(false);
         };

@@ -50,6 +50,7 @@ fn map_error(err: BookingError) -> (StatusCode, Json<ErrorResponse>) {
         | BookingError::DiscountAlreadyApplied
         | BookingError::SeatLimitReached { .. } => StatusCode::CONFLICT,
         BookingError::InvalidDiscountPercent(_)
+        | BookingError::AnswerForAnotherUser
         | BookingError::InvalidStatus(_)
         | BookingError::InvalidDiscountStatus(_)
         | BookingError::IncompleteDiscount
