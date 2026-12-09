@@ -17,6 +17,12 @@ pub struct BookingStarEvent {
     pub ticketed_event_id: Uuid,
 }
 
+impl BookingStarEvent {
+    pub fn describes(&self, recorded: &MembershipBooking) -> bool {
+        recorded.user_id == self.user_id && recorded.ticketed_event_id == self.ticketed_event_id
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StarOutcome {
     Applied,
@@ -58,12 +64,14 @@ impl EarnStarsUseCase {
             .lock_member(&mut tx, event.user_id)
             .await?;
 
-        if self
+        if let Some(recorded) = self
             .membership_repository
             .find_booking(&mut tx, event.booking_id)
             .await?
-            .is_some()
         {
+            if !event.describes(&recorded) {
+                return Err(UserError::BookingMismatch);
+            }
             tx.commit().await?;
             return Ok(StarOutcome::Unchanged);
         }
@@ -124,6 +132,7 @@ mod tests {
         recorded: Option<MembershipBookingStatus>,
         joined_before: bool,
         fail_save_member: bool,
+        recorded_for_another_user: bool,
     }
 
     struct Run {
@@ -174,7 +183,11 @@ mod tests {
             l.note("find_booking");
             Ok(script.recorded.map(|status| MembershipBooking {
                 booking_id,
-                user_id,
+                user_id: if script.recorded_for_another_user {
+                    Uuid::new_v4()
+                } else {
+                    user_id
+                },
                 ticketed_event_id,
                 status,
             }))
@@ -309,6 +322,28 @@ mod tests {
             assert!(run.transactions.all().is_empty());
             assert!(run.log.committed());
         }
+    }
+
+    #[tokio::test]
+    async fn a_booking_recorded_for_another_user_is_refused_and_nothing_is_written() {
+        let run = run(
+            Scripted {
+                recorded: Some(MembershipBookingStatus::Confirmed),
+                recorded_for_another_user: true,
+                ..Scripted::default()
+            },
+            &event(),
+        )
+        .await;
+
+        assert!(matches!(run.result, Err(UserError::BookingMismatch)));
+        assert_eq!(
+            run.log.calls(),
+            ["begin", "claim_event", "lock_member", "find_booking"]
+        );
+        assert!(run.bookings.all().is_empty());
+        assert!(run.members.all().is_empty());
+        assert!(run.transactions.all().is_empty());
     }
 
     #[tokio::test]

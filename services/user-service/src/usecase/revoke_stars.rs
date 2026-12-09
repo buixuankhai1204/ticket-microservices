@@ -47,6 +47,12 @@ impl RevokeStarsUseCase {
             .membership_repository
             .find_booking(&mut tx, event.booking_id)
             .await?;
+        if recorded
+            .as_ref()
+            .is_some_and(|recorded| !event.describes(recorded))
+        {
+            return Err(UserError::BookingMismatch);
+        }
         if matches!(
             recorded,
             Some(MembershipBooking {
@@ -117,6 +123,7 @@ mod tests {
         other_confirmed: bool,
         balance: i64,
         qualifying_stars: i64,
+        recorded_for_another_user: bool,
     }
 
     impl Default for Scripted {
@@ -127,6 +134,7 @@ mod tests {
                 other_confirmed: false,
                 balance: 10,
                 qualifying_stars: 10,
+                recorded_for_another_user: false,
             }
         }
     }
@@ -183,7 +191,11 @@ mod tests {
             l.note("find_booking");
             Ok(script.recorded.map(|status| MembershipBooking {
                 booking_id,
-                user_id,
+                user_id: if script.recorded_for_another_user {
+                    Uuid::new_v4()
+                } else {
+                    user_id
+                },
                 ticketed_event_id,
                 status,
             }))
@@ -268,6 +280,27 @@ mod tests {
             (transaction.kind, transaction.stars),
             (StarTransactionKind::Revoked, -10)
         );
+    }
+
+    #[tokio::test]
+    async fn a_booking_recorded_for_another_user_is_refused_and_nothing_is_written() {
+        let run = run(
+            Scripted {
+                recorded_for_another_user: true,
+                ..Scripted::default()
+            },
+            &event(),
+        )
+        .await;
+
+        assert!(matches!(run.result, Err(UserError::BookingMismatch)));
+        assert_eq!(
+            run.log.calls(),
+            ["begin", "claim_event", "lock_member", "find_booking"]
+        );
+        assert!(run.bookings.all().is_empty());
+        assert!(run.members.all().is_empty());
+        assert!(run.transactions.all().is_empty());
     }
 
     #[tokio::test]

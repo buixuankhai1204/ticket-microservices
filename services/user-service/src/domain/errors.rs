@@ -24,6 +24,8 @@ pub enum UserError {
     PaymentMethodRejected,
     #[error("payment provider unavailable: {0}")]
     PaymentProviderUnavailable(String),
+    #[error("booking is recorded for a different user or event")]
+    BookingMismatch,
     #[error("repository error: {message}")]
     Repository {
         message: String,
