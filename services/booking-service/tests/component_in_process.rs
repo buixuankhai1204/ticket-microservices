@@ -8,6 +8,7 @@ use booking_service::adapter::messaging::kafka::consumer::{
 };
 use booking_service::adapter::repository::postgres::PostgresBookingRepository;
 use booking_service::app::{App, AppConfig};
+use booking_service::domain::{Booking, Discount};
 use booking_service::platform::port::{BookingRepository, PgTransactor, Transactor};
 use booking_service::usecase::{CancelBookingUseCase, HoldBookingUseCase};
 use common::{
@@ -157,6 +158,19 @@ impl Service {
         .execute(&self.db.pool)
         .await
         .unwrap();
+    }
+
+    async fn reprice(&self, booking: &Value, change: impl FnOnce(&mut Booking)) {
+        let transactor = PgTransactor::new(self.db.pool.clone());
+        let repository = PostgresBookingRepository::new();
+        let mut tx = transactor.begin().await.unwrap();
+        let mut stored = repository
+            .find_for_update(&mut tx, id_of(booking).parse().unwrap())
+            .await
+            .unwrap();
+        change(&mut stored);
+        repository.update_pricing(&mut tx, &stored).await.unwrap();
+        tx.commit().await.unwrap();
     }
 
     async fn backdate(&self, booking: &Value) {
@@ -367,6 +381,60 @@ async fn a_held_booking_reports_the_total_seat_reserved_carried_and_nulls_when_i
     assert_eq!(amounts(&page["data"][1]), known);
     let (confirmed, body) = svc.confirm_as(Some(&token), &priced).await;
     assert_eq!((confirmed, amounts(&body)), (200, known));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_pending_discount_blocks_confirming_and_an_applied_one_shows_until_cancellation() {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let booking = svc.api.create_booking_with_seats(&token, 1).await;
+    let mut reserved = seat_reserved(id_of(&booking), event_of(&booking));
+    reserved["total_price_minor"] = json!(999);
+    assert_eq!(
+        svc.deliver_json("SeatReserved", &reserved).await,
+        Outcome::Applied
+    );
+    let discount = Discount::request(10).unwrap();
+    let request_id = discount.request_id;
+    svc.reprice(&booking, |stored| {
+        stored
+            .request_discount(discount, chrono::Utc::now())
+            .unwrap();
+    })
+    .await;
+
+    let (blocked, refusal) = svc.confirm_as(Some(&token), &booking).await;
+    let waiting = svc.status_of(&token, &booking).await;
+    svc.reprice(&booking, |stored| {
+        assert!(stored.apply_discount(request_id, 5).unwrap());
+    })
+    .await;
+    let (confirmed, applied) = svc.confirm_as(Some(&token), &booking).await;
+    let (_, cancelled) = svc.cancel_as(Some(&token), &booking).await;
+
+    assert_eq!(
+        (blocked, &refusal["error"]),
+        (409, &json!("discount pending"))
+    );
+    assert_eq!(waiting["status"], "held");
+    assert_eq!(waiting["discount"]["status"], "pending");
+    assert_eq!(waiting["total_minor"], 999);
+    assert_eq!(confirmed, 200);
+    assert_eq!(applied["total_minor"], 950);
+    assert_eq!(applied["discount"]["status"], "applied");
+    assert_eq!(applied["discount"]["discount_minor"], 49);
+    assert_eq!(cancelled["total_minor"], 999);
+    assert_eq!(cancelled["discount"], Value::Null);
+    assert_eq!(
+        published_types(&svc.db.pool).await,
+        [
+            "BookingRequested",
+            "BookingHeld",
+            "BookingConfirmed",
+            "BookingCancelled"
+        ]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -137,7 +137,7 @@ curl -i -X POST "$GATEWAY_URL/api/v1/products/events/00000000-0000-0000-0000-000
 
 `booking-routes`: 300 req/min, JWT required. A booking whose seats are reserved is `held` for
 10 minutes (`hold_expires_at`, `hold_seconds_remaining`). Expected status: `200` (also when already
-confirmed), `401`, `404`, `409` while `pending`, after the hold expired, or when cancelled.
+confirmed), `401`, `404`, `409` while `pending`, after the hold expired, while a discount is pending, or when cancelled.
 
 ```bash
 curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/confirm" \

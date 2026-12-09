@@ -1,6 +1,7 @@
 use chrono::{DateTime, TimeDelta, Utc};
 use uuid::Uuid;
 
+use super::discount::{Discount, DiscountStatus};
 use super::errors::BookingError;
 use super::events::{REASON_HOLD_EXPIRED, REASON_USER_CANCELLED};
 
@@ -46,6 +47,7 @@ pub struct Booking {
     pub failure_reason: Option<String>,
     pub hold_expires_at: Option<DateTime<Utc>>,
     pub subtotal_minor: Option<i64>,
+    pub discount: Option<Discount>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -79,6 +81,7 @@ impl Booking {
             failure_reason: None,
             hold_expires_at: None,
             subtotal_minor: None,
+            discount: None,
             created_at: now,
             updated_at: now,
         })
@@ -94,6 +97,7 @@ impl Booking {
         failure_reason: Option<String>,
         hold_expires_at: Option<DateTime<Utc>>,
         subtotal_minor: Option<i64>,
+        discount: Option<Discount>,
         created_at: DateTime<Utc>,
         updated_at: DateTime<Utc>,
     ) -> Self {
@@ -106,6 +110,7 @@ impl Booking {
             failure_reason,
             hold_expires_at,
             subtotal_minor,
+            discount,
             created_at,
             updated_at,
         }
@@ -124,13 +129,10 @@ impl Booking {
         }
     }
 
-    pub fn total_minor(&self) -> Option<i64> {
-        self.subtotal_minor
-    }
-
     pub fn confirm(&mut self, now: DateTime<Utc>) -> Result<bool, BookingError> {
         match self.status {
             BookingStatus::Held if self.hold_expired(now) => Err(BookingError::HoldExpired),
+            BookingStatus::Held if self.discount_pending() => Err(BookingError::DiscountPending),
             BookingStatus::Held => {
                 self.status = BookingStatus::Confirmed;
                 self.hold_expires_at = None;
@@ -159,9 +161,15 @@ impl Booking {
             .map(|expires_at| (expires_at - now).num_seconds().max(0))
     }
 
-    fn hold_expired(&self, now: DateTime<Utc>) -> bool {
+    pub(super) fn hold_expired(&self, now: DateTime<Utc>) -> bool {
         self.hold_expires_at
             .is_none_or(|expires_at| now >= expires_at)
+    }
+
+    fn discount_pending(&self) -> bool {
+        self.discount
+            .as_ref()
+            .is_some_and(|discount| discount.status == DiscountStatus::Pending)
     }
 
     pub fn ensure_within_seat_limit(&self, seats_already_held: i64) -> Result<(), BookingError> {

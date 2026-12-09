@@ -56,7 +56,7 @@ mod tests {
     use chrono::TimeDelta;
 
     use super::*;
-    use crate::domain::BookingStatus;
+    use crate::domain::{BookingStatus, Discount};
     use crate::platform::port::testing::{transactor, Journal};
     use crate::platform::port::MockBookingRepository;
 
@@ -121,10 +121,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_expired_hold_is_refused_before_anything_is_written() {
+    async fn an_expired_hold_or_a_pending_discount_is_refused_before_anything_is_written() {
         let (outcome, journal) = confirm(held(TimeDelta::minutes(11))).await;
 
         assert!(matches!(outcome, Err(BookingError::HoldExpired)));
+        assert_eq!(journal.steps(), ["begin", "find_for_update_by_user"]);
+
+        let mut awaiting = held(TimeDelta::minutes(1));
+        awaiting.subtotal_minor = Some(1_000);
+        awaiting
+            .request_discount(Discount::request(20).unwrap(), Utc::now())
+            .unwrap();
+
+        let (outcome, journal) = confirm(awaiting).await;
+
+        assert!(matches!(outcome, Err(BookingError::DiscountPending)));
         assert_eq!(journal.steps(), ["begin", "find_for_update_by_user"]);
     }
 }

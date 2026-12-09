@@ -34,14 +34,21 @@ fn map_error(err: BookingError) -> (StatusCode, Json<ErrorResponse>) {
         BookingError::NoSeats
         | BookingError::DuplicateSeats
         | BookingError::TooManySeats(_)
+        | BookingError::InvalidStars
         | BookingError::InvalidPagination => StatusCode::BAD_REQUEST,
         BookingError::AlreadyTerminal
         | BookingError::NotAwaitingConfirmation
         | BookingError::HoldExpired
+        | BookingError::NotHeld
+        | BookingError::NoPrice
+        | BookingError::DiscountPending
+        | BookingError::DiscountAlreadyApplied
         | BookingError::SeatLimitReached { .. } => StatusCode::CONFLICT,
-        BookingError::InvalidStatus(_) | BookingError::Repository { .. } => {
-            StatusCode::INTERNAL_SERVER_ERROR
-        }
+        BookingError::InvalidDiscountPercent(_)
+        | BookingError::InvalidStatus(_)
+        | BookingError::InvalidDiscountStatus(_)
+        | BookingError::IncompleteDiscount
+        | BookingError::Repository { .. } => StatusCode::INTERNAL_SERVER_ERROR,
     };
     let error = if status.is_server_error() {
         tracing::error!(error = %err, "request failed");
@@ -147,7 +154,7 @@ pub async fn cancel_own_booking(
         (status = 200, description = "The held booking is confirmed; repeating the call changes nothing", body = BookingResponse),
         (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
         (status = 404, description = "Booking not found", body = ErrorResponse),
-        (status = 409, description = "The seats are not reserved yet, the hold expired, or the booking is cancelled", body = ErrorResponse),
+        (status = 409, description = "The seats are not reserved yet, the hold expired, a discount is pending, or the booking is cancelled", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse),
     ),
     security(("bearer_auth" = []))

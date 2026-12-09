@@ -3,12 +3,33 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::domain::{Booking, Pagination};
+use crate::domain::{Booking, Discount, Pagination};
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateBookingRequest {
     pub event_id: Uuid,
     pub seat_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DiscountResponse {
+    pub status: String,
+    pub stars: i64,
+    pub percent: Option<i32>,
+    pub discount_minor: Option<i64>,
+    pub reason: Option<String>,
+}
+
+impl From<&Discount> for DiscountResponse {
+    fn from(discount: &Discount) -> Self {
+        Self {
+            status: discount.status.as_str().to_string(),
+            stars: discount.stars,
+            percent: discount.percent,
+            discount_minor: discount.discount_minor,
+            reason: discount.reason.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -23,8 +44,7 @@ pub struct BookingResponse {
     pub hold_seconds_remaining: Option<i64>,
     pub subtotal_minor: Option<i64>,
     pub total_minor: Option<i64>,
-    #[schema(value_type = Option<Object>)]
-    pub discount: Option<serde_json::Value>,
+    pub discount: Option<DiscountResponse>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -42,7 +62,7 @@ impl From<&Booking> for BookingResponse {
             hold_seconds_remaining: booking.hold_seconds_remaining(Utc::now()),
             subtotal_minor: booking.subtotal_minor,
             total_minor: booking.total_minor(),
-            discount: None,
+            discount: booking.visible_discount().map(DiscountResponse::from),
             created_at: booking.created_at,
             updated_at: booking.updated_at,
         }
@@ -82,4 +102,47 @@ impl PaginatedBookingsResponse {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ErrorResponse {
     pub error: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeDelta;
+    use serde_json::{json, Value};
+
+    use super::*;
+
+    #[test]
+    fn a_response_shows_the_discount_and_its_total_until_the_booking_is_cancelled() {
+        let now = Utc::now();
+        let mut booking =
+            Booking::request(Uuid::new_v4(), Uuid::new_v4(), vec![Uuid::new_v4()]).unwrap();
+        booking.hold(now, TimeDelta::minutes(10)).unwrap();
+        booking.subtotal_minor = Some(1_999);
+        let discount = Discount::request(20).unwrap();
+        let request_id = discount.request_id;
+        booking.request_discount(discount, now).unwrap();
+        booking.apply_discount(request_id, 10).unwrap();
+        let shown = |booking: &Booking| {
+            let body = serde_json::to_value(BookingResponse::from(booking)).unwrap();
+            (body["total_minor"].clone(), body["discount"].clone())
+        };
+
+        assert_eq!(
+            shown(&booking),
+            (
+                json!(1_800),
+                json!({
+                    "status": "applied",
+                    "stars": 20,
+                    "percent": 10,
+                    "discount_minor": 199,
+                    "reason": null
+                })
+            )
+        );
+
+        booking.cancel_by_owner(now);
+
+        assert_eq!(shown(&booking), (json!(1_999), Value::Null));
+    }
 }

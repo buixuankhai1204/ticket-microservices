@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use booking_service::adapter::repository::postgres::PostgresBookingRepository;
 use booking_service::domain::{
-    Booking, BookingError, BookingRequested, BookingStatus, DomainEvent, Pagination,
+    Booking, BookingError, BookingRequested, BookingStatus, Discount, DiscountStatus, DomainEvent,
+    Pagination,
 };
 use booking_service::platform::port::{BookingRepository, PgTransactor, Transactor};
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
@@ -38,6 +39,7 @@ fn booking_at(status: BookingStatus, created_at: DateTime<Utc>) -> Booking {
         Uuid::new_v4(),
         seats(1),
         status,
+        None,
         None,
         None,
         None,
@@ -232,7 +234,7 @@ async fn a_hold_keeps_counting_toward_the_seat_limit_and_is_claimed_only_once_it
 
 #[tokio::test]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
-async fn pricing_writes_only_the_subtotal_and_every_read_returns_it() {
+async fn pricing_writes_only_the_price_and_discount_columns_and_every_read_returns_them() {
     let fx = fixture().await;
     let now = Utc::now();
     let pending = Booking::request(Uuid::new_v4(), Uuid::new_v4(), seats(2)).unwrap();
@@ -240,12 +242,18 @@ async fn pricing_writes_only_the_subtotal_and_every_read_returns_it() {
     let mut held = pending.clone();
     held.hold(now, ChronoDuration::minutes(10)).unwrap();
     held.subtotal_minor = Some(i64::MAX);
+    let discount = Discount::request(50).unwrap();
+    let request_id = discount.request_id;
+    held.request_discount(discount, now).unwrap();
+    held.apply_discount(request_id, 25).unwrap();
+    let applied = held.discount.clone();
     let (id, owner) = (pending.id, pending.user_id);
 
     let mut tx = fx.transactor.begin().await.unwrap();
     fx.repo.update_pricing(&mut tx, &held).await.unwrap();
     let priced_only = fx.repo.find_for_update(&mut tx, id).await.unwrap();
     held.subtotal_minor = None;
+    held.discount = None;
     fx.repo.update_status(&mut tx, &held).await.unwrap();
     tx.commit().await.unwrap();
 
@@ -264,13 +272,29 @@ async fn pricing_writes_only_the_subtotal_and_every_read_returns_it() {
     assert_eq!(priced_only.status, BookingStatus::Pending);
     assert_eq!(priced_only.hold_expires_at, None);
     assert_eq!(priced_only.subtotal_minor, Some(i64::MAX));
+    assert_eq!(priced_only.discount, applied);
     for read in [
         by_owner.unwrap(),
         locked_by_owner.unwrap(),
         listed[0].clone(),
-        expired,
+        expired.clone(),
     ] {
         assert_eq!(read.status, BookingStatus::Held);
         assert_eq!(read.subtotal_minor, Some(i64::MAX));
+        assert_eq!(read.discount, applied);
+    }
+
+    let mut repriced = expired;
+    repriced.discount = None;
+    let rejected = Discount {
+        status: DiscountStatus::Rejected,
+        reason: Some("tier_limit".to_string()),
+        ..Discount::request(30).unwrap()
+    };
+    for discount in [Some(rejected), None] {
+        repriced.discount = discount.clone();
+        fx.repo.update_pricing(&mut tx, &repriced).await.unwrap();
+        let read = fx.repo.find_for_update(&mut tx, id).await.unwrap();
+        assert_eq!(read.discount, discount);
     }
 }

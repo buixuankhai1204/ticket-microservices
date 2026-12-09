@@ -1,9 +1,11 @@
+pub mod discount;
 pub mod entities;
 pub mod errors;
 pub mod events;
 pub mod pagination;
 pub mod seat_lock;
 
+pub use discount::{Discount, DiscountStatus, MAX_DISCOUNT_STARS, MIN_DISCOUNT_STARS};
 pub use entities::{Booking, BookingStatus};
 pub use errors::BookingError;
 pub use events::{
