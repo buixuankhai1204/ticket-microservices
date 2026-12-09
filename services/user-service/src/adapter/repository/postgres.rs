@@ -4,7 +4,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::domain::{DomainEvent, Pagination, User, UserError};
-use crate::platform::port::{Tx, UserRepository};
+use crate::platform::port::{database_error, Tx, UserRepository};
 
 #[derive(Default)]
 pub struct PostgresUserRepository;
@@ -29,10 +29,6 @@ impl From<UserRow> for User {
     }
 }
 
-fn repo_err(e: sqlx::Error) -> UserError {
-    UserError::Repository(e.to_string())
-}
-
 fn insert_user_err(e: sqlx::Error) -> UserError {
     let email_taken = e
         .as_database_error()
@@ -40,7 +36,7 @@ fn insert_user_err(e: sqlx::Error) -> UserError {
     if email_taken {
         UserError::EmailAlreadyExists
     } else {
-        repo_err(e)
+        database_error(e)
     }
 }
 
@@ -54,7 +50,7 @@ impl UserRepository for PostgresUserRepository {
         .bind(id)
         .fetch_optional(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         row.map(User::from).ok_or(UserError::NotFound)
     }
@@ -69,7 +65,7 @@ impl UserRepository for PostgresUserRepository {
         .bind(email)
         .fetch_optional(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         Ok(row.map(User::from))
     }
@@ -83,7 +79,7 @@ impl UserRepository for PostgresUserRepository {
         let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
             .fetch_one(&mut *conn)
             .await
-            .map_err(repo_err)?;
+            .map_err(database_error)?;
 
         let rows = sqlx::query_as::<_, UserRow>(
             "SELECT id, email, password_hash, created_at FROM users \
@@ -93,7 +89,7 @@ impl UserRepository for PostgresUserRepository {
         .bind(pagination.offset)
         .fetch_all(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
         Ok((rows.into_iter().map(User::from).collect(), total))
     }
@@ -130,7 +126,7 @@ impl UserRepository for PostgresUserRepository {
             .bind(window_start)
             .execute(&mut *conn)
             .await
-            .map_err(repo_err)?;
+            .map_err(database_error)?;
 
         sqlx::query_scalar(
             "INSERT INTO login_attempts (email, attempts, window_started_at) VALUES ($1, 1, $2) \
@@ -141,7 +137,7 @@ impl UserRepository for PostgresUserRepository {
         .bind(now)
         .fetch_one(&mut *conn)
         .await
-        .map_err(repo_err)
+        .map_err(database_error)
     }
 
     async fn clear_login_attempts(&self, tx: &mut Tx, email: &str) -> Result<(), UserError> {
@@ -149,7 +145,7 @@ impl UserRepository for PostgresUserRepository {
             .bind(email)
             .execute(tx.conn())
             .await
-            .map_err(repo_err)?;
+            .map_err(database_error)?;
 
         Ok(())
     }
@@ -174,13 +170,13 @@ pub(super) async fn publish_through_outbox(
     .bind(event.payload())
     .execute(&mut *conn)
     .await
-    .map_err(repo_err)?;
+    .map_err(database_error)?;
 
     sqlx::query("DELETE FROM outbox_events WHERE id = $1")
         .bind(event.event_id())
         .execute(&mut *conn)
         .await
-        .map_err(repo_err)?;
+        .map_err(database_error)?;
 
     Ok(())
 }

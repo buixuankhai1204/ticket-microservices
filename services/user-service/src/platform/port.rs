@@ -52,8 +52,15 @@ pub trait Transactor: Send + Sync {
     async fn acquire(&self) -> Result<Tx, UserError>;
 }
 
-fn repo_err(e: sqlx::Error) -> UserError {
-    UserError::Repository(e.to_string())
+pub fn database_error(e: sqlx::Error) -> UserError {
+    let sqlstate = e
+        .as_database_error()
+        .and_then(|d| d.code())
+        .map(|c| c.into_owned());
+    UserError::Repository {
+        message: e.to_string(),
+        sqlstate,
+    }
 }
 
 pub struct PgTransactor(PgPool);
@@ -73,11 +80,11 @@ impl TxBackend for PgTxBackend {
     }
 
     async fn commit(self: Box<Self>) -> Result<(), UserError> {
-        self.0.commit().await.map_err(repo_err)
+        self.0.commit().await.map_err(database_error)
     }
 
     async fn rollback(self: Box<Self>) -> Result<(), UserError> {
-        self.0.rollback().await.map_err(repo_err)
+        self.0.rollback().await.map_err(database_error)
     }
 }
 
@@ -101,21 +108,21 @@ impl TxBackend for PgConnectionBackend {
 #[async_trait]
 impl Transactor for PgTransactor {
     async fn begin(&self) -> Result<Tx, UserError> {
-        let tx = self.0.begin().await.map_err(repo_err)?;
+        let tx = self.0.begin().await.map_err(database_error)?;
         Ok(Tx::new(Box::new(PgTxBackend(tx))))
     }
 
     async fn begin_read_only(&self) -> Result<Tx, UserError> {
-        let mut tx = self.0.begin().await.map_err(repo_err)?;
+        let mut tx = self.0.begin().await.map_err(database_error)?;
         sqlx::query("SET TRANSACTION READ ONLY")
             .execute(&mut *tx)
             .await
-            .map_err(repo_err)?;
+            .map_err(database_error)?;
         Ok(Tx::new(Box::new(PgTxBackend(tx))))
     }
 
     async fn acquire(&self) -> Result<Tx, UserError> {
-        let conn = self.0.acquire().await.map_err(repo_err)?;
+        let conn = self.0.acquire().await.map_err(database_error)?;
         Ok(Tx::new(Box::new(PgConnectionBackend(conn))))
     }
 }
@@ -331,7 +338,7 @@ pub mod testing {
         async fn commit(self: Box<Self>) -> Result<(), UserError> {
             if self.fail_commit {
                 self.log.note("commit_failed");
-                return Err(UserError::Repository("commit failed".to_string()));
+                return Err(UserError::repository("commit failed"));
             }
             self.log.note("commit");
             Ok(())
@@ -384,7 +391,7 @@ pub mod testing {
         fn open(&self, name: &str) -> Result<Tx, UserError> {
             self.log.note(name);
             if self.fail_begin {
-                return Err(UserError::Repository("pool exhausted".to_string()));
+                return Err(UserError::repository("pool exhausted"));
             }
             Ok(Tx::new(Box::new(FakeBackend {
                 log: self.log.clone(),
