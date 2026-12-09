@@ -444,6 +444,41 @@ describe('stars on a held booking', () => {
     expect(screen.getByText('You have 35 stars.')).toBeVisible();
   });
 
+  it('shows the refunded balance as soon as an applied discount is removed', async () => {
+    let booking = heldWithPrice({
+      total_minor: 1800,
+      discount: {
+        status: 'applied',
+        stars: 20,
+        percent: 10,
+        discount_minor: 200,
+      },
+    });
+    let balance = 15;
+    starShop(
+      () => booking,
+      () => balance,
+    );
+    server.use(
+      http.delete('*/api/v1/bookings/booking-1/discount', () => {
+        booking = heldWithPrice();
+        balance = 35;
+        return HttpResponse.json(booking);
+      }),
+    );
+    renderApp('/bookings/booking-1');
+    const user = userEvent.setup();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove stars' }),
+    );
+
+    await waitFor(
+      () => expect(screen.getByText('You have 35 stars.')).toBeVisible(),
+      { timeout: 1_000 },
+    );
+  });
+
   it('lets the buyer remove a pending discount and confirm again', async () => {
     let booking = heldWithPrice({ discount: { status: 'pending', stars: 20 } });
     starShop(() => booking);

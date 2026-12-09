@@ -67,7 +67,10 @@ function StarControls({ booking }: { booking: Booking }) {
   const balance = membership.data?.balance;
   const [refundFrom, setRefundFrom] = useState<number | null>(null);
 
-  const awaitingRefund = refundFrom !== null && balance === refundFrom;
+  if (refundFrom !== null && balance !== undefined && balance !== refundFrom) {
+    setRefundFrom(null);
+  }
+  const awaitingRefund = refundFrom !== null;
 
   useEffect(() => {
     if (!awaitingRefund) {
