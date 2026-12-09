@@ -7,8 +7,8 @@ use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::domain::{
-    BillingInterval, DomainEvent, Pagination, Plan, RenewalAttempt, Subscription,
-    SubscriptionStatus, User, UserError,
+    BillingInterval, DomainEvent, Membership, Pagination, Plan, RenewalAttempt, StarTransaction,
+    Subscription, SubscriptionStatus, User, UserError,
 };
 
 #[async_trait]
@@ -270,6 +270,23 @@ pub trait RenewalAttemptRepository: Send + Sync {
     async fn release_advisory_lock(&self, tx: &mut Tx, key: &str) -> Result<(), UserError>;
 
     async fn enqueue_due(&self, tx: &mut Tx) -> Result<u64, UserError>;
+}
+
+#[cfg_attr(test, mockall::automock)]
+#[async_trait]
+pub trait MembershipRepository: Send + Sync {
+    async fn find_member(
+        &self,
+        tx: &mut Tx,
+        user_id: Uuid,
+    ) -> Result<Option<Membership>, UserError>;
+
+    async fn list_transactions(
+        &self,
+        tx: &mut Tx,
+        user_id: Uuid,
+        pagination: Pagination,
+    ) -> Result<(Vec<StarTransaction>, i64), UserError>;
 }
 
 #[cfg(test)]

@@ -16,6 +16,8 @@ tags:
     description: Registration and login, routed via Kong's `/api/v1/auth` prefix.
   - name: users
     description: User profile lookup, routed via Kong's `/api/v1/users` prefix.
+  - name: membership
+    description: Tier, star balance and history of the caller, routed via Kong's `/api/v1/membership` prefix.
 
 paths:
   /api/v1/auth/register:
@@ -136,6 +138,83 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/v1/membership:
+    get:
+      tags: [membership]
+      summary: Get the caller's membership
+      description: >
+        Rate limit: 100 requests/minute per the `membership-routes` Kong route
+        (local policy, per client IP). Requires a JWT bearer token; the member is
+        the token's `sub`. A user with no history reads as bronze with zero stars.
+      operationId: getMembership
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The caller's tier and star balance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipResponse'
+        '401':
+          description: Missing or invalid JWT
+        '429':
+          description: Rate limit exceeded (100 req/min)
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/membership/transactions:
+    get:
+      tags: [membership]
+      summary: List the caller's star history, newest first
+      description: >
+        Rate limit: 100 requests/minute per the `membership-routes` Kong route
+        (local policy, per client IP). Requires a JWT bearer token; only the
+        history of the token's `sub` is returned.
+      operationId: listStarTransactions
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Page size; values above 100 are clamped to 100
+          schema:
+            type: integer
+            minimum: 1
+            default: 20
+        - name: offset
+          in: query
+          required: false
+          description: Rows to skip
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Page of the caller's star history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedStarTransactionsResponse'
+        '400':
+          description: Invalid pagination parameters
+        '401':
+          description: Missing or invalid JWT
+        '429':
+          description: Rate limit exceeded (100 req/min)
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -180,6 +259,95 @@ components:
           format: uuid
         email:
           type: string
+
+    MembershipResponse:
+      type: object
+      required: [tier, balance, qualifying_stars, next_tier, max_discount_percent, redeem_step]
+      properties:
+        tier:
+          type: string
+          enum: [bronze, silver, gold, platinum]
+        balance:
+          type: integer
+          format: int64
+          description: Stars that can be spent; negative after earned stars that were spent are revoked
+        qualifying_stars:
+          type: integer
+          format: int64
+          minimum: 0
+        next_tier:
+          type: object
+          nullable: true
+          description: Null for platinum
+          required: [tier, stars_needed]
+          properties:
+            tier:
+              type: string
+              enum: [silver, gold, platinum]
+            stars_needed:
+              type: integer
+              format: int64
+        max_discount_percent:
+          type: integer
+          format: int64
+        redeem_step:
+          type: object
+          required: [stars, percent]
+          properties:
+            stars:
+              type: integer
+              format: int64
+              example: 10
+            percent:
+              type: integer
+              format: int64
+              example: 5
+
+    StarTransactionResponse:
+      type: object
+      required: [id, kind, stars, booking_id, event_id, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [earned, revoked, redeemed, refunded]
+        stars:
+          type: integer
+          format: int64
+          description: Signed change to the balance
+        booking_id:
+          type: string
+          format: uuid
+        event_id:
+          type: string
+          format: uuid
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    PaginatedStarTransactionsResponse:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/StarTransactionResponse'
+        pagination:
+          type: object
+          required: [limit, offset, total, has_more]
+          properties:
+            limit:
+              type: integer
+            offset:
+              type: integer
+            total:
+              type: integer
+            has_more:
+              type: boolean
 
     ErrorResponse:
       type: object

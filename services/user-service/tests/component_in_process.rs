@@ -813,3 +813,113 @@ async fn a_past_due_subscription_survives_an_outage_and_a_manual_retry_recovers_
     assert_eq!(app.payment.requests().len(), 4);
     assert_eq!(app.retry(&owner, &due).await, 409);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_member_reads_their_tier_and_a_user_with_no_history_reads_as_bronze() {
+    let app = spawn_app().await;
+    let newcomer = app.api.signup().await;
+    let regular = app.api.signup().await;
+    sqlx::query("INSERT INTO memberships (user_id, balance, qualifying_stars) VALUES ($1, 20, 60)")
+        .bind(regular.id)
+        .execute(&app.db.pool)
+        .await
+        .unwrap();
+
+    for path in ["/api/v1/membership", "/api/v1/membership/transactions"] {
+        let (anonymous, _) = app.api.get(path, None).await;
+        let (forged, _) = app.api.get(path, Some("not.a.jwt")).await;
+        assert_eq!((anonymous, forged), (401, 401), "{path}");
+    }
+    let (status, fresh) = app
+        .api
+        .get("/api/v1/membership", Some(&newcomer.token))
+        .await;
+    assert_eq!(status, 200, "{fresh}");
+    assert_eq!(
+        fresh,
+        json!({
+            "tier": "bronze",
+            "balance": 0,
+            "qualifying_stars": 0,
+            "next_tier": { "tier": "silver", "stars_needed": 50 },
+            "max_discount_percent": 10,
+            "redeem_step": { "stars": 10, "percent": 5 }
+        })
+    );
+    let (status, silver) = app
+        .api
+        .get("/api/v1/membership", Some(&regular.token))
+        .await;
+    assert_eq!(status, 200, "{silver}");
+    assert_eq!(
+        silver,
+        json!({
+            "tier": "silver",
+            "balance": 20,
+            "qualifying_stars": 60,
+            "next_tier": { "tier": "gold", "stars_needed": 90 },
+            "max_discount_percent": 15,
+            "redeem_step": { "stars": 10, "percent": 5 }
+        })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn each_user_pages_through_only_their_own_star_history() {
+    let app = spawn_app().await;
+    let alice = app.api.signup().await;
+    let bob = app.api.signup().await;
+    for (user_id, rows) in [(alice.id, 21), (bob.id, 1)] {
+        sqlx::query(
+            "INSERT INTO star_transactions (user_id, booking_id, kind, stars, created_at) \
+             SELECT $1, gen_random_uuid(), 'earned', n, now() - make_interval(mins => $2 - n) \
+             FROM generate_series(1, $2) AS n",
+        )
+        .bind(user_id)
+        .bind(rows)
+        .execute(&app.db.pool)
+        .await
+        .unwrap();
+    }
+    let path = "/api/v1/membership/transactions";
+
+    let (status, first) = app.api.get(path, Some(&alice.token)).await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(
+        first["pagination"],
+        json!({ "limit": 20, "offset": 0, "total": 21, "has_more": true })
+    );
+    assert_eq!(first["data"].as_array().unwrap().len(), 20);
+    assert_eq!(first["data"][0]["stars"], 21);
+    assert_eq!(first["data"][0]["kind"], "earned");
+    assert_eq!(first["data"][0]["event_id"], Value::Null);
+    for field in ["id", "booking_id", "created_at"] {
+        assert!(first["data"][0][field].is_string(), "{field}: {first}");
+    }
+
+    let (_, last) = app
+        .api
+        .get(&format!("{path}?limit=500&offset=20"), Some(&alice.token))
+        .await;
+    assert_eq!(
+        last["pagination"],
+        json!({ "limit": 100, "offset": 20, "total": 21, "has_more": false })
+    );
+    assert_eq!(last["data"][0]["stars"], 1);
+
+    let (_, bobs) = app
+        .api
+        .get(&format!("{path}?user_id={}", alice.id), Some(&bob.token))
+        .await;
+    assert_eq!(bobs["pagination"]["total"], 1);
+
+    for query in ["limit=0", "offset=-1", "limit=abc"] {
+        let (status, _) = app
+            .api
+            .get(&format!("{path}?{query}"), Some(&alice.token))
+            .await;
+        assert_eq!(status, 400, "{query}");
+    }
+}

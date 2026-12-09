@@ -74,7 +74,7 @@ pub enum RedemptionRejection {
     InsufficientStars,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Membership {
     pub user_id: Uuid,
     pub balance: i64,

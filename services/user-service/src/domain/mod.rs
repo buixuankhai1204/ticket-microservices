@@ -6,6 +6,7 @@ pub mod membership;
 pub mod pagination;
 pub mod ports;
 pub mod renewal_attempt;
+pub mod star_transaction;
 pub mod subscription;
 
 pub use credentials::{normalize_email, validate_email, validate_password, LoginThrottle};
@@ -27,4 +28,5 @@ pub use ports::{
 pub use renewal_attempt::{
     DunningOutcome, RenewalAttempt, RenewalAttemptStatus, RenewalPolicy, TransientOutcome,
 };
+pub use star_transaction::{StarTransaction, StarTransactionKind};
 pub use subscription::{BillingInterval, Plan, Subscription, SubscriptionStatus};

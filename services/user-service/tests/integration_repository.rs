@@ -2,15 +2,18 @@ mod common;
 
 use chrono::{Duration, NaiveDate, Utc};
 use common::{new_database, outbox_rows, published_events, TestDb};
+use user_service::adapter::repository::membership_postgres::PostgresMembershipRepository;
 use user_service::adapter::repository::postgres::PostgresUserRepository;
 use user_service::adapter::repository::renewal_attempt_postgres::PostgresRenewalAttemptRepository;
 use user_service::adapter::repository::subscription_postgres::PostgresSubscriptionRepository;
 use user_service::domain::{
-    BillingInterval, DomainEvent, Pagination, RenewalAttempt, RenewalAttemptStatus, Subscription,
-    SubscriptionCanceled, SubscriptionStatus, User, UserCreated, UserError, UserLoggedIn,
+    BillingInterval, DomainEvent, Membership, Pagination, RenewalAttempt, RenewalAttemptStatus,
+    StarTransactionKind, Subscription, SubscriptionCanceled, SubscriptionStatus, User, UserCreated,
+    UserError, UserLoggedIn,
 };
 use user_service::platform::port::{
-    PgTransactor, RenewalAttemptRepository, SubscriptionRepository, Transactor, UserRepository,
+    MembershipRepository, PgTransactor, RenewalAttemptRepository, SubscriptionRepository,
+    Transactor, UserRepository,
 };
 use uuid::Uuid;
 
@@ -515,4 +518,84 @@ async fn accounts_stored_before_addresses_were_normalised_can_still_be_found() {
     }
 
     assert_eq!(found, [Some(older), Some(newer), Some(older)]);
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_member_and_their_history_are_read_newest_first_and_only_for_that_user() {
+    let fx = fixture().await;
+    let memberships = PostgresMembershipRepository::new();
+    let (member, other) = (Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query(
+        "INSERT INTO memberships (user_id, balance, qualifying_stars) VALUES ($1, -10, 40)",
+    )
+    .bind(member)
+    .execute(&fx.db.pool)
+    .await
+    .unwrap();
+    let event = Uuid::new_v4();
+    for (id, user_id, ticketed_event_id, kind, stars, minutes_ago) in [
+        (1, member, Some(event), "earned", 10, 30),
+        (4, member, None, "refunded", 20, 10),
+        (3, member, None, "redeemed", -20, 20),
+        (2, member, Some(event), "revoked", -10, 10),
+        (5, other, Some(event), "earned", 10, 0),
+    ] {
+        sqlx::query(
+            "INSERT INTO star_transactions \
+             (id, user_id, booking_id, ticketed_event_id, kind, stars, created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, \
+             TIMESTAMPTZ '2031-03-31 12:00:00Z' - make_interval(mins => $7))",
+        )
+        .bind(Uuid::from_u128(id))
+        .bind(user_id)
+        .bind(Uuid::new_v4())
+        .bind(ticketed_event_id)
+        .bind(kind)
+        .bind(i64::from(stars))
+        .bind(minutes_ago)
+        .execute(&fx.db.pool)
+        .await
+        .unwrap();
+    }
+
+    let mut tx = fx.transactor.begin_read_only().await.unwrap();
+    let found = memberships.find_member(&mut tx, member).await.unwrap();
+    let missing = memberships.find_member(&mut tx, other).await.unwrap();
+    let (first, total) = memberships
+        .list_transactions(&mut tx, member, Pagination::new(3, 0).unwrap())
+        .await
+        .unwrap();
+    let (rest, total_again) = memberships
+        .list_transactions(&mut tx, member, Pagination::new(3, 3).unwrap())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    assert_eq!(
+        found,
+        Some(Membership {
+            user_id: member,
+            balance: -10,
+            qualifying_stars: 40,
+        })
+    );
+    assert_eq!(missing, None);
+    assert_eq!((total, total_again), (4, 4));
+    let page: Vec<_> = first
+        .iter()
+        .chain(&rest)
+        .map(|t| (t.id.as_u128(), t.kind, t.stars, t.ticketed_event_id))
+        .collect();
+    assert_eq!(
+        page,
+        [
+            (2, StarTransactionKind::Revoked, -10, Some(event)),
+            (4, StarTransactionKind::Refunded, 20, None),
+            (3, StarTransactionKind::Redeemed, -20, None),
+            (1, StarTransactionKind::Earned, 10, Some(event)),
+        ]
+    );
+    assert_eq!(first.len(), 3);
+    assert!(first.iter().chain(&rest).all(|t| t.user_id == member));
 }

@@ -2,7 +2,10 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::domain::{Pagination, RenewalAttempt, Subscription, User};
+use crate::domain::{
+    Membership, NextTier, Pagination, RenewalAttempt, StarTransaction, Subscription, User,
+    REDEEM_STEP_PERCENT, REDEEM_STEP_STARS,
+};
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterRequest {
@@ -141,6 +144,102 @@ impl PaginatedSubscriptionsResponse {
         let data: Vec<SubscriptionResponse> = subscriptions
             .iter()
             .map(SubscriptionResponse::from)
+            .collect();
+        let has_more = pagination.has_more(data.len(), total);
+        Self {
+            data,
+            pagination: PaginationMeta {
+                limit: pagination.limit,
+                offset: pagination.offset,
+                total,
+                has_more,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NextTierResponse {
+    pub tier: String,
+    pub stars_needed: i64,
+}
+
+impl From<NextTier> for NextTierResponse {
+    fn from(next: NextTier) -> Self {
+        Self {
+            tier: next.tier.as_str().to_string(),
+            stars_needed: next.stars_needed,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RedeemStepResponse {
+    pub stars: i64,
+    pub percent: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MembershipResponse {
+    pub tier: String,
+    pub balance: i64,
+    pub qualifying_stars: i64,
+    pub next_tier: Option<NextTierResponse>,
+    pub max_discount_percent: i64,
+    pub redeem_step: RedeemStepResponse,
+}
+
+impl From<&Membership> for MembershipResponse {
+    fn from(membership: &Membership) -> Self {
+        let tier = membership.tier();
+        Self {
+            tier: tier.as_str().to_string(),
+            balance: membership.balance,
+            qualifying_stars: membership.qualifying_stars,
+            next_tier: membership.next_tier().map(NextTierResponse::from),
+            max_discount_percent: tier.max_discount_percent(),
+            redeem_step: RedeemStepResponse {
+                stars: REDEEM_STEP_STARS,
+                percent: REDEEM_STEP_PERCENT,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StarTransactionResponse {
+    pub id: Uuid,
+    pub kind: String,
+    pub stars: i64,
+    pub booking_id: Uuid,
+    pub event_id: Option<Uuid>,
+    pub created_at: String,
+}
+
+impl From<&StarTransaction> for StarTransactionResponse {
+    fn from(transaction: &StarTransaction) -> Self {
+        Self {
+            id: transaction.id,
+            kind: transaction.kind.as_str().to_string(),
+            stars: transaction.stars,
+            booking_id: transaction.booking_id,
+            event_id: transaction.ticketed_event_id,
+            created_at: transaction.created_at.to_rfc3339(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PaginatedStarTransactionsResponse {
+    pub data: Vec<StarTransactionResponse>,
+    pub pagination: PaginationMeta,
+}
+
+impl PaginatedStarTransactionsResponse {
+    pub fn new(transactions: &[StarTransaction], pagination: &Pagination, total: i64) -> Self {
+        let data: Vec<StarTransactionResponse> = transactions
+            .iter()
+            .map(StarTransactionResponse::from)
             .collect();
         let has_more = pagination.has_more(data.len(), total);
         Self {

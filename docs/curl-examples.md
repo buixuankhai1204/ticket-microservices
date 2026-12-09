@@ -49,6 +49,32 @@ curl -i -X GET "$GATEWAY_URL/api/v1/users/00000000-0000-0000-0000-000000000000" 
   -H "Authorization: Bearer $JWT_TOKEN"
 ```
 
+### Get your membership
+
+Rate limit: 100 req/min (`membership-routes` Kong route, local policy). Requires
+`Authorization: Bearer $JWT_TOKEN`; the member is the token's `sub`.
+Expected status: `200` with `tier`, `balance`, `qualifying_stars`, `next_tier`,
+`max_discount_percent` and `redeem_step` (bronze with zero stars for a user with no history),
+`401` if the token is missing/invalid, `429` if the rate limit is exceeded.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/membership" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### List your star history
+
+Rate limit: 100 req/min (`membership-routes` Kong route, local policy). Requires
+`Authorization: Bearer $JWT_TOKEN`. Newest first, `limit` defaults to 20 and is clamped to 100.
+Expected status: `200` with `data` and `pagination`, `400` for a non-integer or negative
+`limit`/`offset` or `limit=0`, `401` if the token is missing/invalid, `429` if the rate limit is
+exceeded.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/membership/transactions?limit=20&offset=0" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
 ## product-service
 
 Catalog reads are public (`product-catalog-routes`, 600 req/min). Writes go through
