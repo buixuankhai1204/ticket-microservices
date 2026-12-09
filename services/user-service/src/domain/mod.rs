@@ -2,6 +2,7 @@ pub mod credentials;
 pub mod entities;
 pub mod errors;
 pub mod events;
+pub mod membership;
 pub mod pagination;
 pub mod ports;
 pub mod renewal_attempt;
@@ -13,6 +14,10 @@ pub use errors::{EmailError, PaymentError, PaymentMethodError, UserError};
 pub use events::{
     DomainEvent, SubscriptionCanceled, SubscriptionPaymentFailed, SubscriptionRenewed, UserCreated,
     UserLoggedIn,
+};
+pub use membership::{
+    Membership, NextTier, RedemptionRejection, Tier, REDEEM_STEP_PERCENT, REDEEM_STEP_STARS,
+    STARS_PER_EVENT,
 };
 pub use pagination::{Pagination, DEFAULT_LIMIT};
 pub use ports::{
