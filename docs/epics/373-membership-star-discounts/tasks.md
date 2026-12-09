@@ -25,9 +25,11 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 | T11 | Release and refund redeemed stars | user-service | saga-step | T10c | 10 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #385 |
 | T12 | Add the discount rules to bookings | booking-service | endpoint | T3 | 3 | M | concurrency-reviewer, security-reviewer | #386 |
 | T13 | Request and withdraw a booking discount | booking-service | endpoint | T12 | 4 | M | concurrency-reviewer, security-reviewer, api-contract-reviewer, saga-consistency-reviewer | #387 |
-| T14 | Apply or reject the discount from membership.events | booking-service | consumer | T13 | 5 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #388 |
+| T14 | Decide an answer to a discount request in booking-service | booking-service | consumer | T13 | 5 | M | concurrency-reviewer, security-reviewer | #388 |
+| T14b | Consume the membership answers | booking-service | consumer | T14 | 6 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #418 |
+| T14c | Pin and prove the membership answers end to end | booking-service | consumer | T14b | 7 | M | saga-consistency-reviewer | #419 |
 | T15 | Show membership on the profile page | web | web | T6 | 3 | M | security-reviewer | #389 |
-| T16 | Spend stars on the booking page | web | web | T11, T14, T15 | 11 | M | security-reviewer | #390 |
+| T16 | Spend stars on the booking page | web | web | T11, T14b, T15 | 11 | M | security-reviewer | #390 |
 | T17 | Cover the discount flow end to end | web | web | T16 | 12 | S | security-reviewer | #391 |
 
 Kinds: `migration`, `endpoint`, `saga-step`, `consumer`, `job`, `web`, `infra`, `docs`.
@@ -56,9 +58,11 @@ flowchart LR
     T3 --> T12
     T12 --> T13
     T13 --> T14
+    T14 --> T14b
+    T14b --> T14c
     T6 --> T15
     T11 --> T16
-    T14 --> T16
+    T14b --> T16
     T15 --> T16
     T16 --> T17
     T1
@@ -326,19 +330,45 @@ flowchart LR
 - **Verify:** `scripts/run-tests.sh unit booking`, `scripts/run-tests.sh component booking`
 - **Out of scope:** consuming the answer (T14)
 
-## T14 — Apply or reject the discount from membership.events
+## T14 — Decide an answer to a discount request in booking-service
 
-- **Goal:** booking-service turns user-service's answer into the booking's total.
+- **Goal:** booking-service can decide a membership answer for a pending discount; nothing consumes it yet.
 - **Requirements:** R14, R15, R24
-- **Diagram steps:** D4.8–D4.11, D6.5–D6.6, D9.6
+- **Diagram steps:** D4.9–D4.10, D6.6
 - **Skill:** `/new-rust-api-endpoint`
-- **Files:** `services/booking-service/src/{usecase,adapter/messaging/kafka,main.rs,app.rs}`, `services/booking-service/tests/`, `services/booking-service/pacts/`, `docker-compose.yml` (`KAFKA_MEMBERSHIP_EVENTS_TOPIC`), `services/booking-service/src/domain/events.rs`
+- **Files:** `services/booking-service/src/{domain,usecase}`
 - **Done when:**
-  - [ ] a matching answer applies or rejects, a stale one changes nothing
-  - [ ] a percent outside 0 to 100 is dead-lettered
+  - [ ] a matching answer applies the percent or records the reason, a stale one changes nothing
+  - [ ] a percent outside 0 to 100 and an answer for another owner are permanent errors
+  - [ ] rejection reasons are a closed set of five
+- **Verify:** `scripts/run-tests.sh unit booking`
+- **Out of scope:** the consumer and wiring (T14b), the pact (T14c)
+
+## T14b — Consume the membership answers
+
+- **Goal:** booking-service consumes `StarsRedeemed` and `StarRedemptionRejected` from `membership.events` and runs the use cases.
+- **Requirements:** R14, R15, R24
+- **Diagram steps:** D4.8, D6.5, D9.6
+- **Skill:** `/new-rust-api-endpoint`
+- **Files:** `services/booking-service/src/{adapter/messaging/kafka,main.rs,app.rs}`, `services/booking-service/tests/`, `docker-compose.yml` (`KAFKA_MEMBERSHIP_EVENTS_TOPIC` on booking-service)
+- **Done when:**
+  - [ ] one consumer group per answer type reads `membership.events` and dead-letters poison to `membership.events.dlq`
+  - [ ] component tests: answer applied, rejected, stale after confirm, after withdrawal and after expiry
+- **Verify:** `scripts/run-tests.sh unit booking`, `scripts/run-tests.sh component booking`
+- **Out of scope:** pacts and the out-of-process journey (T14c)
+
+## T14c — Pin and prove the membership answers end to end
+
+- **Goal:** the two answers are pinned as message pacts and one run through the binary proves the consumer.
+- **Requirements:** R24
+- **Diagram steps:** D4.8, D6.5
+- **Skill:** none
+- **Files:** `services/booking-service/tests/`, `services/booking-service/pacts/`
+- **Done when:**
   - [ ] message pacts exist for `StarsRedeemed` and `StarRedemptionRejected`
-- **Verify:** `scripts/run-tests.sh unit booking`, `scripts/run-tests.sh integration booking`, `scripts/run-tests.sh component booking`, `scripts/run-tests.sh contract booking`
-- **Out of scope:** user-service's rules
+  - [ ] the out-of-process test consumes an answer from real Kafka
+- **Verify:** `scripts/run-tests.sh component booking`, `scripts/run-tests.sh contract booking`
+- **Out of scope:** user-service
 
 ## T15 — Show membership on the profile page
 
@@ -389,3 +419,4 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
 
 - 2026-12-09: T10 split into T10 (redemption records and events), T10b (the decision use case), T10c (consumer, publish and compose topic) and T10d (pact, saga doc and CLAUDE.md), because the work was estimated at about 1,300 changed lines. No requirement or diagram changes. T11 and T14 now depend on T10c, so T10 is wave 7, T10b wave 8, T10c wave 9, T10d, T11 and T14 wave 10, T16 wave 11 and T17 wave 12.
 - 2026-12-09: T14 no longer waits for T10c: it consumes the `membership.events` contract written in design.md, not user-service code, so it depends on T13 only (wave 5) and runs beside T10c. It adds `KAFKA_MEMBERSHIP_EVENTS_TOPIC` for booking-service in `docker-compose.yml`; T10c owns the `membership.events` topic in `kafka-init`. No requirement or diagram changes.
+- 2026-12-09: T14 split into T14 (domain types and the two use cases), T14b (consumers, wiring, compose env, in-process component tests) and T14c (out-of-process test, pacts), because the built work was about 1,060 changed lines. T16 now depends on T14b. No requirement or diagram changes.
