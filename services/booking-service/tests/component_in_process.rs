@@ -140,6 +140,35 @@ impl Service {
             .await
     }
 
+    async fn discount_as(
+        &self,
+        method: reqwest::Method,
+        token: Option<&str>,
+        booking: &Value,
+        stars: Option<i64>,
+    ) -> (u16, Value) {
+        let path = format!("/api/v1/bookings/{}/discount", id_of(booking));
+        self.api
+            .send(
+                method,
+                &path,
+                token,
+                stars.map(|stars| json!({ "stars": stars })),
+            )
+            .await
+    }
+
+    async fn hold_priced(&self, token: &str, total: i64) -> Value {
+        let booking = self.api.create_booking_with_seats(token, 1).await;
+        let mut reserved = seat_reserved(id_of(&booking), event_of(&booking));
+        reserved["total_price_minor"] = json!(total);
+        assert_eq!(
+            self.deliver_json("SeatReserved", &reserved).await,
+            Outcome::Applied
+        );
+        booking
+    }
+
     async fn reserve_and_confirm(&self, token: &str, booking: &Value) {
         let reserved = seat_reserved(id_of(booking), event_of(booking));
         assert_eq!(
@@ -434,6 +463,179 @@ async fn a_pending_discount_blocks_confirming_and_an_applied_one_shows_until_can
             "BookingConfirmed",
             "BookingCancelled"
         ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn the_owner_requests_a_discount_once_and_withdrawing_it_announces_the_withdrawal_once() {
+    use reqwest::Method;
+
+    let svc = service().await;
+    let user = Uuid::new_v4();
+    let token = token_for(user);
+    let booking = svc.hold_priced(&token, 1_000).await;
+    let unpriced = svc.api.create_booking_with_seats(&token, 1).await;
+    let id: Uuid = id_of(&booking).parse().unwrap();
+    let stranger = token_for(Uuid::new_v4());
+
+    let too_few = svc
+        .discount_as(Method::POST, Some(&token), &booking, Some(0))
+        .await;
+    let too_many = svc
+        .discount_as(Method::POST, Some(&token), &booking, Some(1_001))
+        .await;
+    let not_theirs = svc
+        .discount_as(Method::POST, Some(&stranger), &booking, Some(10))
+        .await;
+    let not_held = svc
+        .discount_as(Method::POST, Some(&token), &unpriced, Some(10))
+        .await;
+    let anonymous = svc
+        .discount_as(Method::POST, None, &booking, Some(10))
+        .await;
+    let nothing_written = published_types(&svc.db.pool).await;
+
+    let (accepted, pending) = svc
+        .discount_as(Method::POST, Some(&token), &booking, Some(20))
+        .await;
+    let repeated = svc
+        .discount_as(Method::POST, Some(&token), &booking, Some(20))
+        .await;
+    let (confirm_status, confirm_body) = svc.confirm_as(Some(&token), &booking).await;
+    let requested = published(&svc.db.pool).await;
+    let request_id: Uuid =
+        sqlx::query_scalar("SELECT discount_request_id FROM bookings WHERE id = $1")
+            .bind(id)
+            .fetch_one(&svc.db.pool)
+            .await
+            .unwrap();
+
+    let (withdrawn_status, withdrawn) = svc
+        .discount_as(Method::DELETE, Some(&token), &booking, None)
+        .await;
+    let again = svc
+        .discount_as(Method::DELETE, Some(&token), &booking, None)
+        .await;
+    let renewed = svc
+        .discount_as(Method::POST, Some(&token), &booking, Some(30))
+        .await;
+    let events = published(&svc.db.pool).await;
+
+    assert_eq!(
+        [too_few.0, too_many.0, not_theirs.0, not_held.0, anonymous.0],
+        [400, 400, 404, 409, 401]
+    );
+    assert_eq!(too_few.1["error"], "invalid stars");
+    assert_eq!(not_held.1["error"], "booking is not held");
+    assert_eq!(
+        nothing_written,
+        ["BookingRequested", "BookingHeld", "BookingRequested"]
+    );
+    assert_eq!(accepted, 202);
+    assert_eq!(pending["discount"]["status"], "pending");
+    assert_eq!(pending["discount"]["stars"], 20);
+    assert_eq!(pending["total_minor"], 1_000);
+    assert_eq!(
+        (repeated.0, &repeated.1["error"]),
+        (409, &json!("discount pending"))
+    );
+    assert_eq!(
+        (confirm_status, &confirm_body["error"]),
+        (409, &json!("discount pending"))
+    );
+    let sent = &requested[requested.len() - 1];
+    assert_eq!(sent.event_type, "StarRedemptionRequested");
+    assert_eq!(sent.aggregate_type, "booking");
+    assert_eq!(sent.aggregate_id, id);
+    assert_eq!(sent.id, request_id);
+    assert_eq!(
+        sent.payload,
+        json!({
+            "event_id": request_id,
+            "booking_id": id,
+            "user_id": user,
+            "ticketed_event_id": booking["event_id"],
+            "stars": 20,
+            "occurred_at": sent.payload["occurred_at"],
+        })
+    );
+    assert!(sent.payload["occurred_at"].is_string());
+    assert_eq!(withdrawn_status, 200);
+    assert_eq!(withdrawn["discount"], Value::Null);
+    assert_eq!(withdrawn["status"], "held");
+    assert_eq!(again.0, 200);
+    assert_eq!(renewed.0, 202);
+    let types: Vec<&str> = events.iter().map(|e| e.event_type.as_str()).collect();
+    assert_eq!(
+        types,
+        [
+            "BookingRequested",
+            "BookingHeld",
+            "BookingRequested",
+            "StarRedemptionRequested",
+            "StarRedemptionWithdrawn",
+            "StarRedemptionRequested"
+        ]
+    );
+    let withdrawal = &events[4];
+    assert_eq!(withdrawal.aggregate_id, id);
+    assert_ne!(withdrawal.id, request_id);
+    assert_eq!(
+        withdrawal.payload,
+        json!({
+            "event_id": withdrawal.id,
+            "booking_id": id,
+            "user_id": user,
+            "request_id": request_id,
+            "occurred_at": withdrawal.payload["occurred_at"],
+        })
+    );
+    assert_ne!(events[5].id, request_id);
+    assert_eq!(events[5].payload["stars"], 30);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn withdrawing_another_users_or_a_not_held_bookings_discount_is_refused_and_writes_nothing() {
+    use reqwest::Method;
+
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let booking = svc.hold_priced(&token, 1_000).await;
+    let (accepted, _) = svc
+        .discount_as(Method::POST, Some(&token), &booking, Some(20))
+        .await;
+    assert_eq!(accepted, 202);
+    let before = published_types(&svc.db.pool).await;
+
+    let not_theirs = svc
+        .discount_as(
+            Method::DELETE,
+            Some(&token_for(Uuid::new_v4())),
+            &booking,
+            None,
+        )
+        .await;
+    let anonymous = svc.discount_as(Method::DELETE, None, &booking, None).await;
+    let after_stranger = svc.status_of(&token, &booking).await;
+    let (cancelled, _) = svc.cancel_as(Some(&token), &booking).await;
+    let events_before_refusal = published_types(&svc.db.pool).await;
+    let not_held = svc
+        .discount_as(Method::DELETE, Some(&token), &booking, None)
+        .await;
+
+    assert_eq!((not_theirs.0, anonymous.0), (404, 401));
+    assert_eq!(after_stranger["discount"]["status"], "pending");
+    assert_eq!(cancelled, 200);
+    assert_eq!(
+        (not_held.0, &not_held.1["error"]),
+        (409, &json!("booking is not held"))
+    );
+    assert_eq!(published_types(&svc.db.pool).await, events_before_refusal);
+    assert_eq!(
+        before,
+        ["BookingRequested", "BookingHeld", "StarRedemptionRequested"]
     );
 }
 

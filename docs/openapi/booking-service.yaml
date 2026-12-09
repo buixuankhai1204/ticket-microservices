@@ -149,6 +149,84 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/bookings/{id}/discount:
+    parameters:
+      - $ref: '#/components/parameters/BookingId'
+    post:
+      tags: [bookings]
+      summary: Ask to spend stars on a held booking
+      description: >
+        Marks the discount `pending` and answers `202`. user-service spends the
+        stars or refuses; read the booking to see `applied` or `rejected`. A
+        `rejected` discount can be requested again.
+      operationId: requestDiscount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestDiscountRequest'
+      responses:
+        '202':
+          description: The discount is pending
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingResponse'
+        '400':
+          description: Stars are not between 1 and 1000 (`invalid stars`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: >
+            The booking is not held (`booking is not held`), its hold expired,
+            it has no price (`booking has no price`), or a discount is already
+            pending (`discount pending`) or applied (`discount already applied`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [bookings]
+      summary: Remove the discount of a held booking
+      description: >
+        Clears any discount. A pending or applied one also releases its stars.
+        Repeating the call changes nothing.
+      operationId: withdrawDiscount
+      responses:
+        '200':
+          description: The discount is removed (`discount` is null)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingResponse'
+        '400':
+          $ref: '#/components/responses/MalformedId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The booking is not held (`booking is not held`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/bookings/{id}/cancel:
     parameters:
       - $ref: '#/components/parameters/BookingId'
@@ -295,6 +373,16 @@ components:
         updated_at:
           type: string
           format: date-time
+
+    RequestDiscountRequest:
+      type: object
+      required: [stars]
+      properties:
+        stars:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000
 
     Discount:
       type: object
