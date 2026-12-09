@@ -316,8 +316,6 @@ pub trait MembershipRepository: Send + Sync {
         transaction: &StarTransaction,
     ) -> Result<(), UserError>;
 
-    /// Locks an existing member row `FOR UPDATE` and never creates one, so a
-    /// redemption for an unknown user leaves no membership behind.
     async fn find_member_for_update(
         &self,
         tx: &mut Tx,
@@ -336,9 +334,6 @@ pub trait MembershipRepository: Send + Sync {
         booking_id: Uuid,
     ) -> Result<Option<StarRedemption>, UserError>;
 
-    /// Inserts the redemption, or moves a recorded one to the new status. A
-    /// recorded row for the same request id owned by another user or booking is
-    /// left untouched and reported as `UserError::BookingMismatch`.
     async fn save_redemption(
         &self,
         tx: &mut Tx,
