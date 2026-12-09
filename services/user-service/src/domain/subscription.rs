@@ -72,7 +72,7 @@ impl SubscriptionStatus {
             "past_due" => Ok(SubscriptionStatus::PastDue),
             "canceled" => Ok(SubscriptionStatus::Canceled),
             "paused" => Ok(SubscriptionStatus::Paused),
-            other => Err(UserError::Repository(format!(
+            other => Err(UserError::repository(format!(
                 "unknown subscription status in database: '{other}'"
             ))),
         }

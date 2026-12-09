@@ -51,7 +51,7 @@ fn map_error(err: UserError) -> (StatusCode, Json<ErrorResponse>) {
         UserError::InvalidCredentials => StatusCode::UNAUTHORIZED,
         UserError::TooManyLoginAttempts => StatusCode::TOO_MANY_REQUESTS,
         UserError::RenewalNotRetryable(_) => StatusCode::CONFLICT,
-        UserError::Repository(_) | UserError::Hashing(_) | UserError::Token(_) => {
+        UserError::Repository { .. } | UserError::Hashing(_) | UserError::Token(_) => {
             StatusCode::INTERNAL_SERVER_ERROR
         }
     };
