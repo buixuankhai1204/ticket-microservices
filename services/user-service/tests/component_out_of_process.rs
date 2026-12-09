@@ -4,15 +4,19 @@ use std::net::TcpListener;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+use common::kafka::{create_topic, kafka_brokers, produce, read_all, unique};
 use common::{
-    eventually, jwt_keys, key_file, new_database, new_empty_database, published_of, Api, TestDb,
-    TestKeys,
+    booking_event_payload, eventually, jwt_keys, key_file, new_database, new_empty_database,
+    published_of, Api, TestDb, TestKeys,
 };
 use serde_json::{json, Value};
+use uuid::Uuid;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 type Env = Vec<(&'static str, String)>;
+
+const UNREACHABLE_BROKERS: &str = "127.0.0.1:9";
 
 struct Service {
     child: Child,
@@ -28,9 +32,10 @@ fn free_port() -> u16 {
         .port()
 }
 
-fn base_env(database_url: &str, port: u16) -> Env {
+fn base_env(database_url: &str, port: u16, brokers: &str) -> Env {
     vec![
         ("DATABASE_URL", database_url.to_string()),
+        ("KAFKA_BROKERS", brokers.to_string()),
         ("JWT_PRIVATE_KEY_FILE", key_file(&jwt_keys().private_pem)),
         ("JWT_PUBLIC_KEY_FILE", key_file(&jwt_keys().public_pem)),
         ("JWT_ISSUER", "out-of-process".to_string()),
@@ -50,7 +55,8 @@ fn command(env: &Env) -> Command {
 impl Service {
     async fn start(database_url: &str, extra: &[(&'static str, String)]) -> Self {
         let port = free_port();
-        let mut env = base_env(database_url, port);
+        let mut env = base_env(database_url, port, kafka_brokers());
+        env.push(("KAFKA_BOOKING_EVENTS_TOPIC", unique("booking.events")));
         env.extend(extra.iter().cloned());
         let child = command(&env)
             .stdout(Stdio::null())
@@ -241,13 +247,13 @@ async fn the_compiled_binary_migrates_serves_the_api_and_exits_cleanly_on_sigter
 async fn the_binary_refuses_to_start_when_required_config_is_missing_or_unsafe() {
     let db = new_database().await;
     let with = |set: &[(&'static str, &str)], unset: &[&str]| -> Env {
-        let mut env = base_env(&db.url, free_port());
+        let mut env = base_env(&db.url, free_port(), UNREACHABLE_BROKERS);
         env.retain(|(key, _)| !unset.contains(key));
         env.extend(set.iter().map(|(k, v)| (*k, v.to_string())));
         env
     };
     let missing_database = {
-        let mut env = base_env(&db.url, free_port());
+        let mut env = base_env(&db.url, free_port(), UNREACHABLE_BROKERS);
         env.retain(|(key, _)| *key != "DATABASE_URL");
         env
     };
@@ -257,6 +263,7 @@ async fn the_binary_refuses_to_start_when_required_config_is_missing_or_unsafe()
             common::admin_url().rsplit_once('/').unwrap().0
         ),
         free_port(),
+        UNREACHABLE_BROKERS,
     );
 
     let cases: Vec<(&str, Env, &str)> = vec![
@@ -264,6 +271,11 @@ async fn the_binary_refuses_to_start_when_required_config_is_missing_or_unsafe()
             "no DATABASE_URL",
             missing_database,
             "DATABASE_URL must be set",
+        ),
+        (
+            "no KAFKA_BROKERS",
+            with(&[], &["KAFKA_BROKERS"]),
+            "KAFKA_BROKERS must be set",
         ),
         (
             "a database that does not exist",
@@ -403,4 +415,76 @@ async fn the_background_jobs_started_by_main_renew_a_due_subscription_on_their_o
     let events = published_of(&db.pool, "SubscriptionRenewed").await;
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].payload["provider_charge_id"], "ch_oop");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn the_consumer_started_by_main_grants_stars_from_kafka_and_dead_letters_poison_while_serving(
+) {
+    let db = new_database().await;
+    let brokers = kafka_brokers();
+    let topic = unique("booking.events");
+    let dlq = format!("{topic}.dlq");
+    create_topic(brokers, &topic, None).await;
+    create_topic(brokers, &dlq, None).await;
+    let mut service =
+        Service::start(&db.url, &[("KAFKA_BOOKING_EVENTS_TOPIC", topic.clone())]).await;
+    let account = service.api.signup().await;
+    let booking_id = Uuid::new_v4();
+    let key = booking_id.to_string();
+
+    produce(
+        brokers,
+        &topic,
+        &key,
+        Some(b"{not json"),
+        &[
+            ("event_type", "BookingConfirmed"),
+            ("event_id", &Uuid::new_v4().to_string()),
+        ],
+    )
+    .await;
+    produce(
+        brokers,
+        &topic,
+        &key,
+        Some(
+            &serde_json::to_vec(&booking_event_payload(
+                booking_id,
+                account.id,
+                Uuid::new_v4(),
+            ))
+            .unwrap(),
+        ),
+        &[
+            ("event_type", "BookingConfirmed"),
+            ("event_id", &Uuid::new_v4().to_string()),
+        ],
+    )
+    .await;
+
+    let membership = eventually(Duration::from_secs(60), || async {
+        let (_, membership) = service
+            .api
+            .get("/api/v1/membership", Some(&account.token))
+            .await;
+        (membership["balance"] == 10).then_some(membership)
+    })
+    .await;
+    assert_eq!(membership["qualifying_stars"], 10);
+
+    let dead = read_all(brokers, &dlq).await;
+    assert_eq!(dead.len(), 1);
+    assert_eq!(dead[0].key, key.as_bytes());
+    assert_eq!(dead[0].payload, b"{not json");
+    assert!(dead[0]
+        .header("x-dlq-reason")
+        .unwrap()
+        .starts_with("parse:"));
+    let (readyz, _) = service.api.get("/readyz", None).await;
+    assert_eq!(readyz, 200);
+
+    service.terminate();
+    let exit = service.wait_for_exit(Duration::from_secs(20));
+    assert_eq!(exit.code(), Some(0), "{exit}");
 }

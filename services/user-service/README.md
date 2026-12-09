@@ -17,6 +17,12 @@ this also holds on port 8081.
 - After 10 attempts for one email within 15 minutes without a success, login answers `429`
   until that window has passed. A successful login resets the count.
 
+## Kafka
+
+The service consumes `booking.events` in group `user-service-booking-events` (`BookingConfirmed` earns
+stars, `BookingCancelled` revokes them). `KAFKA_BROKERS` is required; `KAFKA_BOOKING_EVENTS_TOPIC`
+defaults to `booking.events` and `KAFKA_CONSUMER_MAX_ATTEMPTS` to `20`.
+
 ## Testing
 
 | Tier | Where | Real | Faked | Docker |
@@ -25,7 +31,7 @@ this also holds on port 8081.
 | Integration, repositories | `tests/integration_repository.rs` | the Postgres repositories (Testcontainers) | nothing | yes |
 | Integration, gateways | `tests/integration_gateways.rs` | `HttpPaymentGateway`, `HttpEmailGateway` | the providers (in-process `wiremock`) | no |
 | Component, in-process | `tests/component_in_process.rs` | `app::App` over real HTTP and Postgres | payment and email providers | yes |
-| Component, out-of-process | `tests/component_out_of_process.rs` | the compiled binary, real Postgres | payment and email providers (`wiremock`) | yes |
+| Component, out-of-process | `tests/component_out_of_process.rs` | the compiled binary, real Postgres and Kafka | payment and email providers (`wiremock`) | yes |
 | Contract | `tests/contract_consumer.rs` (writes `pacts/`) | the HTTP gateways | the providers, as Pact | no |
 | End-to-end | `tests/e2e.rs` | a running stack through Kong | nothing | stack |
 

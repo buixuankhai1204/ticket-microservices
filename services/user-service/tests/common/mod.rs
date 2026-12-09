@@ -210,6 +210,17 @@ where
     }
 }
 
+pub fn booking_event_payload(booking_id: Uuid, user_id: Uuid, ticketed_event_id: Uuid) -> Value {
+    json!({
+        "event_id": Uuid::new_v4(),
+        "booking_id": booking_id,
+        "user_id": user_id,
+        "ticketed_event_id": ticketed_event_id,
+        "seat_ids": [Uuid::new_v4()],
+        "occurred_at": "2030-05-01T12:00:00Z"
+    })
+}
+
 pub fn unique_email() -> String {
     format!("{}@example.com", Uuid::new_v4().simple())
 }
