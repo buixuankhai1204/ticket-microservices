@@ -344,12 +344,25 @@ pub async fn produce(
     payload: Option<&[u8]>,
     event_type: Option<&str>,
 ) {
+    let headers: Vec<(&str, &str)> = event_type
+        .map(|event_type| vec![("event_type", event_type)])
+        .unwrap_or_default();
+    produce_with_headers(brokers, topic, key, payload, &headers).await
+}
+
+pub async fn produce_with_headers(
+    brokers: &str,
+    topic: &str,
+    key: &str,
+    payload: Option<&[u8]>,
+    header_pairs: &[(&str, &str)],
+) {
     let producer: FutureProducer = client_config(brokers).create().unwrap();
     let mut headers = OwnedHeaders::new();
-    if let Some(event_type) = event_type {
+    for (name, value) in header_pairs {
         headers = headers.insert(Header {
-            key: "event_type",
-            value: Some(event_type),
+            key: name,
+            value: Some(*value),
         });
     }
     let mut record = FutureRecord::to(topic).key(key).headers(headers);

@@ -168,7 +168,6 @@ async fn star_redemption_answers_from_the_user_service_are_understood_by_the_boo
             i.given("a booking has a pending star redemption request");
             i.metadata("event_type", "StarsRedeemed");
             i.metadata("event_id", EVENT_ID);
-            i.metadata("contentType", "application/json");
             i.json_body(json_pattern!({
                 "event_id": term!(UUID_PATTERN, EVENT_ID),
                 "booking_id": term!(UUID_PATTERN, BOOKING_ID),
@@ -184,7 +183,6 @@ async fn star_redemption_answers_from_the_user_service_are_understood_by_the_boo
             i.given("a booking has a pending star redemption request");
             i.metadata("event_type", "StarRedemptionRejected");
             i.metadata("event_id", EVENT_ID);
-            i.metadata("contentType", "application/json");
             i.json_body(json_pattern!({
                 "event_id": term!(UUID_PATTERN, EVENT_ID),
                 "booking_id": term!(UUID_PATTERN, BOOKING_ID),
@@ -198,6 +196,8 @@ async fn star_redemption_answers_from_the_user_service_are_understood_by_the_boo
         });
     let examples = examples(&pact);
     let (apply, reject) = membership_handlers();
+    assert_eq!(apply.group_id(), "booking-service-StarsRedeemed");
+    assert_eq!(reject.group_id(), "booking-service-StarRedemptionRejected");
 
     let redeemed = parse(&apply, example_of(&examples, "StarsRedeemed"));
     let rejected = parse(&reject, example_of(&examples, "StarRedemptionRejected"));

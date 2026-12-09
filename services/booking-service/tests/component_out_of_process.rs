@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use common::{
     create_topics, eventually, free_port, install_outbox_tap, jwt_keys, kafka_brokers, key_file,
-    produce, published, read_all, seat_reservation_failed, seat_reserved, star_redemption_rejected,
-    stars_redeemed, token_for, unique, Api, TestDb, JWT_ISSUER,
+    produce, produce_with_headers, published, read_all, seat_reservation_failed, seat_reserved,
+    star_redemption_rejected, stars_redeemed, token_for, unique, Api, TestDb, JWT_ISSUER,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -130,12 +130,15 @@ impl Running {
     }
 
     async fn answer(&self, event_type: &str, booking_id: &str, event: &Value) {
-        produce(
+        produce_with_headers(
             &self.brokers,
             &self.membership_topic,
             booking_id,
             Some(&serde_json::to_vec(event).unwrap()),
-            Some(event_type),
+            &[
+                ("event_type", event_type),
+                ("event_id", event["event_id"].as_str().unwrap()),
+            ],
         )
         .await;
     }
@@ -284,13 +287,15 @@ async fn membership_answers_over_kafka_price_or_clear_a_pending_discount_and_unu
     let (overflowing, overflowing_request) = service.hold_priced(&token, user, 999).await;
     let (hijacked, hijacked_request) = service.hold_priced(&token, user, 999).await;
     let (turned_down, turned_down_request) = service.hold_priced(&token, user, 999).await;
+    let (unmatched, _) = service.hold_priced(&token, user, 999).await;
     let id_of = |booking: &Value| booking["id"].as_str().unwrap().to_string();
-    let (priced_id, refused_id, overflowing_id, hijacked_id, turned_down_id) = (
+    let (priced_id, refused_id, overflowing_id, hijacked_id, turned_down_id, unmatched_id) = (
         id_of(&priced),
         id_of(&refused),
         id_of(&overflowing),
         id_of(&hijacked),
         id_of(&turned_down),
+        id_of(&unmatched),
     );
 
     service
@@ -300,12 +305,10 @@ async fn membership_answers_over_kafka_price_or_clear_a_pending_discount_and_unu
             &stars_redeemed(&priced_id, user, priced_request, 5),
         )
         .await;
+    let overflowing_answer =
+        stars_redeemed(&overflowing_id, user, overflowing_request, 5_000_000_000);
     service
-        .answer(
-            "StarsRedeemed",
-            &overflowing_id,
-            &stars_redeemed(&overflowing_id, user, overflowing_request, 5_000_000_000),
-        )
+        .answer("StarsRedeemed", &overflowing_id, &overflowing_answer)
         .await;
     service
         .answer(
@@ -321,6 +324,19 @@ async fn membership_answers_over_kafka_price_or_clear_a_pending_discount_and_unu
             &star_redemption_rejected(&turned_down_id, stranger, turned_down_request, "tier_limit"),
         )
         .await;
+    service
+        .answer(
+            "StarRedemptionRejected",
+            &unmatched_id,
+            &star_redemption_rejected(&unmatched_id, user, Uuid::new_v4(), "tier_limit"),
+        )
+        .await;
+    let dead_topic = format!("{}.dlq", service.membership_topic);
+    eventually(Duration::from_secs(60), "three dead letters", || async {
+        (read_all(&service.brokers, &dead_topic).await.len() >= 3).then_some(())
+    })
+    .await;
+
     service
         .answer(
             "StarsRedeemed",
@@ -346,15 +362,7 @@ async fn membership_answers_over_kafka_price_or_clear_a_pending_discount_and_unu
         (booking["discount"]["status"] == "rejected").then_some(booking)
     })
     .await;
-    let dead = eventually(Duration::from_secs(60), "three dead letters", || async {
-        let dead = read_all(
-            &service.brokers,
-            &format!("{}.dlq", service.membership_topic),
-        )
-        .await;
-        (dead.len() >= 3).then_some(dead)
-    })
-    .await;
+    let dead = read_all(&service.brokers, &dead_topic).await;
 
     assert_eq!(applied["total_minor"], 950);
     assert_eq!(applied["discount"]["percent"], 5);
@@ -381,7 +389,26 @@ async fn membership_answers_over_kafka_price_or_clear_a_pending_discount_and_unu
     ];
     expected.sort();
     assert_eq!(dead_letters, expected);
-    for untouched in [&overflowing_id, &hijacked_id, &turned_down_id] {
+    let overflowing_record = dead
+        .iter()
+        .find(|record| record.key == overflowing_id.as_bytes())
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&overflowing_record.payload).unwrap(),
+        overflowing_answer
+    );
+    for record in &dead {
+        assert_eq!(
+            record.header("x-dlq-source-topic"),
+            Some(service.membership_topic.as_str())
+        );
+    }
+    for untouched in [
+        &overflowing_id,
+        &hijacked_id,
+        &turned_down_id,
+        &unmatched_id,
+    ] {
         assert_eq!(
             service.api.booking(&token, untouched).await["discount"]["status"],
             "pending"
