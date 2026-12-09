@@ -18,14 +18,17 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 | T9b | Test the user-service Kafka consumer against Kafka | user-service | consumer | T9 | 5 | M | saga-consistency-reviewer | #403 |
 | T9c | Wire the booking.events consumer into user-service | user-service | consumer | T9, T9b | 6 | M | saga-consistency-reviewer, scalability-reviewer | #404 |
 | T9d | Add the booking.events message pacts to user-service | user-service | consumer | T9 | 5 | S | saga-consistency-reviewer | #405 |
-| T10 | Redeem or reject stars | user-service | saga-step | T9c | 7 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #384 |
-| T11 | Release and refund redeemed stars | user-service | saga-step | T10 | 8 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #385 |
+| T10 | Add the star redemption records and events to user-service | user-service | saga-step | T9c | 7 | M | concurrency-reviewer, security-reviewer | #384 |
+| T10b | Decide a star redemption | user-service | saga-step | T10 | 8 | M | concurrency-reviewer, security-reviewer | #410 |
+| T10c | Consume StarRedemptionRequested and publish the answer | user-service | saga-step | T10b | 9 | M | saga-consistency-reviewer, security-reviewer | #411 |
+| T10d | Pin and document the redemption saga | user-service | saga-step | T10c | 10 | M | saga-consistency-reviewer | #412 |
+| T11 | Release and refund redeemed stars | user-service | saga-step | T10c | 10 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #385 |
 | T12 | Add the discount rules to bookings | booking-service | endpoint | T3 | 3 | M | concurrency-reviewer, security-reviewer | #386 |
 | T13 | Request and withdraw a booking discount | booking-service | endpoint | T12 | 4 | M | concurrency-reviewer, security-reviewer, api-contract-reviewer, saga-consistency-reviewer | #387 |
-| T14 | Apply or reject the discount from membership.events | booking-service | consumer | T10, T13 | 8 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #388 |
+| T14 | Apply or reject the discount from membership.events | booking-service | consumer | T10c, T13 | 10 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #388 |
 | T15 | Show membership on the profile page | web | web | T6 | 3 | M | security-reviewer | #389 |
-| T16 | Spend stars on the booking page | web | web | T11, T14, T15 | 9 | M | security-reviewer | #390 |
-| T17 | Cover the discount flow end to end | web | web | T16 | 10 | S | security-reviewer | #391 |
+| T16 | Spend stars on the booking page | web | web | T11, T14, T15 | 11 | M | security-reviewer | #390 |
+| T17 | Cover the discount flow end to end | web | web | T16 | 12 | S | security-reviewer | #391 |
 
 Kinds: `migration`, `endpoint`, `saga-step`, `consumer`, `job`, `web`, `infra`, `docs`.
 Every task also gets the `verifier` and `code-reviewer`, and the `diagram-conformance-reviewer`
@@ -46,10 +49,13 @@ flowchart LR
     T9b --> T9c
     T9 --> T9c
     T9c --> T10
-    T10 --> T11
+    T10 --> T10b
+    T10b --> T10c
+    T10c --> T10d
+    T10c --> T11
     T3 --> T12
     T12 --> T13
-    T10 --> T14
+    T10c --> T14
     T13 --> T14
     T6 --> T15
     T11 --> T16
@@ -221,20 +227,60 @@ flowchart LR
 - **Verify:** `scripts/run-tests.sh contract user`
 - **Out of scope:** the redemption events (T10, T11)
 
-## T10 — Redeem or reject stars
+## T10 — Add the star redemption records and events to user-service
 
-- **Goal:** user-service answers a redemption request.
-- **Requirements:** R11, R12, R13, R19
-- **Diagram steps:** D4.5–D4.7, D6.1–D6.4, D9.1–D9.5
+- **Goal:** user-service can store a star redemption and name the two answer events; nothing is wired yet.
+- **Requirements:** R12, R13
+- **Diagram steps:** D6.1, D6.2
 - **Skill:** `/new-rust-api-endpoint`
-- **Files:** `services/user-service/src/{domain,usecase,adapter/repository,adapter/messaging/kafka}`, `services/user-service/tests/`, `services/user-service/pacts/`, `docker-compose.yml` (`membership.events` and its DLQ), `docs/sagas/membership-discount.md`, `CLAUDE.md` (the new saga), `services/user-service/src/{platform/port.rs,app.rs}`
+- **Files:** `services/user-service/src/{domain,platform/port.rs,adapter/repository}`, `services/user-service/tests/integration_repository.rs`
+- **Done when:**
+  - [ ] a star redemption entity and the wire rejection reasons exist, with `StarsRedeemed` and `StarRedemptionRejected` field names asserted
+  - [ ] the repository can lock a member without creating one, find and save a redemption, find a redeemed booking, and write the outbox
+  - [ ] two concurrent redemptions of the last stars let one succeed (integration test)
+- **Verify:** `scripts/run-tests.sh unit user`, `scripts/run-tests.sh integration user`
+- **Out of scope:** the decision (T10b), the consumer (T10c), the pact and the saga doc (T10d)
+
+## T10b — Decide a star redemption
+
+- **Goal:** one use case decides a redemption request in one transaction and writes the answer event.
+- **Requirements:** R11, R12, R13, R19
+- **Diagram steps:** D6.1, D6.2, D6.3, D9.1–D9.5
+- **Skill:** `/new-rust-api-endpoint`
+- **Files:** `services/user-service/src/usecase/`
 - **Done when:**
   - [ ] each rejection reason has a unit test and deducts nothing
-  - [ ] two concurrent redemptions cannot overspend (integration test)
   - [ ] a request for a cancelled or confirmed booking deducts nothing
-  - [ ] `StarsRedeemed` and `StarRedemptionRejected` field names are asserted, and `StarRedemptionRequested` has a message pact
+  - [ ] a redelivery, a released request id and a booking recorded for another user are handled as the design says
+  - [ ] the transaction order is claim, lock the member, read, write, commit
+- **Verify:** `scripts/run-tests.sh unit user`
+- **Out of scope:** the consumer (T10c), refunds (T11)
+
+## T10c — Consume StarRedemptionRequested and publish the answer
+
+- **Goal:** the booking.events consumer routes `StarRedemptionRequested` to the use case and the answers reach `membership.events`.
+- **Requirements:** R11, R12, R13, R19
+- **Diagram steps:** D4.5–D4.7, D6.1–D6.4
+- **Skill:** `/new-rust-api-endpoint`
+- **Files:** `services/user-service/src/{adapter/messaging/kafka,app.rs}`, `docker-compose.yml` (`membership.events` and its DLQ), `services/user-service/tests/component_in_process.rs`
+- **Done when:**
+  - [ ] the handler handles `StarRedemptionRequested` and still skips other types
+  - [ ] `membership.events` and `membership.events.dlq` are created by `kafka-init`
+  - [ ] component tests: a redemption lowers the balance and publishes `StarsRedeemed`, a rejection publishes `StarRedemptionRejected`, a late request after a cancellation deducts nothing, a redelivery changes nothing
+- **Verify:** `scripts/run-tests.sh unit user`, `scripts/run-tests.sh component user`
+- **Out of scope:** the pact and the saga doc (T10d)
+
+## T10d — Pin and document the redemption saga
+
+- **Goal:** the consumed request is pinned as a message pact and the saga is written down.
+- **Requirements:** R19
+- **Diagram steps:** D4.5, D6.1
+- **Skill:** none
+- **Files:** `services/user-service/tests/{contract_consumer.rs,contract_provider.rs}`, `services/user-service/pacts/`, `docs/sagas/membership-discount.md`, `CLAUDE.md` (the new saga)
+- **Done when:**
+  - [ ] `StarRedemptionRequested` has a message pact fed to the real parser
   - [ ] the saga doc holds the catalog, flows, compensation, stuck policy and infra delta
-- **Verify:** `scripts/run-tests.sh unit user`, `scripts/run-tests.sh integration user`, `scripts/run-tests.sh component user`, `scripts/run-tests.sh contract user`
+- **Verify:** `scripts/run-tests.sh contract user`
 - **Out of scope:** refunds (T11), booking-service (T12 to T14)
 
 ## T11 — Release and refund redeemed stars
@@ -341,3 +387,5 @@ Changes after approval. Splitting a task or adding a fix task is recorded here; 
 requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
 
 - 2026-12-09: T9 split into T9 (consumer adapter), T9b (Kafka integration tier), T9c (wiring, compose, component tests) and T9d (message pacts), because the work was estimated at about 1,100 changed lines. No requirement or diagram changes. T10 now depends on T9c, so T10 is wave 7, T11 and T14 wave 8, T16 wave 9 and T17 wave 10.
+
+- 2026-12-09: T10 split into T10 (redemption records and events), T10b (the decision use case), T10c (consumer, publish and compose topic) and T10d (pact, saga doc and CLAUDE.md), because the work was estimated at about 1,300 changed lines. No requirement or diagram changes. T11 and T14 now depend on T10c, so T10 is wave 7, T10b wave 8, T10c wave 9, T10d, T11 and T14 wave 10, T16 wave 11 and T17 wave 12.
