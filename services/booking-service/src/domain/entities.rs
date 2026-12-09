@@ -45,6 +45,7 @@ pub struct Booking {
     pub status: BookingStatus,
     pub failure_reason: Option<String>,
     pub hold_expires_at: Option<DateTime<Utc>>,
+    pub subtotal_minor: Option<i64>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -77,6 +78,7 @@ impl Booking {
             status: BookingStatus::Pending,
             failure_reason: None,
             hold_expires_at: None,
+            subtotal_minor: None,
             created_at: now,
             updated_at: now,
         })
@@ -91,6 +93,7 @@ impl Booking {
         status: BookingStatus,
         failure_reason: Option<String>,
         hold_expires_at: Option<DateTime<Utc>>,
+        subtotal_minor: Option<i64>,
         created_at: DateTime<Utc>,
         updated_at: DateTime<Utc>,
     ) -> Self {
@@ -102,6 +105,7 @@ impl Booking {
             status,
             failure_reason,
             hold_expires_at,
+            subtotal_minor,
             created_at,
             updated_at,
         }
@@ -118,6 +122,10 @@ impl Booking {
             BookingStatus::Held | BookingStatus::Confirmed => Ok(()),
             BookingStatus::Cancelled => Err(BookingError::AlreadyTerminal),
         }
+    }
+
+    pub fn total_minor(&self) -> Option<i64> {
+        self.subtotal_minor
     }
 
     pub fn confirm(&mut self, now: DateTime<Utc>) -> Result<bool, BookingError> {

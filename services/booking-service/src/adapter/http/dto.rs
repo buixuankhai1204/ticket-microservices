@@ -21,6 +21,10 @@ pub struct BookingResponse {
     pub failure_reason: Option<String>,
     pub hold_expires_at: Option<DateTime<Utc>>,
     pub hold_seconds_remaining: Option<i64>,
+    pub subtotal_minor: Option<i64>,
+    pub total_minor: Option<i64>,
+    #[schema(value_type = Option<Object>)]
+    pub discount: Option<serde_json::Value>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -36,6 +40,9 @@ impl From<&Booking> for BookingResponse {
             failure_reason: booking.failure_reason.clone(),
             hold_expires_at: booking.hold_expires_at,
             hold_seconds_remaining: booking.hold_seconds_remaining(Utc::now()),
+            subtotal_minor: booking.subtotal_minor,
+            total_minor: booking.total_minor(),
+            discount: None,
             created_at: booking.created_at,
             updated_at: booking.updated_at,
         }

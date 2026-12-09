@@ -24,6 +24,7 @@ struct BookingRow {
     status: String,
     failure_reason: Option<String>,
     hold_expires_at: Option<DateTime<Utc>>,
+    subtotal_minor: Option<i64>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -40,6 +41,7 @@ impl TryFrom<BookingRow> for Booking {
             BookingStatus::parse(&row.status)?,
             row.failure_reason,
             row.hold_expires_at,
+            row.subtotal_minor,
             row.created_at,
             row.updated_at,
         ))
@@ -75,7 +77,7 @@ impl BookingRepository for PostgresBookingRepository {
     ) -> Result<Booking, BookingError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, BookingRow>(
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, created_at, updated_at \
+            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, subtotal_minor, created_at, updated_at \
              FROM bookings WHERE id = $1 AND user_id = $2",
         )
         .bind(id)
@@ -93,7 +95,7 @@ impl BookingRepository for PostgresBookingRepository {
         let conn = tx.conn();
         self.fetch_booking(
             conn,
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, created_at, updated_at \
+            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, subtotal_minor, created_at, updated_at \
              FROM bookings WHERE id = $1 FOR UPDATE",
             id,
         )
@@ -108,7 +110,7 @@ impl BookingRepository for PostgresBookingRepository {
     ) -> Result<Booking, BookingError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, BookingRow>(
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, created_at, updated_at \
+            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, subtotal_minor, created_at, updated_at \
              FROM bookings WHERE id = $1 AND user_id = $2 FOR UPDATE",
         )
         .bind(id)
@@ -153,7 +155,7 @@ impl BookingRepository for PostgresBookingRepository {
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, BookingRow>(
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, created_at, updated_at \
+            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, subtotal_minor, created_at, updated_at \
              FROM bookings \
              WHERE status = 'pending' AND created_at < now() - make_interval(secs => $1) \
              ORDER BY created_at \
@@ -175,7 +177,7 @@ impl BookingRepository for PostgresBookingRepository {
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, BookingRow>(
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, created_at, updated_at \
+            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, subtotal_minor, created_at, updated_at \
              FROM bookings \
              WHERE status = 'held' AND hold_expires_at <= $1 \
              ORDER BY hold_expires_at \
@@ -238,7 +240,7 @@ impl BookingRepository for PostgresBookingRepository {
             .map_err(database_error)?;
 
         let rows = sqlx::query_as::<_, BookingRow>(
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, created_at, updated_at \
+            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, subtotal_minor, created_at, updated_at \
              FROM bookings WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3",
         )
         .bind(user_id)
@@ -290,6 +292,18 @@ impl BookingRepository for PostgresBookingRepository {
         .execute(&mut *conn)
         .await
         .map_err(database_error)?;
+
+        Ok(())
+    }
+
+    async fn update_pricing(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError> {
+        let conn = tx.conn();
+        sqlx::query("UPDATE bookings SET subtotal_minor = $1 WHERE id = $2")
+            .bind(booking.subtotal_minor)
+            .bind(booking.id)
+            .execute(&mut *conn)
+            .await
+            .map_err(database_error)?;
 
         Ok(())
     }

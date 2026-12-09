@@ -130,6 +130,7 @@ pub trait BookingRepository: Send + Sync {
     ) -> Result<(Vec<Booking>, i64), BookingError>;
     async fn create(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError>;
     async fn update_status(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError>;
+    async fn update_pricing(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError>;
     async fn mark_processed(&self, tx: &mut Tx, event_id: Uuid) -> Result<bool, BookingError>;
     async fn write_outbox(&self, tx: &mut Tx, event: &DomainEvent) -> Result<(), BookingError>;
 }

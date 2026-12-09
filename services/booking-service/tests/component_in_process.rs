@@ -332,6 +332,45 @@ async fn seat_reserved_holds_and_announces_the_booking_and_only_its_owner_confir
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_held_booking_reports_the_total_seat_reserved_carried_and_nulls_when_it_carried_none() {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let priced = svc.api.create_booking_with_seats(&token, 2).await;
+    let unpriced = svc.api.create_booking_with_seats(&token, 1).await;
+    let mut with_total = seat_reserved(id_of(&priced), event_of(&priced));
+    with_total["total_price_minor"] = json!(12_550);
+    let without_total = seat_reserved(id_of(&unpriced), event_of(&unpriced));
+    let amounts = |booking: &Value| {
+        let field = |name: &str| booking.as_object().unwrap().get(name).cloned();
+        (
+            field("subtotal_minor"),
+            field("total_minor"),
+            field("discount"),
+        )
+    };
+    let known = (Some(json!(12_550)), Some(json!(12_550)), Some(Value::Null));
+    let unknown = (Some(Value::Null), Some(Value::Null), Some(Value::Null));
+    assert_eq!(amounts(&priced), unknown);
+
+    let outcomes = (
+        svc.deliver_json("SeatReserved", &with_total).await,
+        svc.deliver_json("SeatReserved", &without_total).await,
+    );
+
+    assert_eq!(outcomes, (Outcome::Applied, Outcome::Applied));
+    assert_eq!(amounts(&svc.status_of(&token, &priced).await), known);
+    let held_without = svc.status_of(&token, &unpriced).await;
+    assert_eq!(held_without["status"], "held");
+    assert_eq!(amounts(&held_without), unknown);
+    let (_, page) = svc.api.get("/api/v1/bookings", Some(&token)).await;
+    assert_eq!(amounts(&page["data"][0]), unknown);
+    assert_eq!(amounts(&page["data"][1]), known);
+    let (confirmed, body) = svc.confirm_as(Some(&token), &priced).await;
+    assert_eq!((confirmed, amounts(&body)), (200, known));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
 async fn an_expired_hold_cannot_be_confirmed_and_the_reaper_releases_it() {
     let svc = service().await;
     let token = token_for(Uuid::new_v4());

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use booking_service::adapter::repository::postgres::PostgresBookingRepository;
 use booking_service::domain::{
-    Booking, BookingError, BookingRequested, BookingStatus, DomainEvent,
+    Booking, BookingError, BookingRequested, BookingStatus, DomainEvent, Pagination,
 };
 use booking_service::platform::port::{BookingRepository, PgTransactor, Transactor};
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
@@ -38,6 +38,7 @@ fn booking_at(status: BookingStatus, created_at: DateTime<Utc>) -> Booking {
         Uuid::new_v4(),
         seats(1),
         status,
+        None,
         None,
         None,
         created_at,
@@ -227,4 +228,49 @@ async fn a_hold_keeps_counting_toward_the_seat_limit_and_is_claimed_only_once_it
         booking.hold_expires_at.map(|at| at.timestamp_micros())
     );
     assert_eq!(not_overdue, 0);
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn pricing_writes_only_the_subtotal_and_every_read_returns_it() {
+    let fx = fixture().await;
+    let now = Utc::now();
+    let pending = Booking::request(Uuid::new_v4(), Uuid::new_v4(), seats(2)).unwrap();
+    fx.store(&pending).await;
+    let mut held = pending.clone();
+    held.hold(now, ChronoDuration::minutes(10)).unwrap();
+    held.subtotal_minor = Some(i64::MAX);
+    let (id, owner) = (pending.id, pending.user_id);
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    fx.repo.update_pricing(&mut tx, &held).await.unwrap();
+    let priced_only = fx.repo.find_for_update(&mut tx, id).await.unwrap();
+    held.subtotal_minor = None;
+    fx.repo.update_status(&mut tx, &held).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let by_owner = fx.repo.find_by_id_for_user(&mut tx, id, owner).await;
+    let locked_by_owner = fx.repo.find_for_update_by_user(&mut tx, id, owner).await;
+    let page = Pagination::new(20, 0).unwrap();
+    let (listed, _) = fx.repo.list_for_user(&mut tx, owner, page).await.unwrap();
+    let expired = fx
+        .repo
+        .claim_oldest_expired_hold(&mut tx, now + ChronoDuration::minutes(11))
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(priced_only.status, BookingStatus::Pending);
+    assert_eq!(priced_only.hold_expires_at, None);
+    assert_eq!(priced_only.subtotal_minor, Some(i64::MAX));
+    for read in [
+        by_owner.unwrap(),
+        locked_by_owner.unwrap(),
+        listed[0].clone(),
+        expired,
+    ] {
+        assert_eq!(read.status, BookingStatus::Held);
+        assert_eq!(read.subtotal_minor, Some(i64::MAX));
+    }
 }
