@@ -9,6 +9,8 @@ function pollDelay(answers: number): number {
   return Math.min(1_000 * 1.5 ** answers, 5_000);
 }
 
+const DISCOUNT_POLL_MS = 1_500;
+
 function holdPollDelay(booking: Booking, receivedAt: number): number {
   const untilExpiry = holdDeadline(booking, receivedAt) - Date.now();
   return Math.min(Math.max(untilExpiry + 1_000, 5_000), 30_000);
@@ -36,6 +38,9 @@ export function useFollowedBooking(
     },
     refetchInterval: ({ state }) => {
       if (state.data?.status === 'held') {
+        if (state.data.discount?.status === 'pending') {
+          return DISCOUNT_POLL_MS;
+        }
         return holdPollDelay(state.data, state.dataUpdatedAt);
       }
       return !stopped && state.data?.status === 'pending'

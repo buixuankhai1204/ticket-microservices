@@ -9,6 +9,7 @@ import { FollowedBooking } from '@/features/bookings/components/FollowedBooking'
 import { seatMapKey } from '@/features/seats/api/seats';
 import { PageHeading } from '@/shared/ui/PageHeading';
 import { BookingAddOns } from './booking/BookingAddOns';
+import { StarDiscount } from './booking/StarDiscount';
 import { TicketStub } from './booking/TicketStub';
 
 export function BookingPage() {
@@ -37,6 +38,7 @@ export function BookingPage() {
           <>
             <BookingProgress status={booking.status} />
             <TicketStub booking={booking} />
+            <StarDiscount booking={booking} />
             {booking.status !== 'pending' && (
               <BookingAddOns
                 booking={booking}

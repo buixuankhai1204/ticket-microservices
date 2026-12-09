@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Order } from '@/features/addons/api/orders';
 import { testMenuItem } from '@/features/addons/testing/menu';
 import { testOrder } from '@/features/addons/testing/order';
-import { bookingKeys } from '@/features/bookings/api/bookings';
+import { bookingKeys, type Booking } from '@/features/bookings/api/bookings';
 import { testBooking } from '@/features/bookings/testing/booking';
+import { testMembership } from '@/features/membership/testing/membership';
 import { testSeat } from '@/features/seats/testing/seat';
 import { sessionStore } from '@/shared/session/sessionStore';
 import { server } from '@/shared/testing/server';
@@ -321,5 +322,120 @@ describe('food and drinks on a booking', () => {
       expect(readsSinceExpiry).toBeLessThan(25);
       expect(section.getByText('Placed')).toBeVisible();
     }
+  });
+});
+
+describe('stars on a held booking', () => {
+  afterEach(() => vi.useRealTimers());
+
+  const heldWithPrice = (overrides: Partial<Booking> = {}) =>
+    testBooking({
+      status: 'held',
+      hold_seconds_remaining: 600,
+      subtotal_minor: 2000,
+      total_minor: 2000,
+      discount: null,
+      ...overrides,
+    });
+
+  function starShop(booking: () => Booking) {
+    sessionStore.signIn(testToken());
+    eventWithSeats();
+    server.use(
+      http.get('*/api/v1/membership', () =>
+        HttpResponse.json(
+          testMembership({
+            tier: 'silver',
+            balance: 35,
+            max_discount_percent: 10,
+          }),
+        ),
+      ),
+      http.get('*/api/v1/bookings/booking-1', () =>
+        HttpResponse.json(booking()),
+      ),
+    );
+  }
+
+  it('offers the stars the tier allows, follows a pending discount and lets the buyer remove it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let booking = heldWithPrice();
+    const sent: unknown[] = [];
+    starShop(() => booking);
+    server.use(
+      http.post('*/api/v1/bookings/booking-1/discount', async ({ request }) => {
+        sent.push(await request.json());
+        booking = heldWithPrice({ discount: { status: 'pending', stars: 20 } });
+        return HttpResponse.json(booking, { status: 202 });
+      }),
+      http.delete('*/api/v1/bookings/booking-1/discount', () => {
+        booking = heldWithPrice();
+        return HttpResponse.json(booking);
+      }),
+    );
+    renderApp('/bookings/booking-1');
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+
+    const choice = await screen.findByRole('combobox', {
+      name: 'Stars to spend',
+    });
+    expect(
+      within(choice)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['10 stars (5% off)', '20 stars (10% off)']);
+    await user.selectOptions(choice, '20');
+    await user.click(screen.getByRole('button', { name: 'Use stars' }));
+
+    expect(
+      await screen.findByText('Applying 20 stars to your booking…'),
+    ).toBeVisible();
+    expect(sent).toEqual([{ stars: 20 }]);
+    expect(
+      screen.getByRole('button', { name: 'Confirm booking' }),
+    ).toBeDisabled();
+
+    booking = heldWithPrice({
+      total_minor: 1800,
+      discount: {
+        status: 'applied',
+        stars: 20,
+        percent: 10,
+        discount_minor: 200,
+      },
+    });
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+
+    expect(
+      await screen.findByText('Stars discount (20 stars, 10% off)'),
+    ).toBeVisible();
+    expect(screen.getByText('$18.00')).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Confirm booking' }),
+    ).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'Remove stars' }));
+
+    expect(
+      await screen.findByRole('combobox', { name: 'Stars to spend' }),
+    ).toBeVisible();
+    expect(screen.getAllByText('$20.00')).toHaveLength(2);
+  });
+
+  it('says why stars were rejected and lets the buyer try again', async () => {
+    const booking = heldWithPrice({
+      discount: { status: 'rejected', stars: 20, reason: 'tier_limit' },
+    });
+    starShop(() => booking);
+    renderApp('/bookings/booking-1');
+
+    expect(
+      await screen.findByText(
+        'Your stars were not applied. That is more stars than your tier can spend on one booking.',
+      ),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole('button', { name: 'Use stars' }),
+    ).toBeEnabled();
   });
 });
