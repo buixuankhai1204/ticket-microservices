@@ -25,7 +25,7 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 | T11 | Release and refund redeemed stars | user-service | saga-step | T10c | 10 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #385 |
 | T12 | Add the discount rules to bookings | booking-service | endpoint | T3 | 3 | M | concurrency-reviewer, security-reviewer | #386 |
 | T13 | Request and withdraw a booking discount | booking-service | endpoint | T12 | 4 | M | concurrency-reviewer, security-reviewer, api-contract-reviewer, saga-consistency-reviewer | #387 |
-| T14 | Apply or reject the discount from membership.events | booking-service | consumer | T10c, T13 | 10 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #388 |
+| T14 | Apply or reject the discount from membership.events | booking-service | consumer | T13 | 5 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #388 |
 | T15 | Show membership on the profile page | web | web | T6 | 3 | M | security-reviewer | #389 |
 | T16 | Spend stars on the booking page | web | web | T11, T14, T15 | 11 | M | security-reviewer | #390 |
 | T17 | Cover the discount flow end to end | web | web | T16 | 12 | S | security-reviewer | #391 |
@@ -55,7 +55,6 @@ flowchart LR
     T10c --> T11
     T3 --> T12
     T12 --> T13
-    T10c --> T14
     T13 --> T14
     T6 --> T15
     T11 --> T16
@@ -389,3 +388,4 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
 - 2026-12-09: T9 split into T9 (consumer adapter), T9b (Kafka integration tier), T9c (wiring, compose, component tests) and T9d (message pacts), because the work was estimated at about 1,100 changed lines. No requirement or diagram changes. T10 now depends on T9c, so T10 is wave 7, T11 and T14 wave 8, T16 wave 9 and T17 wave 10.
 
 - 2026-12-09: T10 split into T10 (redemption records and events), T10b (the decision use case), T10c (consumer, publish and compose topic) and T10d (pact, saga doc and CLAUDE.md), because the work was estimated at about 1,300 changed lines. No requirement or diagram changes. T11 and T14 now depend on T10c, so T10 is wave 7, T10b wave 8, T10c wave 9, T10d, T11 and T14 wave 10, T16 wave 11 and T17 wave 12.
+- 2026-12-09: T14 no longer waits for T10c: it consumes the `membership.events` contract written in design.md, not user-service code, so it depends on T13 only (wave 5) and runs beside T10c. It adds `KAFKA_MEMBERSHIP_EVENTS_TOPIC` for booking-service in `docker-compose.yml`; T10c owns the `membership.events` topic in `kafka-init`. No requirement or diagram changes.
