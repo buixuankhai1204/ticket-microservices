@@ -1,5 +1,7 @@
 mod common;
 
+use std::sync::Arc;
+
 use chrono::{Duration, NaiveDate, Utc};
 use common::{new_database, outbox_rows, published_events, TestDb};
 use user_service::adapter::repository::membership_postgres::PostgresMembershipRepository;
@@ -15,6 +17,7 @@ use user_service::platform::port::{
     MembershipRepository, PgTransactor, RenewalAttemptRepository, SubscriptionRepository,
     Transactor, UserRepository,
 };
+use user_service::usecase::{BookingStarEvent, EarnStarsUseCase, RevokeStarsUseCase, StarOutcome};
 use uuid::Uuid;
 
 struct Fixture {
@@ -598,4 +601,148 @@ async fn a_member_and_their_history_are_read_newest_first_and_only_for_that_user
     );
     assert_eq!(first.len(), 3);
     assert!(first.iter().chain(&rest).all(|t| t.user_id == member));
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn claiming_an_event_is_once_only_and_the_member_row_is_locked_until_commit() {
+    let fx = fixture().await;
+    let memberships = PostgresMembershipRepository::new();
+    let (event_id, user_id) = (Uuid::new_v4(), Uuid::new_v4());
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let first = memberships.claim_event(&mut tx, event_id).await.unwrap();
+    let again = memberships.claim_event(&mut tx, event_id).await.unwrap();
+    tx.rollback().await.unwrap();
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let after_rollback = memberships.claim_event(&mut tx, event_id).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!((first, again, after_rollback), (true, false, true));
+
+    sqlx::query("INSERT INTO memberships (user_id) VALUES ($1)")
+        .bind(user_id)
+        .execute(&fx.db.pool)
+        .await
+        .unwrap();
+    let mut holder = fx.transactor.begin().await.unwrap();
+    let created = memberships.lock_member(&mut holder, user_id).await.unwrap();
+    assert_eq!(created, Membership::new(user_id));
+
+    let rival_pool = fx.db.pool.clone();
+    let rival = tokio::spawn(async move {
+        let transactor = PgTransactor::new(rival_pool);
+        let memberships = PostgresMembershipRepository::new();
+        let mut tx = transactor.begin().await.unwrap();
+        let member = memberships.lock_member(&mut tx, user_id).await.unwrap();
+        tx.commit().await.unwrap();
+        member
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    assert!(!rival.is_finished(), "the rival must wait for the lock");
+
+    let mut member = created;
+    member.earn();
+    memberships.save_member(&mut holder, &member).await.unwrap();
+    holder.commit().await.unwrap();
+    assert_eq!(rival.await.unwrap(), member);
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn concurrent_confirms_and_cancels_for_one_event_earn_and_revoke_exactly_once() {
+    let fx = fixture().await;
+    let transactor: Arc<dyn Transactor> = Arc::new(PgTransactor::new(fx.db.pool.clone()));
+    let repository: Arc<dyn MembershipRepository> = Arc::new(PostgresMembershipRepository::new());
+    let earn = Arc::new(EarnStarsUseCase::new(
+        transactor.clone(),
+        repository.clone(),
+    ));
+    let revoke = Arc::new(RevokeStarsUseCase::new(transactor, repository));
+    let (user_id, ticketed_event_id) = (Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("INSERT INTO memberships (user_id) VALUES ($1)")
+        .bind(user_id)
+        .execute(&fx.db.pool)
+        .await
+        .unwrap();
+    let event = || BookingStarEvent {
+        event_id: Uuid::new_v4(),
+        booking_id: Uuid::new_v4(),
+        user_id,
+        ticketed_event_id,
+    };
+    let confirms: Vec<_> = (0..4).map(|_| event()).collect();
+    let cancels: Vec<_> = confirms
+        .iter()
+        .map(|confirm| BookingStarEvent {
+            event_id: Uuid::new_v4(),
+            ..confirm.clone()
+        })
+        .collect();
+
+    let mut earned = Vec::new();
+    let handles: Vec<_> = confirms
+        .iter()
+        .cloned()
+        .map(|event| {
+            let earn = earn.clone();
+            tokio::spawn(async move { earn.execute(event).await.unwrap() })
+        })
+        .collect();
+    for handle in handles {
+        earned.push(handle.await.unwrap());
+    }
+    let replayed = earn.execute(confirms[0].clone()).await.unwrap();
+
+    let state = || async {
+        let stars: (i64, i64) =
+            sqlx::query_as("SELECT balance, qualifying_stars FROM memberships WHERE user_id = $1")
+                .bind(user_id)
+                .fetch_one(&fx.db.pool)
+                .await
+                .unwrap();
+        let kinds: Vec<String> = sqlx::query_scalar(
+            "SELECT kind FROM star_transactions WHERE user_id = $1 ORDER BY kind",
+        )
+        .bind(user_id)
+        .fetch_all(&fx.db.pool)
+        .await
+        .unwrap();
+        (stars, kinds)
+    };
+    let applied = |outcomes: &[StarOutcome]| {
+        outcomes
+            .iter()
+            .filter(|outcome| **outcome == StarOutcome::Applied)
+            .count()
+    };
+    assert_eq!(applied(&earned), 1);
+    assert_eq!(replayed, StarOutcome::Duplicate);
+    assert_eq!(state().await, ((10, 10), vec!["earned".to_string()]));
+
+    let mut revoked = Vec::new();
+    let handles: Vec<_> = cancels
+        .iter()
+        .cloned()
+        .map(|event| {
+            let revoke = revoke.clone();
+            tokio::spawn(async move { revoke.execute(event).await.unwrap() })
+        })
+        .collect();
+    for handle in handles {
+        revoked.push(handle.await.unwrap());
+    }
+    let late_confirm = earn
+        .execute(BookingStarEvent {
+            event_id: Uuid::new_v4(),
+            ..confirms[1].clone()
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(applied(&revoked), 1);
+    assert_eq!(late_confirm, StarOutcome::Unchanged);
+    assert_eq!(
+        state().await,
+        ((0, 0), vec!["earned".to_string(), "revoked".to_string()])
+    );
 }

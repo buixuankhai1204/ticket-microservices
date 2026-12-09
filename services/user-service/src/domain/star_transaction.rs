@@ -41,3 +41,24 @@ pub struct StarTransaction {
     pub stars: i64,
     pub created_at: DateTime<Utc>,
 }
+
+impl StarTransaction {
+    pub fn new(
+        user_id: Uuid,
+        booking_id: Uuid,
+        ticketed_event_id: Option<Uuid>,
+        kind: StarTransactionKind,
+        stars: i64,
+        now: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            user_id,
+            booking_id,
+            ticketed_event_id,
+            kind,
+            stars,
+            created_at: now,
+        }
+    }
+}
