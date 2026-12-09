@@ -408,6 +408,9 @@ func TestABookingRequestHoldsItsSeatsAndAnnouncesSeatReserved(t *testing.T) {
 	if got := published[0].Payload["seat_ids"].([]any); len(got) != 2 || got[0] != seats[0].ID.String() {
 		t.Fatalf("payload seat_ids = %v", got)
 	}
+	if got := published[0].Payload["total_price_minor"]; got != float64(10000) {
+		t.Fatalf("payload total_price_minor = %v, want the two reserved seats at 5000 each", got)
+	}
 }
 
 func TestASeatCannotBeBookedTwiceAndTheLoserIsToldWhyWithoutHoldingAnythingElse(t *testing.T) {

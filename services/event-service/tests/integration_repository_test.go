@@ -365,7 +365,7 @@ func TestThePublishedEventLeavesTheOutboxEmptyYetReachesTheLogWithItsPayload(t *
 	pool := common.NewDatabase(t)
 	tap := common.TapOutbox(t, pool)
 	bookingID, eventID, seatID := uuid.New(), uuid.New(), uuid.New()
-	reserved := domain.NewSeatReservedEvent(bookingID, eventID, []uuid.UUID{seatID}, time.Now().UTC())
+	reserved := domain.NewSeatReservedEvent(bookingID, eventID, []uuid.UUID{seatID}, 5000, time.Now().UTC())
 
 	inTx(t, pool, func(tx pgx.Tx) {
 		if err := repo.WriteOutbox(bg, tx, reserved); err != nil {

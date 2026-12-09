@@ -98,5 +98,5 @@ func (uc *ReserveSeatUseCase) reserveOrFail(ctx context.Context, tx pgx.Tx, ev d
 		return nil, err
 	}
 
-	return domain.NewSeatReservedEvent(ev.BookingID, ev.TicketedEventID, ev.SeatIDs, now), nil
+	return domain.NewSeatReservedEvent(ev.BookingID, ev.TicketedEventID, ev.SeatIDs, domain.TotalPriceMinor(seats), now), nil
 }
