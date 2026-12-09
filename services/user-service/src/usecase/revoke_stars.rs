@@ -8,6 +8,7 @@ use crate::domain::{
 };
 use crate::platform::port::{MembershipRepository, Transactor};
 use crate::usecase::earn_stars::{BookingStarEvent, StarOutcome};
+use crate::usecase::withdraw_redemption::refund_redemption;
 
 pub struct RevokeStarsUseCase {
     db: Arc<dyn Transactor>,
@@ -76,33 +77,57 @@ impl RevokeStarsUseCase {
             )
             .await?;
 
+        let redeemed = self
+            .membership_repository
+            .find_redeemed_for_booking(&mut tx, event.booking_id)
+            .await?;
+        if redeemed
+            .as_ref()
+            .is_some_and(|redeemed| redeemed.user_id != event.user_id)
+        {
+            return Err(UserError::BookingMismatch);
+        }
+        if let Some(redeemed) = &redeemed {
+            refund_redemption(
+                self.membership_repository.as_ref(),
+                &mut tx,
+                &mut member,
+                redeemed,
+                Some(event.ticketed_event_id),
+                now,
+            )
+            .await?;
+        }
+
         let was_confirmed = recorded.is_some();
-        let still_joined = was_confirmed
-            && self
+        let revokes = was_confirmed
+            && !self
                 .membership_repository
                 .has_confirmed_booking(&mut tx, event.user_id, event.ticketed_event_id)
                 .await?;
-        if !was_confirmed || still_joined {
+        if revokes {
+            member.revoke();
+            self.membership_repository
+                .record_transaction(
+                    &mut tx,
+                    &StarTransaction::new(
+                        event.user_id,
+                        event.booking_id,
+                        Some(event.ticketed_event_id),
+                        StarTransactionKind::Revoked,
+                        -STARS_PER_EVENT,
+                        now,
+                    ),
+                )
+                .await?;
+        }
+        if redeemed.is_none() && !revokes {
             tx.commit().await?;
             return Ok(StarOutcome::Unchanged);
         }
 
-        member.revoke();
         self.membership_repository
             .save_member(&mut tx, &member)
-            .await?;
-        self.membership_repository
-            .record_transaction(
-                &mut tx,
-                &StarTransaction::new(
-                    event.user_id,
-                    event.booking_id,
-                    Some(event.ticketed_event_id),
-                    StarTransactionKind::Revoked,
-                    -STARS_PER_EVENT,
-                    now,
-                ),
-            )
             .await?;
         tx.commit().await?;
         Ok(StarOutcome::Applied)
@@ -112,7 +137,7 @@ impl RevokeStarsUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::Membership;
+    use crate::domain::{Membership, StarRedemption, StarRedemptionStatus};
     use crate::platform::port::testing::{CallLog, Captured, FakeDb};
     use crate::platform::port::MockMembershipRepository;
     use uuid::Uuid;
@@ -124,6 +149,7 @@ mod tests {
         balance: i64,
         qualifying_stars: i64,
         recorded_for_another_user: bool,
+        redeemed: Option<(i64, bool)>,
     }
 
     impl Default for Scripted {
@@ -135,6 +161,7 @@ mod tests {
                 balance: 10,
                 qualifying_stars: 10,
                 recorded_for_another_user: false,
+                redeemed: None,
             }
         }
     }
@@ -144,6 +171,7 @@ mod tests {
         log: CallLog,
         members: Captured<Membership>,
         bookings: Captured<MembershipBooking>,
+        redemptions: Captured<StarRedemption>,
         transactions: Captured<StarTransaction>,
     }
 
@@ -159,7 +187,8 @@ mod tests {
     async fn run(script: Scripted, event: &BookingStarEvent) -> Run {
         let db = FakeDb::new();
         let log = db.log();
-        let (members, bookings, transactions) = (
+        let (members, bookings, redemptions, transactions) = (
+            Captured::default(),
             Captured::default(),
             Captured::default(),
             Captured::default(),
@@ -207,6 +236,25 @@ mod tests {
                 l.note("has_confirmed_booking");
                 Ok(script.other_confirmed)
             });
+        let (l, request_id) = (log.clone(), Uuid::new_v4());
+        repository
+            .expect_find_redeemed_for_booking()
+            .returning(move |_, _| {
+                l.note("find_redeemed_for_booking");
+                Ok(script.redeemed.map(|(stars, other_user)| StarRedemption {
+                    request_id,
+                    booking_id,
+                    user_id: if other_user { Uuid::new_v4() } else { user_id },
+                    stars: Some(stars),
+                    status: StarRedemptionStatus::Redeemed,
+                }))
+            });
+        let (l, captured) = (log.clone(), redemptions.clone());
+        repository.expect_save_redemption().returning(move |_, r| {
+            l.note("save_redemption");
+            captured.push(r.clone());
+            Ok(())
+        });
         let (l, captured) = (log.clone(), bookings.clone());
         repository.expect_save_booking().returning(move |_, b| {
             l.note("save_booking");
@@ -236,6 +284,7 @@ mod tests {
             log,
             members,
             bookings,
+            redemptions,
             transactions,
         }
     }
@@ -263,9 +312,10 @@ mod tests {
                 "lock_member",
                 "find_booking",
                 "save_booking",
+                "find_redeemed_for_booking",
                 "has_confirmed_booking",
-                "save_member",
                 "record_transaction",
+                "save_member",
                 "commit"
             ]
         );
@@ -300,6 +350,94 @@ mod tests {
         );
         assert!(run.bookings.all().is_empty());
         assert!(run.members.all().is_empty());
+        assert!(run.transactions.all().is_empty());
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_booking_with_redeemed_stars_refunds_them_once_with_the_revoke() {
+        let event = event();
+
+        let held_only = run(
+            Scripted {
+                recorded: None,
+                balance: 30,
+                redeemed: Some((20, false)),
+                ..Scripted::default()
+            },
+            &event,
+        )
+        .await;
+        let confirmed = run(
+            Scripted {
+                balance: 30,
+                qualifying_stars: 50,
+                redeemed: Some((20, false)),
+                ..Scripted::default()
+            },
+            &event,
+        )
+        .await;
+
+        assert_eq!(held_only.result.as_ref().unwrap(), &StarOutcome::Applied);
+        assert_eq!(
+            held_only.log.calls(),
+            [
+                "begin",
+                "claim_event",
+                "lock_member",
+                "find_booking",
+                "save_booking",
+                "find_redeemed_for_booking",
+                "save_redemption",
+                "record_transaction",
+                "save_member",
+                "commit"
+            ]
+        );
+        let member = held_only.members.only();
+        assert_eq!((member.balance, member.qualifying_stars), (50, 10));
+        let redemption = held_only.redemptions.only();
+        assert_eq!(
+            (redemption.stars, redemption.status),
+            (None, StarRedemptionStatus::Released)
+        );
+        let transaction = held_only.transactions.only();
+        assert_eq!(
+            (transaction.kind, transaction.stars, transaction.booking_id),
+            (StarTransactionKind::Refunded, 20, event.booking_id)
+        );
+
+        let member = confirmed.members.only();
+        assert_eq!((member.balance, member.qualifying_stars), (40, 40));
+        let kinds: Vec<_> = confirmed
+            .transactions
+            .all()
+            .iter()
+            .map(|t| (t.kind, t.stars))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (StarTransactionKind::Refunded, 20),
+                (StarTransactionKind::Revoked, -10)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_redemption_recorded_for_another_user_stops_the_cancellation_before_any_refund() {
+        let run = run(
+            Scripted {
+                redeemed: Some((20, true)),
+                ..Scripted::default()
+            },
+            &event(),
+        )
+        .await;
+
+        assert!(matches!(run.result, Err(UserError::BookingMismatch)));
+        assert!(run.members.all().is_empty());
+        assert!(run.redemptions.all().is_empty());
         assert!(run.transactions.all().is_empty());
     }
 

@@ -221,6 +221,82 @@
         }
       ],
       "type": "Asynchronous/Messages"
+    },
+    {
+      "contents": {
+        "content": {
+          "booking_id": "3f2b8c1e-5a47-4d0e-9a52-1c6f0e7d2b90",
+          "event_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "occurred_at": "2030-05-01T12:00:00Z",
+          "request_id": "5b8e2d7a-1c34-4a69-b0f1-6e9d3c2a7f18",
+          "user_id": "9c1d0a64-7e1b-4f55-8f0a-2b6f3d4e5a61"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "a star redemption was withdrawn",
+      "matchingRules": {
+        "body": {
+          "$.booking_id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            ]
+          },
+          "$.event_id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            ]
+          },
+          "$.occurred_at": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+              }
+            ]
+          },
+          "$.request_id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            ]
+          },
+          "$.user_id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json",
+        "event_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "event_type": "StarRedemptionWithdrawn",
+        "topic": "booking.events"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the owner of a held booking has removed its discount"
+        }
+      ],
+      "type": "Asynchronous/Messages"
     }
   ],
   "metadata": {

@@ -1171,3 +1171,107 @@ async fn a_request_for_a_cancelled_booking_deducts_nothing_and_one_for_another_u
     assert_eq!(answers[0].payload["request_id"], late_id.to_string());
     assert_eq!(published_of(&app.db.pool, "StarsRedeemed").await.len(), 0);
 }
+
+fn redemption_withdrawal(request_id: Uuid, booking_id: Uuid, user_id: Uuid) -> Value {
+    json!({
+        "event_id": Uuid::new_v4(),
+        "booking_id": booking_id,
+        "user_id": user_id,
+        "request_id": request_id,
+        "occurred_at": "2030-05-01T12:00:00Z"
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_withdrawal_and_a_cancellation_each_refund_the_redeemed_stars_once_in_either_order() {
+    let app = spawn_app().await;
+    let account = app.api.signup().await;
+    app.earn_stars_from_bookings(&account, 4).await;
+    let withdrawn_booking = Uuid::new_v4();
+    let withdrawn_request = Uuid::new_v4();
+    let cancelled = booking_event_payload(Uuid::new_v4(), account.id, Uuid::new_v4());
+    let cancelled_booking: Uuid = cancelled["booking_id"].as_str().unwrap().parse().unwrap();
+    let cancelled_request = Uuid::new_v4();
+    for (request_id, booking_id) in [
+        (withdrawn_request, withdrawn_booking),
+        (cancelled_request, cancelled_booking),
+    ] {
+        let request = redemption_request(request_id, booking_id, account.id, 20);
+        let result = app
+            .deliver("StarRedemptionRequested", request_id, &request)
+            .await;
+        assert!(result.is_ok());
+    }
+    assert_eq!(app.membership(&account).await.0["balance"], 0);
+
+    let withdrawal = redemption_withdrawal(withdrawn_request, withdrawn_booking, account.id);
+    let cancellation_id = Uuid::new_v4();
+    for _ in 0..2 {
+        let result = app
+            .deliver("StarRedemptionWithdrawn", Uuid::new_v4(), &withdrawal)
+            .await;
+        assert!(result.is_ok());
+        let result = app
+            .deliver("BookingCancelled", cancellation_id, &cancelled)
+            .await;
+        assert!(result.is_ok());
+    }
+    let late_withdrawal = redemption_withdrawal(cancelled_request, cancelled_booking, account.id);
+    let result = app
+        .deliver("StarRedemptionWithdrawn", Uuid::new_v4(), &late_withdrawal)
+        .await;
+    assert!(result.is_ok());
+    let late_cancellation = booking_event_payload(withdrawn_booking, account.id, Uuid::new_v4());
+    let result = app
+        .deliver("BookingCancelled", Uuid::new_v4(), &late_cancellation)
+        .await;
+    assert!(result.is_ok());
+
+    let (membership, transactions) = app.membership(&account).await;
+    assert_eq!(membership["balance"], 40);
+    assert_eq!(membership["qualifying_stars"], 40);
+    let refunds: Vec<_> = transactions
+        .iter()
+        .filter(|(kind, _)| kind == "refunded")
+        .collect();
+    assert_eq!(refunds.len(), 2);
+    assert!(refunds.iter().all(|(_, stars)| *stars == 20));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_request_processed_after_its_withdrawal_deducts_nothing_and_a_foreign_withdrawal_is_refused(
+) {
+    let app = spawn_app().await;
+    let account = app.api.signup().await;
+    let stranger = app.api.signup().await;
+    app.earn_stars_from_bookings(&account, 2).await;
+    let (booking_id, request_id) = (Uuid::new_v4(), Uuid::new_v4());
+
+    let withdrawal = redemption_withdrawal(request_id, booking_id, account.id);
+    let result = app
+        .deliver("StarRedemptionWithdrawn", Uuid::new_v4(), &withdrawal)
+        .await;
+    assert!(result.is_ok());
+    let request = redemption_request(request_id, booking_id, account.id, 20);
+    let result = app
+        .deliver("StarRedemptionRequested", request_id, &request)
+        .await;
+    assert!(result.is_ok());
+
+    assert_eq!(app.membership(&account).await.0["balance"], 20);
+    assert_eq!(published_of(&app.db.pool, "StarsRedeemed").await.len(), 0);
+    assert_eq!(
+        published_of(&app.db.pool, "StarRedemptionRejected")
+            .await
+            .len(),
+        0
+    );
+
+    let foreign = redemption_withdrawal(request_id, booking_id, stranger.id);
+    let refused = app
+        .deliver("StarRedemptionWithdrawn", Uuid::new_v4(), &foreign)
+        .await;
+    assert!(matches!(refused, Err(HandlerError::Permanent(_))));
+}
