@@ -126,7 +126,7 @@ impl Membership {
     }
 
     pub fn refund(&mut self, stars: i64) {
-        self.balance += stars;
+        self.balance = self.balance.saturating_add(stars);
     }
 }
 
@@ -190,6 +190,10 @@ mod tests {
 
         membership.refund(20);
         assert_eq!((membership.balance, membership.qualifying_stars), (10, 40));
+
+        let mut full = member(i64::MAX - 5, 0);
+        full.refund(20);
+        assert_eq!(full.balance, i64::MAX);
     }
 
     #[test]

@@ -8,7 +8,7 @@ use user_service::adapter::payment::HttpPaymentGateway;
 use user_service::domain::{
     ChargeRequest, DunningEmail, EmailGateway, PaymentError, PaymentGateway, PaymentMethodError,
 };
-use user_service::usecase::BookingStarEvent;
+use user_service::usecase::{BookingStarEvent, WithdrawRedemptionInput};
 use uuid::Uuid;
 
 const PACT_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/pacts");
@@ -18,6 +18,7 @@ const UUID_PATTERN: &str = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 const TIMESTAMP_PATTERN: &str = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$";
 const EVENT_ID: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const BOOKING_ID: &str = "3f2b8c1e-5a47-4d0e-9a52-1c6f0e7d2b90";
+const REQUEST_ID: &str = "5b8e2d7a-1c34-4a69-b0f1-6e9d3c2a7f18";
 const USER_ID: &str = "9c1d0a64-7e1b-4f55-8f0a-2b6f3d4e5a61";
 const TICKETED_EVENT_ID: &str = "0d6f4b1a-93c2-4e55-8f3a-2b7c5d9e1a44";
 const SEAT_ID: &str = "a1b2c3d4-e5f6-4789-8abc-def012345678";
@@ -351,6 +352,21 @@ fn booking_outcomes_from_the_booking_service_are_understood_by_the_star_consumer
                 "occurred_at": term!(TIMESTAMP_PATTERN, "2030-05-01T12:00:00Z")
             }));
             i
+        })
+        .message_interaction("a star redemption was withdrawn", |mut i| {
+            i.given("the owner of a held booking has removed its discount");
+            i.metadata("contentType", "application/json");
+            i.metadata("event_type", "StarRedemptionWithdrawn");
+            i.metadata("event_id", EVENT_ID);
+            i.metadata("topic", "booking.events");
+            i.json_body(json_pattern!({
+                "event_id": term!(UUID_PATTERN, EVENT_ID),
+                "booking_id": term!(UUID_PATTERN, BOOKING_ID),
+                "user_id": term!(UUID_PATTERN, USER_ID),
+                "request_id": term!(UUID_PATTERN, REQUEST_ID),
+                "occurred_at": term!(TIMESTAMP_PATTERN, "2030-05-01T12:00:00Z")
+            }));
+            i
         });
     let messages: Vec<(String, String, Vec<u8>)> = pact
         .messages()
@@ -368,7 +384,7 @@ fn booking_outcomes_from_the_booking_service_are_understood_by_the_star_consumer
             )
         })
         .collect();
-    assert_eq!(messages.len(), 2);
+    assert_eq!(messages.len(), 3);
 
     let expected = BookingStarEvent {
         event_id: Uuid::parse_str(EVENT_ID).unwrap(),
@@ -385,6 +401,19 @@ fn booking_outcomes_from_the_booking_service_are_understood_by_the_star_consumer
                 if event_type == "BookingCancelled" =>
             {
                 assert_eq!(event, expected)
+            }
+            Parsed::Event(BookingStarCommand::Withdraw(input))
+                if event_type == "StarRedemptionWithdrawn" =>
+            {
+                assert_eq!(
+                    input,
+                    WithdrawRedemptionInput {
+                        event_id: Uuid::parse_str(EVENT_ID).unwrap(),
+                        request_id: Uuid::parse_str(REQUEST_ID).unwrap(),
+                        booking_id: Uuid::parse_str(BOOKING_ID).unwrap(),
+                        user_id: Uuid::parse_str(USER_ID).unwrap(),
+                    }
+                )
             }
             Parsed::Event(_) => panic!("{event_type} drove the wrong star command"),
             Parsed::Skip => panic!("{event_type} was skipped by the consumer"),

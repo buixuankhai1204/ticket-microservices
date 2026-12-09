@@ -8,6 +8,7 @@ use crate::adapter::messaging::kafka::consumer::{HandlerError, Parsed, SagaHandl
 use crate::domain::UserError;
 use crate::usecase::{
     BookingStarEvent, EarnStarsUseCase, RedeemStarsInput, RedeemStarsUseCase, RevokeStarsUseCase,
+    WithdrawRedemptionInput, WithdrawRedemptionUseCase,
 };
 
 pub const BOOKING_STARS_GROUP: &str = "user-service-booking-events";
@@ -17,6 +18,7 @@ pub enum BookingStarCommand {
     Earn(BookingStarEvent),
     Revoke(BookingStarEvent),
     Redeem(RedeemStarsInput),
+    Withdraw(WithdrawRedemptionInput),
 }
 
 #[derive(Deserialize)]
@@ -34,6 +36,13 @@ struct StarRedemptionPayload {
     stars: i64,
 }
 
+#[derive(Deserialize)]
+struct StarWithdrawalPayload {
+    booking_id: Uuid,
+    user_id: Uuid,
+    request_id: Uuid,
+}
+
 pub fn parse_booking_event(
     event_type: &str,
     event_id: Option<&str>,
@@ -43,6 +52,7 @@ pub fn parse_booking_event(
         "BookingConfirmed" => false,
         "BookingCancelled" => true,
         "StarRedemptionRequested" => return parse_redemption(event_id, payload),
+        "StarRedemptionWithdrawn" => return parse_withdrawal(event_id, payload),
         _ => return Parsed::Skip,
     };
     let Some(payload) = payload.filter(|bytes| !bytes.is_empty()) else {
@@ -89,6 +99,25 @@ fn parse_redemption(event_id: Option<&str>, payload: Option<&[u8]>) -> Parsed<Bo
     }))
 }
 
+fn parse_withdrawal(event_id: Option<&str>, payload: Option<&[u8]>) -> Parsed<BookingStarCommand> {
+    let Some(payload) = payload.filter(|bytes| !bytes.is_empty()) else {
+        return Parsed::Poison("empty payload".to_string());
+    };
+    let Some(event_id) = event_id.and_then(|raw| Uuid::parse_str(raw).ok()) else {
+        return Parsed::Poison("missing or invalid event_id header".to_string());
+    };
+    let body: StarWithdrawalPayload = match serde_json::from_slice(payload) {
+        Ok(body) => body,
+        Err(e) => return Parsed::Poison(e.to_string()),
+    };
+    Parsed::Event(BookingStarCommand::Withdraw(WithdrawRedemptionInput {
+        event_id,
+        request_id: body.request_id,
+        booking_id: body.booking_id,
+        user_id: body.user_id,
+    }))
+}
+
 fn is_retryable_sqlstate(code: &str) -> bool {
     matches!(
         code,
@@ -127,6 +156,7 @@ pub struct BookingStarsHandler {
     earn: Arc<EarnStarsUseCase>,
     revoke: Arc<RevokeStarsUseCase>,
     redeem: Arc<RedeemStarsUseCase>,
+    withdraw: Arc<WithdrawRedemptionUseCase>,
     group: String,
 }
 
@@ -135,12 +165,14 @@ impl BookingStarsHandler {
         earn: Arc<EarnStarsUseCase>,
         revoke: Arc<RevokeStarsUseCase>,
         redeem: Arc<RedeemStarsUseCase>,
+        withdraw: Arc<WithdrawRedemptionUseCase>,
         group_suffix: &str,
     ) -> Self {
         Self {
             earn,
             revoke,
             redeem,
+            withdraw,
             group: format!("{BOOKING_STARS_GROUP}{group_suffix}"),
         }
     }
@@ -176,6 +208,14 @@ impl SagaHandler for BookingStarsHandler {
             BookingStarCommand::Redeem(input) => {
                 let outcome = self.redeem.execute(input.clone()).await.map_err(classify)?;
                 tracing::info!(?outcome, "star redemption request processed");
+            }
+            BookingStarCommand::Withdraw(input) => {
+                let outcome = self
+                    .withdraw
+                    .execute(input.clone())
+                    .await
+                    .map_err(classify)?;
+                tracing::info!(?outcome, "star redemption withdrawal processed");
             }
         }
         Ok(())
@@ -266,7 +306,7 @@ mod tests {
             parse_booking_event("BookingCancelled", Some(EVENT_ID), Some(&body)),
             Parsed::Event(BookingStarCommand::Revoke(e)) if e == expected
         ));
-        for other in ["BookingRequested", "BookingHeld", "StarRedemptionWithdrawn"] {
+        for other in ["BookingRequested", "BookingHeld", "StarsRedeemed"] {
             assert!(
                 matches!(parse_booking_event(other, None, None), Parsed::Skip),
                 "{other} should be skipped"

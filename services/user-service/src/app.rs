@@ -22,7 +22,7 @@ use crate::usecase::{
     GetSubscriptionUseCase, GetUserProfileUseCase, ListStarTransactionsUseCase,
     ListSubscriptionsUseCase, ListUsersUseCase, LoginUserUseCase, ProcessOutcome,
     ProcessRenewalAttemptUseCase, RedeemStarsUseCase, RegisterUserUseCase, RetryRenewalNowUseCase,
-    RevokeStarsUseCase, SendDunningEmailUseCase,
+    RevokeStarsUseCase, SendDunningEmailUseCase, WithdrawRedemptionUseCase,
 };
 
 pub struct AppConfig {
@@ -45,6 +45,7 @@ pub struct App {
     pub earn_stars: Arc<EarnStarsUseCase>,
     pub revoke_stars: Arc<RevokeStarsUseCase>,
     pub redeem_stars: Arc<RedeemStarsUseCase>,
+    pub withdraw_redemption: Arc<WithdrawRedemptionUseCase>,
 }
 
 pub async fn migrate(pool: &DbPool) -> Result<(), sqlx::migrate::MigrateError> {
@@ -104,6 +105,10 @@ impl App {
             db.clone(),
             membership_repository.clone(),
         ));
+        let withdraw_redemption = Arc::new(WithdrawRedemptionUseCase::new(
+            db.clone(),
+            membership_repository.clone(),
+        ));
 
         let state = Arc::new(AppState {
             register_user: RegisterUserUseCase::new(
@@ -153,6 +158,7 @@ impl App {
             earn_stars,
             revoke_stars,
             redeem_stars,
+            withdraw_redemption,
         }
     }
 
@@ -161,6 +167,7 @@ impl App {
             self.earn_stars.clone(),
             self.revoke_stars.clone(),
             self.redeem_stars.clone(),
+            self.withdraw_redemption.clone(),
             "",
         )
     }
