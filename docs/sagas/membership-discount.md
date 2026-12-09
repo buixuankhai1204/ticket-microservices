@@ -1,10 +1,7 @@
 # Saga: membership-discount
 
-> Status: **partly implemented.** user-service is complete: it earns and revokes stars from
-> `BookingConfirmed` / `BookingCancelled`, decides a redemption (`StarRedemptionRequested`), and refunds
-> it on `StarRedemptionWithdrawn` or `BookingCancelled`. booking-service publishes the request and the
-> withdrawal and has the use cases that apply or reject an answer. Arrows marked `(planned: T14)` (its
-> consumers of `membership.events`, task T14b) are not built yet. The design is `docs/epics/373-membership-star-discounts/design.md`; this file is the contract that
+> Status: **implemented** in user-service and booking-service. The design is
+> `docs/epics/373-membership-star-discounts/design.md`; this file is the contract that
 > `saga-consistency-reviewer` checks the code against.
 
 ## 1. Summary
@@ -41,8 +38,8 @@ or cleared by the owner (stars returned). The booking itself ends `confirmed` or
 |---|---|---|---|---|
 | 1 | **booking-service** | **initiator** (`http:POST /api/v1/bookings/{id}/discount`) | `SELECT bookings FOR UPDATE` by owner (held, not expired, a price above zero, no `pending` or `applied` discount; a `rejected` one can be requested again) → discount `pending` with the request id → `outbox_events(StarRedemptionRequested)` | `StarRedemptionRequested` |
 | 2 | **user-service** | reactor (`consume:StarRedemptionRequested`) | `processed_events` claim → lock the member → any row for the request id is a no-op → booking recorded for another user is a permanent error → booking recorded `confirmed` or `cancelled` is rejected → booking already holding a `redeemed` redemption is rejected → amount, tier limit and balance checks → either (balance −stars, `star_redemptions(redeemed)`, `star_transactions(redeemed)`, `outbox_events(StarsRedeemed)`) or (`star_redemptions(rejected)`, `outbox_events(StarRedemptionRejected)`) | `StarsRedeemed` or `StarRedemptionRejected` |
-| 3a | **booking-service** | reactor (`consume:StarsRedeemed`, planned: T14) | `processed_events` claim → `SELECT bookings FOR UPDATE` (held, discount pending, same request id) → discount `applied`, `discount_minor` | — (terminal) |
-| 3b | **booking-service** | reactor (`consume:StarRedemptionRejected`, planned: T14) | `processed_events` claim → `SELECT bookings FOR UPDATE` (discount pending, same request id) → discount `rejected` with the reason | — (terminal) |
+| 3a | **booking-service** | reactor (`consume:StarsRedeemed`) | `processed_events` claim → `SELECT bookings FOR UPDATE` (held, discount pending, same request id) → discount `applied`, `discount_minor` | — (terminal) |
+| 3b | **booking-service** | reactor (`consume:StarRedemptionRejected`) | `processed_events` claim → `SELECT bookings FOR UPDATE` (discount pending, same request id) → discount `rejected` with the reason | — (terminal) |
 | 4 | **booking-service** | **initiator** (`http:DELETE /api/v1/bookings/{id}/discount`) — compensation | `SELECT bookings FOR UPDATE` by owner (held) → discount cleared → `outbox_events(StarRedemptionWithdrawn)` when it was pending or applied | `StarRedemptionWithdrawn` |
 | 5 | **user-service** | reactor (`consume:StarRedemptionWithdrawn`) — compensation | claim → lock the member → find the redemption by request id → `redeemed` becomes `released`, balance +stars, `star_transactions(refunded)`; `rejected` or never seen is recorded `released` with no star change; already `released` changes nothing; a redemption recorded for another user or booking is a permanent error (`BookingMismatch`) | — |
 | 6 | **user-service** | reactor (`consume:BookingCancelled`) — compensation | claim → lock the member → booking recorded `cancelled` → a `redeemed` redemption for it is `released`, balance +stars, `star_transactions(refunded)` (same transaction as the revoke of earned stars) | — |
@@ -96,8 +93,8 @@ sequenceDiagram
     K->>US: StarRedemptionRequested
     US->>UDB: txn: processed_events? → memberships FOR UPDATE → balance -stars + star_redemptions(redeemed) + star_transactions(redeemed) + outbox(StarsRedeemed)
     US->>K: StarsRedeemed (membership.events, key=booking_id)
-    K->>BS: StarsRedeemed (planned: T14)
-    BS->>BDB: txn: processed_events? → SELECT bookings FOR UPDATE (held, pending, same request id) → applied, discount_minor (planned: T14)
+    K->>BS: StarsRedeemed
+    BS->>BDB: txn: processed_events? → SELECT bookings FOR UPDATE (held, pending, same request id) → applied, discount_minor
     C->>BS: GET /api/v1/bookings/{id}
     BS-->>C: 200 {total_minor, discount: {status: applied, stars, percent, discount_minor}}
 ```
@@ -161,8 +158,8 @@ sequenceDiagram
     US->>UDB: txn: processed_events? → memberships FOR UPDATE → check amount, tier limit, balance, booking open, no redemption
     US->>UDB: txn: (same transaction) nothing deducted, star_redemptions(rejected) + outbox(StarRedemptionRejected with reason)
     US->>K: StarRedemptionRejected (membership.events, key=booking_id)
-    K->>BS: StarRedemptionRejected (planned: T14)
-    BS->>BDB: txn: processed_events? → SELECT bookings FOR UPDATE (pending, same request id) → rejected with reason (planned: T14)
+    K->>BS: StarRedemptionRejected
+    BS->>BDB: txn: processed_events? → SELECT bookings FOR UPDATE (pending, same request id) → rejected with reason
 ```
 
 The rejection is recorded against the request id, so a redelivery of the same request is a no-op rather
@@ -246,7 +243,7 @@ sequenceDiagram
     else the booking is recorded cancelled or confirmed
         US->>UDB: txn: (same transaction) nothing deducted + outbox(StarRedemptionRejected booking_closed)
         US->>K: StarRedemptionRejected (membership.events, key=booking_id)
-        K->>BS: StarRedemptionRejected (planned: T14)
+        K->>BS: StarRedemptionRejected
         Note over BS: no pending request with that id, ignored
     end
 ```
@@ -307,8 +304,8 @@ the record (`scripts/replay-dlq.sh`).
 | Consumer | Group id | Idempotency | DLQ |
 |---|---|---|---|
 | user-service `EarnStars`, `RevokeStars`, `RedeemStars`, `WithdrawRedemption` | `user-service-booking-events` (one group, four types, other types acks-and-skips) | `processed_events` claim first, same transaction as the side effect; the request id is `event_id` | `booking.events.dlq` |
-| booking-service `ApplyDiscount` (planned: T14) | `booking-service-StarsRedeemed` | `processed_events` claim, then the request-id match on the booking | `membership.events.dlq` |
-| booking-service `RejectDiscount` (planned: T14) | `booking-service-StarRedemptionRejected` | same | `membership.events.dlq` |
+| booking-service `ApplyDiscount` | `booking-service-StarsRedeemed` | `processed_events` claim, then the request-id match on the booking | `membership.events.dlq` |
+| booking-service `RejectDiscount` | `booking-service-StarRedemptionRejected` | same | `membership.events.dlq` |
 
 Classification is the repo's: success or no-op → commit; transient SQLSTATE (`40001`, `40P01`, `55P03`,
 `55006`, `53300`, `08xxx`, `57P01`/`57P02`/`57P03`) or no database code → retry with backoff from 250 ms
@@ -328,7 +325,7 @@ committed only after the message is resolved.
   `depends_on` `kafka` and `kafka-init` (not `connect-init`, which waits for user-service's own
   migration). Consumer group `user-service-booking-events` on `booking.events`.
 - **booking-service**: `KAFKA_MEMBERSHIP_EVENTS_TOPIC`; consumer groups `booking-service-StarsRedeemed`
-  and `booking-service-StarRedemptionRejected` on `membership.events` (planned: T14).
+  and `booking-service-StarRedemptionRejected` on `membership.events`.
 - **Migrations**: user-service `memberships`, `membership_bookings`, `star_redemptions`,
   `star_transactions`; booking-service nullable price and discount columns (`subtotal_minor`,
   `discount_request_id`, `discount_status`, `discount_stars`, `discount_percent`, `discount_minor`,
