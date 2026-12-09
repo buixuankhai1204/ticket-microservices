@@ -2,9 +2,10 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
+use super::postgres::publish_through_outbox;
 use crate::domain::{
-    Membership, MembershipBooking, MembershipBookingStatus, Pagination, StarTransaction,
-    StarTransactionKind, UserError,
+    DomainEvent, Membership, MembershipBooking, MembershipBookingStatus, Pagination,
+    StarRedemption, StarRedemptionStatus, StarTransaction, StarTransactionKind, UserError,
 };
 use crate::platform::port::{database_error, MembershipRepository, Tx};
 
@@ -43,6 +44,32 @@ impl TryFrom<StarTransactionRow> for StarTransaction {
             kind,
             stars: row.stars,
             created_at: row.created_at,
+        })
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct StarRedemptionRow {
+    request_id: Uuid,
+    booking_id: Uuid,
+    user_id: Uuid,
+    stars: Option<i64>,
+    status: String,
+}
+
+impl TryFrom<StarRedemptionRow> for StarRedemption {
+    type Error = UserError;
+
+    fn try_from(row: StarRedemptionRow) -> Result<Self, UserError> {
+        let status = StarRedemptionStatus::parse(&row.status).ok_or_else(|| {
+            UserError::repository(format!("unknown star redemption status: {}", row.status))
+        })?;
+        Ok(StarRedemption {
+            request_id: row.request_id,
+            booking_id: row.booking_id,
+            user_id: row.user_id,
+            stars: row.stars,
+            status,
         })
     }
 }
@@ -238,5 +265,92 @@ impl MembershipRepository for PostgresMembershipRepository {
         .await
         .map_err(database_error)?;
         Ok(())
+    }
+
+    async fn find_member_for_update(
+        &self,
+        tx: &mut Tx,
+        user_id: Uuid,
+    ) -> Result<Option<Membership>, UserError> {
+        let row: Option<(i64, i64)> = sqlx::query_as(
+            "SELECT balance, qualifying_stars FROM memberships WHERE user_id = $1 FOR UPDATE",
+        )
+        .bind(user_id)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(database_error)?;
+
+        Ok(row.map(|(balance, qualifying_stars)| Membership {
+            user_id,
+            balance,
+            qualifying_stars,
+        }))
+    }
+
+    async fn find_redemption(
+        &self,
+        tx: &mut Tx,
+        request_id: Uuid,
+    ) -> Result<Option<StarRedemption>, UserError> {
+        sqlx::query_as::<_, StarRedemptionRow>(
+            "SELECT request_id, booking_id, user_id, stars, status FROM star_redemptions \
+             WHERE request_id = $1",
+        )
+        .bind(request_id)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(database_error)?
+        .map(StarRedemption::try_from)
+        .transpose()
+    }
+
+    async fn find_redeemed_for_booking(
+        &self,
+        tx: &mut Tx,
+        booking_id: Uuid,
+    ) -> Result<Option<StarRedemption>, UserError> {
+        sqlx::query_as::<_, StarRedemptionRow>(
+            "SELECT request_id, booking_id, user_id, stars, status FROM star_redemptions \
+             WHERE booking_id = $1 AND status = 'redeemed'",
+        )
+        .bind(booking_id)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(database_error)?
+        .map(StarRedemption::try_from)
+        .transpose()
+    }
+
+    async fn save_redemption(
+        &self,
+        tx: &mut Tx,
+        redemption: &StarRedemption,
+    ) -> Result<(), UserError> {
+        let result = sqlx::query(
+            "INSERT INTO star_redemptions (request_id, booking_id, user_id, stars, status) \
+             VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (request_id) DO UPDATE SET \
+             status = EXCLUDED.status, \
+             stars = COALESCE(EXCLUDED.stars, star_redemptions.stars) \
+             WHERE star_redemptions.user_id = EXCLUDED.user_id \
+             AND star_redemptions.booking_id = EXCLUDED.booking_id",
+        )
+        .bind(redemption.request_id)
+        .bind(redemption.booking_id)
+        .bind(redemption.user_id)
+        .bind(redemption.stars)
+        .bind(redemption.status.as_str())
+        .execute(tx.conn())
+        .await
+        .map_err(database_error)?;
+
+        if result.rows_affected() == 0 {
+            return Err(UserError::BookingMismatch);
+        }
+        Ok(())
+    }
+
+    async fn write_outbox(&self, tx: &mut Tx, event: &DomainEvent) -> Result<(), UserError> {
+        publish_through_outbox(tx.conn(), event).await
     }
 }

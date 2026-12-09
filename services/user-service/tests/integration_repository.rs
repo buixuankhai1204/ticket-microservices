@@ -9,9 +9,10 @@ use user_service::adapter::repository::postgres::PostgresUserRepository;
 use user_service::adapter::repository::renewal_attempt_postgres::PostgresRenewalAttemptRepository;
 use user_service::adapter::repository::subscription_postgres::PostgresSubscriptionRepository;
 use user_service::domain::{
-    BillingInterval, DomainEvent, Membership, Pagination, RenewalAttempt, RenewalAttemptStatus,
-    StarTransactionKind, Subscription, SubscriptionCanceled, SubscriptionStatus, User, UserCreated,
-    UserError, UserLoggedIn,
+    BillingInterval, DomainEvent, Membership, Pagination, RedemptionRejection, RejectionReason,
+    RenewalAttempt, RenewalAttemptStatus, StarRedemption, StarRedemptionRejected,
+    StarRedemptionStatus, StarTransactionKind, StarsRedeemed, Subscription, SubscriptionCanceled,
+    SubscriptionStatus, User, UserCreated, UserError, UserLoggedIn,
 };
 use user_service::platform::port::{
     MembershipRepository, PgTransactor, RenewalAttemptRepository, SubscriptionRepository,
@@ -745,4 +746,224 @@ async fn concurrent_confirms_and_cancels_for_one_event_earn_and_revoke_exactly_o
         state().await,
         ((0, 0), vec!["earned".to_string(), "revoked".to_string()])
     );
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn two_concurrent_redemptions_of_the_last_stars_let_exactly_one_succeed() {
+    let fx = fixture().await;
+    let user_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO memberships (user_id, balance, qualifying_stars) VALUES ($1, 20, 20)")
+        .bind(user_id)
+        .execute(&fx.db.pool)
+        .await
+        .unwrap();
+
+    let redeem = |hold: u64| {
+        let pool = fx.db.pool.clone();
+        tokio::spawn(async move {
+            let transactor = PgTransactor::new(pool);
+            let memberships = PostgresMembershipRepository::new();
+            let mut tx = transactor.begin().await.unwrap();
+            let mut member = memberships
+                .find_member_for_update(&mut tx, user_id)
+                .await
+                .unwrap()
+                .unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(hold)).await;
+            let outcome = member.redeem(20);
+            if outcome.is_ok() {
+                memberships.save_member(&mut tx, &member).await.unwrap();
+                memberships
+                    .save_redemption(
+                        &mut tx,
+                        &StarRedemption {
+                            request_id: Uuid::new_v4(),
+                            booking_id: Uuid::new_v4(),
+                            user_id,
+                            stars: Some(20),
+                            status: StarRedemptionStatus::Redeemed,
+                        },
+                    )
+                    .await
+                    .unwrap();
+            }
+            tx.commit().await.unwrap();
+            outcome
+        })
+    };
+    let first = redeem(400);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let second = redeem(0);
+    let outcomes = [first.await.unwrap(), second.await.unwrap()];
+
+    assert_eq!(
+        outcomes,
+        [Ok(10), Err(RedemptionRejection::InsufficientStars)]
+    );
+    let balance: i64 = sqlx::query_scalar("SELECT balance FROM memberships WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_one(&fx.db.pool)
+        .await
+        .unwrap();
+    let redeemed: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM star_redemptions WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&fx.db.pool)
+            .await
+            .unwrap();
+    assert_eq!((balance, redeemed), (0, 1));
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn redemptions_are_found_by_request_and_booking_and_a_recorded_row_keeps_its_owner() {
+    let fx = fixture().await;
+    let memberships = PostgresMembershipRepository::new();
+    let (user_id, booking_id, request_id) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let redeemed = StarRedemption {
+        request_id,
+        booking_id,
+        user_id,
+        stars: Some(30),
+        status: StarRedemptionStatus::Redeemed,
+    };
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let unknown_member = memberships
+        .find_member_for_update(&mut tx, user_id)
+        .await
+        .unwrap();
+    let before = memberships
+        .find_redemption(&mut tx, request_id)
+        .await
+        .unwrap();
+    memberships
+        .save_redemption(&mut tx, &redeemed)
+        .await
+        .unwrap();
+    let by_request = memberships
+        .find_redemption(&mut tx, request_id)
+        .await
+        .unwrap();
+    let by_booking = memberships
+        .find_redeemed_for_booking(&mut tx, booking_id)
+        .await
+        .unwrap();
+    let hijack = memberships
+        .save_redemption(
+            &mut tx,
+            &StarRedemption {
+                user_id: Uuid::new_v4(),
+                status: StarRedemptionStatus::Released,
+                ..redeemed.clone()
+            },
+        )
+        .await;
+    tx.commit().await.unwrap();
+    assert_eq!((unknown_member, before), (None, None));
+    assert_eq!(by_request, Some(redeemed.clone()));
+    assert_eq!(by_booking, Some(redeemed.clone()));
+    assert!(matches!(hijack, Err(UserError::BookingMismatch)));
+    let member_rows: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM memberships WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&fx.db.pool)
+            .await
+            .unwrap();
+    assert_eq!(member_rows, 0);
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    memberships
+        .save_redemption(
+            &mut tx,
+            &StarRedemption {
+                stars: None,
+                status: StarRedemptionStatus::Released,
+                ..redeemed.clone()
+            },
+        )
+        .await
+        .unwrap();
+    let released = memberships
+        .find_redemption(&mut tx, request_id)
+        .await
+        .unwrap();
+    let no_longer_redeemed = memberships
+        .find_redeemed_for_booking(&mut tx, booking_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        released,
+        Some(StarRedemption {
+            status: StarRedemptionStatus::Released,
+            ..redeemed.clone()
+        })
+    );
+    assert_eq!(no_longer_redeemed, None);
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    memberships
+        .save_redemption(
+            &mut tx,
+            &StarRedemption {
+                request_id: Uuid::new_v4(),
+                ..redeemed.clone()
+            },
+        )
+        .await
+        .unwrap();
+    let second_for_booking = memberships
+        .save_redemption(
+            &mut tx,
+            &StarRedemption {
+                request_id: Uuid::new_v4(),
+                ..redeemed
+            },
+        )
+        .await;
+    assert!(matches!(
+        second_for_booking,
+        Err(UserError::Repository { sqlstate: Some(code), .. }) if code == "23505"
+    ));
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn the_redemption_answers_pass_through_the_outbox_on_the_membership_aggregate() {
+    let fx = fixture().await;
+    let memberships = PostgresMembershipRepository::new();
+    let (booking_id, user_id, request_id) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let redeemed = DomainEvent::StarsRedeemed(StarsRedeemed::new(
+        booking_id,
+        user_id,
+        request_id,
+        30,
+        15,
+        Utc::now(),
+    ));
+    let rejected = DomainEvent::StarRedemptionRejected(StarRedemptionRejected::new(
+        booking_id,
+        user_id,
+        request_id,
+        30,
+        RejectionReason::BookingClosed,
+        Utc::now(),
+    ));
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    memberships.write_outbox(&mut tx, &redeemed).await.unwrap();
+    memberships.write_outbox(&mut tx, &rejected).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let events = published_events(&fx.db.pool).await;
+    let types: Vec<_> = events.iter().map(|e| e.event_type.as_str()).collect();
+    assert_eq!(types, ["StarsRedeemed", "StarRedemptionRejected"]);
+    assert!(events
+        .iter()
+        .all(|e| e.aggregate_type == "membership" && e.aggregate_id == booking_id));
+    assert_eq!(events[0].payload["discount_percent"], 15);
+    assert_eq!(events[1].payload["reason"], "booking_closed");
+    assert_eq!(outbox_rows(&fx.db.pool).await, 0);
 }
