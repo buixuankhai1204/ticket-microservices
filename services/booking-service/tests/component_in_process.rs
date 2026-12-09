@@ -602,6 +602,13 @@ async fn a_rejection_keeps_the_full_price_and_lets_the_owner_ask_again_but_an_an
     let id = id_of(&booking);
     let first = svc.ask_for_discount(&token, &booking, 20).await;
 
+    let wrong_owner = svc
+        .deliver_json(
+            "StarRedemptionRejected",
+            &star_redemption_rejected(id, Uuid::new_v4(), first, "tier_limit"),
+        )
+        .await;
+    let still_pending = svc.status_of(&token, &booking).await;
     let free_text = svc
         .deliver_json(
             "StarRedemptionRejected",
@@ -634,6 +641,11 @@ async fn a_rejection_keeps_the_full_price_and_lets_the_owner_ask_again_but_an_an
         .await;
     let expired = svc.status_of(&token, &booking).await;
 
+    assert_eq!(
+        wrong_owner,
+        Outcome::Permanent("the answer names another user than the booking owner".to_string())
+    );
+    assert_eq!(still_pending["discount"]["status"], "pending");
     assert_eq!(free_text, Outcome::Unparseable);
     assert_eq!(rejected_now, Outcome::Applied);
     assert_eq!(rejected["status"], "held");
