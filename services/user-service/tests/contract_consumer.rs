@@ -321,7 +321,9 @@ fn booking_outcomes_from_the_booking_service_are_understood_by_the_star_consumer
     pact.with_output_dir(PACT_DIR)
         .message_interaction("a booking was confirmed", |mut i| {
             i.given("a held booking has just been confirmed");
+            i.metadata("contentType", "application/json");
             i.metadata("event_type", "BookingConfirmed");
+            i.metadata("event_id", EVENT_ID);
             i.metadata("topic", "booking.events");
             i.json_body(json_pattern!({
                 "event_id": term!(UUID_PATTERN, EVENT_ID),
@@ -335,7 +337,9 @@ fn booking_outcomes_from_the_booking_service_are_understood_by_the_star_consumer
         })
         .message_interaction("a booking was cancelled", |mut i| {
             i.given("a confirmed booking has just been cancelled");
+            i.metadata("contentType", "application/json");
             i.metadata("event_type", "BookingCancelled");
+            i.metadata("event_id", EVENT_ID);
             i.metadata("topic", "booking.events");
             i.json_body(json_pattern!({
                 "event_id": term!(UUID_PATTERN, EVENT_ID),
@@ -348,14 +352,18 @@ fn booking_outcomes_from_the_booking_service_are_understood_by_the_star_consumer
             }));
             i
         });
-    let messages: Vec<(String, Vec<u8>)> = pact
+    let messages: Vec<(String, String, Vec<u8>)> = pact
         .messages()
         .map(|message| {
-            (
-                message.contents.metadata["event_type"]
+            let header = |name: &str| {
+                message.contents.metadata[name]
                     .as_str()
                     .unwrap()
-                    .to_string(),
+                    .to_string()
+            };
+            (
+                header("event_type"),
+                header("event_id"),
                 message.contents.contents.value().unwrap().to_vec(),
             )
         })
@@ -368,8 +376,8 @@ fn booking_outcomes_from_the_booking_service_are_understood_by_the_star_consumer
         user_id: Uuid::parse_str(USER_ID).unwrap(),
         ticketed_event_id: Uuid::parse_str(TICKETED_EVENT_ID).unwrap(),
     };
-    for (event_type, body) in messages {
-        match parse_booking_event(&event_type, Some(EVENT_ID), Some(&body)) {
+    for (event_type, event_id, body) in messages {
+        match parse_booking_event(&event_type, Some(&event_id), Some(&body)) {
             Parsed::Event(BookingStarCommand::Earn(event)) if event_type == "BookingConfirmed" => {
                 assert_eq!(event, expected)
             }
