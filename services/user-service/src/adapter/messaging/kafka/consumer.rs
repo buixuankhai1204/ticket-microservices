@@ -33,6 +33,14 @@ pub trait SagaHandler: Send + Sync + 'static {
     async fn handle(&self, event: &Self::Event) -> Result<(), HandlerError>;
 }
 
+enum Resolution {
+    Handled,
+    DeadLetter(String),
+}
+
+struct Stopped;
+
+const DLQ_MESSAGE_TIMEOUT_MS: &str = "30000";
 const INITIAL_BACKOFF: Duration = Duration::from_millis(250);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
@@ -71,6 +79,8 @@ impl<H: SagaHandler> SagaConsumer<H> {
 
         let dlq: FutureProducer = ClientConfig::new()
             .set("bootstrap.servers", brokers)
+            .set("message.timeout.ms", DLQ_MESSAGE_TIMEOUT_MS)
+            .set("enable.idempotence", "true")
             .create()?;
 
         Ok(Self {
@@ -107,23 +117,22 @@ impl<H: SagaHandler> SagaConsumer<H> {
 
             let span = self.message_span(&msg);
 
-            loop {
-                match self.process(&msg, &shutdown).instrument(span.clone()).await {
-                    Ok(()) => break,
-                    Err(_) if shutdown.is_cancelled() => {
-                        self.log_stopping();
-                        return;
-                    }
-                    Err(e) => {
-                        tracing::error!(parent: &span, err = %e, "message not processed; retrying in place");
-                        tokio::select! {
-                            _ = shutdown.cancelled() => {
-                                self.log_stopping();
-                                return;
-                            }
-                            _ = tokio::time::sleep(Duration::from_secs(1)) => {}
-                        }
-                    }
+            let resolution = match self.resolve(&msg, &shutdown).instrument(span.clone()).await {
+                Ok(resolution) => resolution,
+                Err(Stopped) => {
+                    self.log_stopping();
+                    return;
+                }
+            };
+            if let Resolution::DeadLetter(reason) = resolution {
+                if self
+                    .dead_letter(&msg, &reason, &shutdown)
+                    .instrument(span.clone())
+                    .await
+                    .is_err()
+                {
+                    self.log_stopping();
+                    return;
                 }
             }
 
@@ -152,15 +161,17 @@ impl<H: SagaHandler> SagaConsumer<H> {
         )
     }
 
-    async fn process(
+    async fn resolve(
         &self,
         msg: &BorrowedMessage<'_>,
         shutdown: &CancellationToken,
-    ) -> Result<(), String> {
+    ) -> Result<Resolution, Stopped> {
         let Some(event_type) = header_str(msg, "event_type").filter(|value| !value.is_empty())
         else {
             tracing::error!("message without an event_type header -> dlq");
-            return self.to_dlq(msg, "parse: missing event_type header").await;
+            return Ok(Resolution::DeadLetter(
+                "parse: missing event_type header".to_string(),
+            ));
         };
 
         let event = match self
@@ -172,11 +183,11 @@ impl<H: SagaHandler> SagaConsumer<H> {
                     event_type,
                     "event_type not handled by this consumer, skipping"
                 );
-                return Ok(());
+                return Ok(Resolution::Handled);
             }
             Parsed::Poison(reason) => {
                 tracing::error!(%reason, "poison message -> dlq");
-                return self.to_dlq(msg, &format!("parse: {reason}")).await;
+                return Ok(Resolution::DeadLetter(format!("parse: {reason}")));
             }
             Parsed::Event(event) => event,
         };
@@ -184,32 +195,56 @@ impl<H: SagaHandler> SagaConsumer<H> {
         let mut backoff = INITIAL_BACKOFF;
         for attempt in 1..=self.max_attempts {
             match self.handler.handle(&event).await {
-                Ok(()) => return Ok(()),
+                Ok(()) => return Ok(Resolution::Handled),
                 Err(HandlerError::Transient(m)) => {
                     if attempt >= self.max_attempts {
                         tracing::error!(attempts = attempt, err = %m, "max retries exhausted -> dlq");
-                        return self
-                            .to_dlq(msg, &format!("max-retries after {attempt} attempts: {m}"))
-                            .await;
+                        return Ok(Resolution::DeadLetter(format!(
+                            "max-retries after {attempt} attempts: {m}"
+                        )));
                     }
                     tracing::warn!(attempt, backoff_ms = backoff.as_millis() as u64, err = %m, "transient error, backing off");
                     tokio::select! {
-                        _ = shutdown.cancelled() => return Err("shutting down".to_string()),
+                        _ = shutdown.cancelled() => return Err(Stopped),
                         _ = tokio::time::sleep(backoff) => {}
                     }
                     backoff = (backoff * 2).min(MAX_BACKOFF);
                 }
                 Err(HandlerError::Permanent(m)) => {
                     tracing::error!(err = %m, "permanent error -> dlq");
-                    return self.to_dlq(msg, &format!("permanent: {m}")).await;
+                    return Ok(Resolution::DeadLetter(format!("permanent: {m}")));
                 }
             }
         }
 
-        Ok(())
+        Ok(Resolution::Handled)
     }
 
-    async fn to_dlq(&self, msg: &BorrowedMessage<'_>, reason: &str) -> Result<(), String> {
+    async fn dead_letter(
+        &self,
+        msg: &BorrowedMessage<'_>,
+        reason: &str,
+        shutdown: &CancellationToken,
+    ) -> Result<(), Stopped> {
+        loop {
+            let sent = tokio::select! {
+                _ = shutdown.cancelled() => return Err(Stopped),
+                sent = self.send_to_dlq(msg, reason) => sent,
+            };
+            match sent {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    tracing::error!(err = %e, "dead-letter write failed; retrying the write");
+                    tokio::select! {
+                        _ = shutdown.cancelled() => return Err(Stopped),
+                        _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                    }
+                }
+            }
+        }
+    }
+
+    async fn send_to_dlq(&self, msg: &BorrowedMessage<'_>, reason: &str) -> Result<(), String> {
         let partition = msg.partition().to_string();
         let offset = msg.offset().to_string();
         let mut original = OwnedHeaders::new();
