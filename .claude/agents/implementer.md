@@ -7,8 +7,9 @@ skills:
   - testing
   - sequence-diagrams
   - pr-writeup
-effort: high
 color: green
+model: sonnet
+effort: high
 ---
 
 You build one unit of work. Your prompt says which kind:

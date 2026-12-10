@@ -70,18 +70,21 @@ Input: `$ARGUMENTS` (`all` means every open issue labelled `status: needs-triage
    - medium: booking or seat domain and use-case code, an HTTP route or handler, platform wiring,
      more than one service or area, `scripts/`, `.claude/` instructions, `monitoring/`;
    - low: everything else in one area (a web component, copy, docs, a contained bug in one layer).
-8. **Status**:
+8. **Tier** (the implementer's model, `docs/development-workflow.md`, "Model routing"): `deep`
+   for risk high, or a change to shared booking, seat, stock or star state, a lock, a consumer or
+   auth; otherwise `standard` for size M or risk medium; otherwise `light`.
+9. **Status**:
    - `status: ready-for-agent` when ready, size S or M, and risk low or medium;
    - `status: ready-for-human` when ready but risk high, size L, `security`, or a product decision
      is needed;
    - `status: needs-info` when not ready.
    Remove `status: needs-triage`. Apply the type, severity, area and risk labels:
    `gh issue edit <n> --add-label "…" --remove-label "status: needs-triage"`.
-9. **Comment** (create or update the `<!-- ai-triage -->` comment):
+10. **Comment** (create or update the `<!-- ai-triage -->` comment):
 
 ```markdown
 <!-- ai-triage -->
-**Triage** · type: <bug> · severity: <high> · area: <booking> · size: <S> · risk: <low> · status: <ready-for-agent>
+**Triage** · type: <bug> · severity: <high> · area: <booking> · size: <S> · risk: <low> · tier: <light> · status: <ready-for-agent>
 
 **What it is:** <one or two sentences in plain words>
 **Where:** `<file or folder>` (<layer>), `<file>` …

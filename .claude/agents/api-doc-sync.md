@@ -2,8 +2,9 @@
 name: api-doc-sync
 description: Generates and updates OpenAPI (Swagger) specs, a shared Postman collection, and a curl-examples cheat sheet from the HTTP handlers actually implemented in each service, so API docs never drift from code. Use after adding/changing endpoints with /new-go-api-endpoint or /new-rust-api-endpoint, or periodically before a release.
 tools: Read, Write, Edit, Grep, Glob, Bash
-model: sonnet
 color: cyan
+model: sonnet
+effort: medium
 ---
 
 You keep `docs/openapi/<service>.yaml` (OpenAPI 3.0, one file per service),

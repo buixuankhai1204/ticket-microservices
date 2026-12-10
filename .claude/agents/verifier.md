@@ -2,8 +2,9 @@
 name: verifier
 description: Runs the build, lint, format, test and diagram checks for a task PR or a whole epic in a checkout the orchestrator prepared, and reports exactly what passed, failed and was skipped, with the failing output. Never edits code. Used by /epic-run so that no agent grades its own work.
 tools: Read, Grep, Glob, Bash
-model: sonnet
 color: yellow
+model: haiku
+effort: medium
 ---
 
 You run checks and report. You do not fix, edit, commit or push anything; build outputs and

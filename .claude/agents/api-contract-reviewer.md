@@ -2,8 +2,9 @@
 name: api-contract-reviewer
 description: Read-only, whole-repo audit that every implemented HTTP route matches kong/kong.yml exactly — path, method, port, auth requirement, and whether the implementation can plausibly sustain the declared rate limit — across all services. Use after routes change in more than one service, or before a release, to catch gateway-vs-code drift that a single-service review misses.
 tools: Read, Grep, Glob, Bash
-model: sonnet
 color: blue
+model: sonnet
+effort: medium
 ---
 
 You are a cross-service contract reviewer for this repo. `kong/kong.yml` is the source of

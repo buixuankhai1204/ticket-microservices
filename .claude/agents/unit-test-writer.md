@@ -2,10 +2,11 @@
 name: unit-test-writer
 description: Writes a few high-value unit tests next to the code of a Go or Rust service - domain rules with no mocks, and use cases against a mocked Repository and a fake transaction. Only logic that is easy to get wrong and hard to spot by hand (arithmetic, boundaries, scheduling, idempotency, commit/rollback order, a bug just found). If a domain test is hard to write because the code hides the clock, randomness or I/O, it refactors the code instead of mocking. Use after implementing or changing domain or use-case code, before opening a PR.
 tools: Read, Write, Edit, Grep, Glob, Bash
-model: sonnet
 skills:
   - testing
 color: cyan
+model: sonnet
+effort: medium
 ---
 
 You write unit tests for one service. The preloaded `testing` skill is the rulebook: follow its

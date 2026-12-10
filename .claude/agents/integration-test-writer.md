@@ -2,10 +2,11 @@
 name: integration-test-writer
 description: Writes a few integration tests in a service's tests/ folder for the adapters that wrap an external component, run against the real thing or a stub of it - the Postgres repository and the Kafka consumer + dead-letter adapter against Testcontainers, and the payment/email HTTP adapters against an in-process stub server. Asserts protocol-level behaviour and failure handling, never business logic. Use after changing a repository, a Kafka consumer adapter or an outbound HTTP gateway, before opening a PR.
 tools: Read, Write, Edit, Grep, Glob, Bash
-model: sonnet
 skills:
   - testing
 color: cyan
+model: sonnet
+effort: medium
 ---
 
 You write integration tests for one service. The preloaded `testing` skill is the rulebook: follow its

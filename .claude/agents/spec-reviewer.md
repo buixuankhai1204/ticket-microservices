@@ -4,8 +4,9 @@ description: Read-only cross-check of an epic spec before the user reviews it â€
 tools: Read, Grep, Glob, Bash
 skills:
   - sequence-diagrams
-effort: high
 color: orange
+model: opus
+effort: high
 ---
 
 You review a spec, not code. You never edit. Your prompt gives the worktree path and the epic id;
@@ -41,6 +42,8 @@ Run `python3 scripts/check-diagrams.py --format json docs/epics/<id>/design.md` 
 - Each task is one service, one PR (about 400 lines), mergeable alone, tests included.
 - Skill names exist under `.claude/skills/`; Verify commands exist (`scripts/`, `package.json`
   scripts); reviewers follow the rules in the `/epic` skill.
+- Every task has a Tier, set by the `/epic` skill's tier rule: a task that touches shared state,
+  a saga step, a lock or auth below `deep` is MAJOR; `deep` on docs, copy or styling is MINOR.
 - At most 12 tasks.
 
 **Across all three**

@@ -236,6 +236,42 @@ Verification · Review · Decisions · Risk, rollout and rollback · Not verifie
 Run it yourself: `python3 scripts/check-diagrams.py` (all docs), `--format md` for a table,
 `--mode conform` to treat unbuilt arrows as errors.
 
+## Model routing: the model follows the difficulty
+
+Every agent runs on the cheapest model and effort that still passes the same gate (verifier PASS,
+no open BLOCKING or MAJOR finding). The gate is fixed; only the model below it changes. Effort is
+the first lever, the model the second, as Anthropic's model guide advises.
+
+**Per task: the tier.** `/epic` gives every task in `tasks.md` a tier and `/issue-triage` gives
+every issue one. The orchestrator passes the tier's `model` and `effort` on the Agent call that
+spawns the `implementer`, which overrides the agent's own frontmatter.
+
+| Tier | Model / effort | When (the first row that matches wins) |
+|---|---|---|
+| `deep` | `opus` / `high` | a saga publish or consume step; read-then-write on shared state (seats, bookings, stock, stars), a lock or a reaper; auth, JWT, an admin gate or another trust boundary; a migration with a backfill or an expand/contract step; anything assigned `concurrency-reviewer` or `saga-consistency-reviewer`; issue risk `high` |
+| `standard` | `sonnet` / `high` | a write endpoint or job in one service; a web feature over existing APIs; size M; issue risk `medium` |
+| `light` | `sonnet` / `medium` | docs, config, copy, a styling or single-component web change, an additive migration with no backfill, a read-only endpoint; size S with risk `low` |
+
+**Escalation, because difficulty is hard to see up front.** A task whose fix loop still has a
+BLOCKING or MAJOR finding after round 2 gets round 3 from a new implementer one step up
+(`light` → `standard` → `deep` → `fable` / `high`), resumed from the task branch with every open
+finding. A `FAILED` or `BLOCKED` implementer is retried once one step up before `needs-human`. The
+orchestrator records each escalation in the task PR's Review section.
+
+**Per role: the frontmatter default.** An agent spawned without a tier uses its own `model` and
+`effort`:
+
+| Role | Model / effort | Why |
+|---|---|---|
+| `verifier` | `haiku` / `medium` | runs fixed commands and reports output; no judgement |
+| `api-doc-sync`, the three test writers, `api-contract-reviewer`, `migration-reviewer`, `scalability-reviewer` | `sonnet` / `medium` | checklist work against clear rules |
+| `code-reviewer`, `diagram-conformance-reviewer`, `implementer` (no tier given) | `sonnet` / `high` | judgement across a diff and its spec |
+| `spec-reviewer`, `concurrency-reviewer`, `saga-consistency-reviewer`, `security-reviewer` | `opus` / `high` | a miss is costly and needs reasoning across services, interleavings or trust boundaries |
+
+**The main session** is the one place a skill cannot pick the model. Run `/epic` (writing the
+design: failure sequences and compensation order) on Opus or Fable at high effort; `/epic-run`,
+`/issue` and `/issues` only route work and are fine on Sonnet.
+
 ## Building blocks
 
 The skills the implementer uses, also fine by hand, with the reviewers each change needs:

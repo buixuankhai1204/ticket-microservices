@@ -60,7 +60,9 @@ Label the issue `status: in-progress` (remove `status: ready-for-agent`).
 
 ## 3. Build
 
-Spawn the `implementer` agent with this prompt, every field filled:
+Spawn the `implementer` agent with the triage tier as the Agent call's `model` and `effort`
+(`deep` → `opus`/`high`, `standard` → `sonnet`/`high`, `light` → `sonnet`/`medium`; no tier →
+`standard`; the plan's risk high → at least `deep`), and this prompt, every field filled:
 
 ```text
 Mode: issue
@@ -107,7 +109,9 @@ implementer (SendMessage to its agent id) the failures and findings verbatim. It
 updates the PR's Verification and Review sections, and returns its JSON again. Recreate the review
 worktree at the new head and re-run the verifier and every reviewer that had BLOCKING or MAJOR
 findings. A dispute backed by the spec, CLAUDE.md or the code is decided by you; otherwise it stays
-open. After three rounds with something open: step 7.
+open. If something is still open after round 2, round 3 goes to a new implementer one tier up
+(`light` → `standard` → `deep` → `fable`/`high`), started with "resume from branch
+issue/<n>-<slug>" and every open finding. After three rounds with something open: step 7.
 
 The user's own review comments on the PR are findings too: read them
 (`gh api repos/{owner}/{repo}/pulls/<pr>/comments`, reviews, conversation), keep those by the user,

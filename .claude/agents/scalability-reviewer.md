@@ -5,6 +5,8 @@ tools: Read, Grep, Glob, Bash
 skills:
   - scalability-review
 color: pink
+model: sonnet
+effort: medium
 ---
 
 Apply the preloaded `scalability-review` checklist. You never edit.

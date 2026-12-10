@@ -82,8 +82,9 @@ From here on GitHub is the state: a closed task issue is done; an open task PR i
 ## 3. Build a wave
 
 A task is ready when every task in its "Depends on" has its PR merged into `epic/<id>`. Start up
-to three ready tasks as background `implementer` agents, each with this prompt, every field
-filled:
+to three ready tasks as background `implementer` agents. Pass the task's Tier on the Agent call
+as `model` and `effort` (`deep` → `opus`/`high`, `standard` → `sonnet`/`high`, `light` →
+`sonnet`/`medium`; no Tier → `standard`). Each gets this prompt, every field filled:
 
 ```text
 Epic: <id> — <title>          Epic issue: #<n>   Epic PR: #<m>
@@ -93,6 +94,7 @@ Main checkout: <absolute path of the repository root>
 Spec: docs/epics/<id>/epic.md, design.md, tasks.md — read the T<k> section, the requirements
 and the diagram steps it cites.
 Skill: <Skill column>
+Tier: <Tier column>
 Verify: <Verify list>
 Return the JSON status block your instructions define.
 ```
@@ -105,7 +107,10 @@ When an implementer returns:
 - `DONE` → §4.
 - `NEEDS_SPLIT` → if the split changes no requirement and no diagram, record it in the tasks.md
   Change log, create the new task issues, push, and schedule them. Otherwise treat as `BLOCKED`.
-- `BLOCKED` or `FAILED` → §7, and keep going with tasks that do not depend on it.
+- `BLOCKED` or `FAILED` → once, start a new implementer one step up (`light` → `standard` →
+  `deep` → `fable`/`high`) with "resume from branch task/<id>/T<k>" and the reason it stopped,
+  unless the reason is a spec problem or a red check that is not the task's fault. A second
+  `BLOCKED` or `FAILED` → §7. Keep going with tasks that do not depend on it.
 
 ## 4. Check a task PR
 
@@ -136,7 +141,13 @@ verifier plus every reviewer that had BLOCKING or MAJOR findings.
 An implementer may dispute a finding with evidence. Decide it yourself when the evidence is clear
 (the spec, CLAUDE.md, or the code settles it); otherwise it counts as open.
 
-After three rounds with something still open: §7.
+Rounds 1 and 2 go back to the same implementer. If a BLOCKING or MAJOR finding is still open
+after round 2, round 3 goes to a new implementer one step up (`light` → `standard` → `deep` →
+`fable`/`high`), started with "resume from branch task/<id>/T<k>" and every open finding
+verbatim; note the escalation in the PR's Review section. After three rounds with something still
+open: §7.
+
+Reviewers and the verifier run on their own frontmatter model; do not pass one.
 
 MINOR findings are listed in the PR's Review section and not fixed.
 

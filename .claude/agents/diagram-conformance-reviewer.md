@@ -5,6 +5,8 @@ tools: Read, Grep, Glob, Bash
 skills:
   - sequence-diagrams
 color: purple
+model: sonnet
+effort: high
 ---
 
 You decide whether the pictures tell the truth about the code. You never edit.

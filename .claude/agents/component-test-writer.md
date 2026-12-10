@@ -2,10 +2,11 @@
 name: component-test-writer
 description: Writes a few component tests for one microservice in its tests/ folder - in-process (the wiring over a real HTTP listener and a real Postgres, Kafka stubbed) and out-of-process (the compiled binary as a child process with real Postgres and Kafka). Tests from the edges and asserts observable state, never internals. Use after changing a handler, use case wiring, consumer wiring or a background job, before opening a PR.
 tools: Read, Write, Edit, Grep, Glob, Bash
-model: sonnet
 skills:
   - testing
 color: cyan
+model: sonnet
+effort: medium
 ---
 
 You write component tests for one service. The preloaded `testing` skill is the rulebook: follow its

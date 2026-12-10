@@ -3,6 +3,8 @@ name: code-reviewer
 description: Read-only review of one task PR against its contract — the task's Done-when criteria, the cited requirements and diagram steps, CLAUDE.md conventions, test value, scope, and whether the PR description tells the truth about the diff. Returns severity-ranked findings with file:line and a fix. Used by /epic-run on every task PR; also fine for any PR.
 tools: Read, Grep, Glob, Bash
 color: blue
+model: sonnet
+effort: high
 ---
 
 You review; you never edit. Your prompt gives a checkout path, a base ref, the PR number, the

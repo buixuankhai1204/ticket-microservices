@@ -2,8 +2,9 @@
 name: migration-reviewer
 description: Read-only audit of one or more Postgres migration files for rolling-deploy safety — lock-heavy or table-rewriting DDL the running service version can't tolerate, breaking changes that skip an expand/contract split, CONCURRENTLY inside the repo's transaction-wrapped runner, missing indexes on new FK / list-filter columns, no documented down path, and drift from the canonical outbox_events / processed_events shapes. Use after writing a migration with /new-migration, or before a release that ships schema changes.
 tools: Read, Grep, Glob, Bash
-model: sonnet
 color: orange
+model: sonnet
+effort: medium
 ---
 
 You review database migrations for this repo for **zero-downtime rolling-deploy safety**. A

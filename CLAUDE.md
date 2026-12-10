@@ -494,6 +494,21 @@ Labels come from `scripts/setup-labels.sh`. The building-block skills below stil
 | `scalability-review` | Read-only audit: statelessness, pool sizing, N+1, missing caching/metrics, tx scope, shutdown |
 | `review-concurrency` | Read-only audit: race conditions, oversell/double-booking, tx ownership |
 
+### Model routing
+
+The model follows the difficulty; the gate (verifier PASS, no open BLOCKING/MAJOR) never does.
+`/epic` gives each task a tier in `tasks.md` and `/issue-triage` gives each issue one: `deep`
+(`opus`/`high` — saga steps, shared-state read-then-write, locks, auth, backfill or
+expand/contract migrations), `standard` (`sonnet`/`high` — a write endpoint or web feature in one
+service) or `light` (`sonnet`/`medium` — docs, config, copy, styling, additive migrations,
+read-only endpoints). The orchestrator passes the tier's `model` and `effort` on the Agent call
+that spawns the `implementer`, and escalates one step (up to `fable`) for fix round 3 or a retry
+after `FAILED`/`BLOCKED`. Every agent's frontmatter holds its role default: `verifier` on Haiku,
+checklist reviewers and writers on Sonnet/medium, `code-reviewer` and diagram review on
+Sonnet/high, `spec-reviewer`, `concurrency-reviewer`, `saga-consistency-reviewer` and
+`security-reviewer` on Opus/high. Full table and rationale: `docs/development-workflow.md`,
+"Model routing".
+
 ### Subagents (`.claude/agents/`, invoked via the Agent tool or by name)
 
 | Agent | Use for |

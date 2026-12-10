@@ -4,14 +4,17 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 
 ## Plan
 
-| ID | Title | Service | Kind | Depends on | Wave | Size | Reviewers | Issue |
-|---|---|---|---|---|---|---|---|---|
-| T1 | <imperative title> | <service> | migration | — | 1 | S | migration-reviewer | |
-| T2 | <imperative title> | <service> | endpoint | T1 | 2 | M | security-reviewer, concurrency-reviewer | |
+| ID | Title | Service | Kind | Depends on | Wave | Size | Tier | Reviewers | Issue |
+|---|---|---|---|---|---|---|---|---|---|
+| T1 | <imperative title> | <service> | migration | — | 1 | S | light | migration-reviewer | |
+| T2 | <imperative title> | <service> | endpoint | T1 | 2 | M | deep | security-reviewer, concurrency-reviewer | |
 
 Kinds: `migration`, `endpoint`, `saga-step`, `consumer`, `job`, `web`, `infra`, `docs`.
 Every task also gets the `verifier` and `code-reviewer`, and the `diagram-conformance-reviewer`
 when it cites diagram steps.
+
+Tiers pick the implementer's model (`docs/development-workflow.md`, "Model routing"): `deep`
+(`opus`/`high`), `standard` (`sonnet`/`high`), `light` (`sonnet`/`medium`).
 
 ```mermaid
 flowchart LR
@@ -24,6 +27,7 @@ flowchart LR
 - **Requirements:** R1
 - **Diagram steps:** D1.2–D1.3
 - **Skill:** `/new-migration`
+- **Tier:** light — additive migration, no backfill
 - **Files:** `services/<service>/migrations/<timestamp>_<name>.sql`
 - **Done when:**
   - [ ] <observable criterion>
@@ -36,6 +40,7 @@ flowchart LR
 - **Requirements:**
 - **Diagram steps:**
 - **Skill:**
+- **Tier:**
 - **Files:**
 - **Done when:**
   - [ ]

@@ -95,6 +95,12 @@ Copy `${CLAUDE_SKILL_DIR}/templates/tasks.md`. Sizing rules:
   input, raw SQL, a consumer or `kong.yml`; `concurrency-reviewer` for read-then-write on shared
   state (seats, bookings, stock); `saga-consistency-reviewer` for a publish or consume step;
   `api-contract-reviewer` for a new or changed route; `scalability-reviewer` for a new service.
+- Tier per task, the first that matches (`docs/development-workflow.md`, "Model routing"):
+  `deep` for a saga publish or consume step, read-then-write on shared state, a lock or reaper,
+  auth or an admin gate, a backfill or expand/contract migration, or any task with
+  `concurrency-reviewer` or `saga-consistency-reviewer`; `standard` for a write endpoint, job or
+  web feature in one service; `light` for docs, config, copy, styling, an additive migration or a
+  read-only endpoint. Give the reason in a few words on the task's Tier line.
 - Wave = 1 + the highest wave among its dependencies. Draw the dependency flowchart.
 
 ## 7. Independent spec review

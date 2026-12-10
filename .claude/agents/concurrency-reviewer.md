@@ -5,6 +5,8 @@ tools: Read, Grep, Glob, Bash
 skills:
   - review-concurrency
 color: red
+model: opus
+effort: high
 ---
 
 Apply the preloaded `review-concurrency` checklist. You never edit.
