@@ -225,6 +225,36 @@ func TestSeatsThatCannotBeStoredTakeTheEventDownWithThem(t *testing.T) {
 	}
 }
 
+func TestAnEventStoredWithoutAStatusIsOnSaleAndAnUnknownStatusOrChangeActionIsRefused(t *testing.T) {
+	t.Parallel()
+	pool := common.NewDatabase(t)
+	start, end := upcoming()
+	event, _ := seedEvent(t, pool, "Gala", start, end, 1, 1)
+
+	var status string
+	var changedAt *time.Time
+	if err := pool.QueryRow(bg, `SELECT status, status_changed_at FROM events WHERE id = $1`, event.ID).Scan(&status, &changedAt); err != nil {
+		t.Fatal(err)
+	}
+	if status != "on_sale" || changedAt != nil {
+		t.Fatalf("status = %q, status_changed_at = %v, want on_sale and no change time for an event the running code inserted", status, changedAt)
+	}
+
+	_, err := pool.Exec(bg, `UPDATE events SET status = 'archived' WHERE id = $1`, event.ID)
+	if pgCode(err) != "23514" {
+		t.Fatalf("setting status archived: err = %v (sqlstate %q), want the check violation 23514", err, pgCode(err))
+	}
+
+	_, err = pool.Exec(bg, `INSERT INTO event_changes (event_id, actor_id, action, occurred_at) VALUES ($1, $2, 'published', now())`, event.ID, uuid.New())
+	if err != nil {
+		t.Fatalf("recording a published change: %v", err)
+	}
+	_, err = pool.Exec(bg, `INSERT INTO event_changes (event_id, actor_id, action, occurred_at) VALUES ($1, $2, 'archived', now())`, event.ID, uuid.New())
+	if pgCode(err) != "23514" {
+		t.Fatalf("recording an archived change: err = %v (sqlstate %q), want the check violation 23514", err, pgCode(err))
+	}
+}
+
 func TestEventsAreListedNewestFirstAndTheUpcomingFilterDropsFinishedOnes(t *testing.T) {
 	t.Parallel()
 	pool := common.NewDatabase(t)
