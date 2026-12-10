@@ -224,6 +224,13 @@ services:
       KAFKA_BROKERS: kafka:9092
       KAFKA_BOOKING_EVENTS_TOPIC: ${KAFKA_BOOKING_EVENTS_TOPIC:-booking.events}
       KAFKA_CONSUMER_MAX_ATTEMPTS: ${KAFKA_CONSUMER_MAX_ATTEMPTS:-20}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_TLS: ${SMTP_TLS:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD_FILE: ${SMTP_PASSWORD_FILE:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_TIMEOUT_SECS: ${SMTP_TIMEOUT_SECS:-}
     volumes:
       - jwt_private_key:/run/jwt-private:ro
       - jwt_public_key:/run/jwt-public:ro
