@@ -1,5 +1,6 @@
 mod common;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use booking_service::adapter::http::build_router;
@@ -35,6 +36,7 @@ enum Outcome {
 
 struct Service {
     api: Api,
+    admin: Uuid,
     db: TestDb,
     app: App,
     hold: HoldBookingHandler,
@@ -51,6 +53,7 @@ impl Drop for Service {
 }
 
 async fn service() -> Service {
+    let admin = Uuid::new_v4();
     let db = TestDb::migrated().await;
     install_outbox_tap(&db.pool).await;
     let app = App::new(
@@ -67,6 +70,7 @@ async fn service() -> Service {
             pending_timeout_secs: 120,
             reaper_interval_secs: 30,
             hold_timeout_secs: 600,
+            admin_user_ids: HashSet::from([admin]),
         },
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -106,6 +110,7 @@ async fn service() -> Service {
     );
     Service {
         api: Api::new(base),
+        admin,
         db,
         app,
         hold,
@@ -242,6 +247,72 @@ impl Service {
         let id: Uuid = booking["id"].as_str().unwrap().parse().unwrap();
         sqlx::query("UPDATE bookings SET created_at = now() - interval '1 hour' WHERE id = $1")
             .bind(id)
+            .execute(&self.db.pool)
+            .await
+            .unwrap();
+    }
+}
+
+impl Service {
+    async fn admin_get(&self, path: &str) -> (u16, Value) {
+        self.api.get(path, Some(&token_for(self.admin))).await
+    }
+
+    async fn admin_list(&self, query: &str) -> Vec<String> {
+        let (status, body) = self
+            .admin_get(&format!("/api/v1/admin/bookings{query}"))
+            .await;
+        assert_eq!(status, 200, "{query}: {body}");
+        body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|booking| id_of(booking).to_string())
+            .collect()
+    }
+
+    async fn book(&self, token: &str, event: Uuid, seat_count: usize) -> Value {
+        let seats: Vec<Uuid> = (0..seat_count).map(|_| Uuid::new_v4()).collect();
+        let (status, body) = self.api.create_booking(token, event, &seats).await;
+        assert_eq!(status, 202, "create booking: {body}");
+        body
+    }
+
+    async fn reserve_priced(&self, booking: &Value, total: i64) {
+        let mut reserved = seat_reserved(id_of(booking), event_of(booking));
+        reserved["total_price_minor"] = json!(total);
+        assert_eq!(
+            self.deliver_json("SeatReserved", &reserved).await,
+            Outcome::Applied
+        );
+    }
+
+    async fn confirm_with_discount(&self, user: Uuid, booking: &Value, total: i64, percent: i64) {
+        let token = token_for(user);
+        self.reserve_priced(booking, total).await;
+        let request_id = self.ask_for_discount(&token, booking, 20).await;
+        let (event_type, answer) = if percent > 0 {
+            (
+                "StarsRedeemed",
+                stars_redeemed(id_of(booking), user, request_id, percent),
+            )
+        } else {
+            (
+                "StarRedemptionRejected",
+                star_redemption_rejected(id_of(booking), user, request_id, "insufficient_stars"),
+            )
+        };
+        assert_eq!(
+            self.deliver_json(event_type, &answer).await,
+            Outcome::Applied
+        );
+        assert_eq!(self.confirm_as(Some(&token), booking).await.0, 200);
+    }
+
+    async fn record_check_in(&self, booking: &Value) {
+        sqlx::query("UPDATE bookings SET checked_in_at = now(), checked_in_by = $2 WHERE id = $1")
+            .bind(id_of(booking).parse::<Uuid>().unwrap())
+            .bind(self.admin)
             .execute(&self.db.pool)
             .await
             .unwrap();
@@ -1096,4 +1167,233 @@ async fn only_the_owner_cancels_a_confirmed_booking_and_it_is_announced_once() {
             "BookingCancelled"
         ]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn an_admin_lists_every_users_bookings_newest_first_and_narrows_them_by_each_filter() {
+    let svc = service().await;
+    let (alice, bob) = (token_for(Uuid::new_v4()), token_for(Uuid::new_v4()));
+    let (concert, play) = (Uuid::new_v4(), Uuid::new_v4());
+    let alice_concert = svc.book(&alice, concert, 1).await;
+    let bob_concert = svc.book(&bob, concert, 2).await;
+    svc.reserve_and_confirm(&bob, &bob_concert).await;
+    svc.record_check_in(&bob_concert).await;
+    let bob_play = svc.book(&bob, play, 1).await;
+    let alice_play = svc.book(&alice, play, 1).await;
+    assert_eq!(svc.cancel_as(Some(&alice), &alice_play).await.0, 200);
+    let [ac, bc, bp, ap] = [&alice_concert, &bob_concert, &bob_play, &alice_play].map(id_of);
+    let bob_id = bob_concert["user_id"].as_str().unwrap();
+    let alice_id = alice_play["user_id"].as_str().unwrap();
+
+    assert_eq!(svc.admin_list("").await, [ap, bp, bc, ac]);
+    assert_eq!(
+        svc.admin_list(&format!("?event_id={concert}")).await,
+        [bc, ac]
+    );
+    assert_eq!(
+        svc.admin_list(&format!("?user_id={bob_id}")).await,
+        [bp, bc]
+    );
+    assert_eq!(svc.admin_list("?status=cancelled").await, [ap]);
+    assert_eq!(svc.admin_list("?checked_in=true").await, [bc]);
+    assert_eq!(svc.admin_list("?checked_in=false").await, [ap, bp, ac]);
+    assert_eq!(
+        svc.admin_list(&format!(
+            "?event_id={play}&user_id={alice_id}&status=cancelled&checked_in=false"
+        ))
+        .await,
+        [ap]
+    );
+    assert!(svc
+        .admin_list(&format!("?event_id={concert}&status=cancelled"))
+        .await
+        .is_empty());
+
+    let (_, page) = svc
+        .admin_get("/api/v1/admin/bookings?limit=2&offset=1")
+        .await;
+    assert_eq!(
+        page["pagination"],
+        json!({ "limit": 2, "offset": 1, "total": 4, "has_more": true })
+    );
+    assert_eq!(page["data"][0]["id"], json!(bp));
+    assert_eq!(page["data"][1]["user_id"], json!(bob_id));
+    assert_eq!(page["data"][1]["status"], "confirmed");
+    assert_eq!(page["data"][1]["checked_in_by"], json!(svc.admin));
+    assert!(page["data"][1]["checked_in_at"].is_string());
+
+    for bad in [
+        "?status=bogus",
+        "?event_id=not-a-uuid",
+        "?checked_in=maybe",
+        "?limit=0",
+        "?offset=-1",
+    ] {
+        let (status, body) = svc.admin_get(&format!("/api/v1/admin/bookings{bad}")).await;
+        assert_eq!(status, 400, "{bad}: {body}");
+        assert!(body["error"].is_string(), "{bad}: {body}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn an_admin_reads_another_users_booking_with_its_cancel_and_check_in_details() {
+    let svc = service().await;
+    let buyer = Uuid::new_v4();
+    let token = token_for(buyer);
+    let booking = svc.book(&token, Uuid::new_v4(), 2).await;
+    svc.confirm_with_discount(buyer, &booking, 1_000, 10).await;
+    svc.record_check_in(&booking).await;
+    let path = format!("/api/v1/admin/bookings/{}", id_of(&booking));
+
+    let (status, read) = svc.admin_get(&path).await;
+    let (missing, _) = svc
+        .admin_get(&format!("/api/v1/admin/bookings/{}", Uuid::new_v4()))
+        .await;
+    assert_eq!(svc.cancel_as(Some(&token), &booking).await.0, 200);
+    sqlx::query("UPDATE bookings SET cancelled_by = $2, cancel_note = $3 WHERE id = $1")
+        .bind(id_of(&booking).parse::<Uuid>().unwrap())
+        .bind(svc.admin)
+        .bind("customer called")
+        .execute(&svc.db.pool)
+        .await
+        .unwrap();
+    let (_, cancelled) = svc.admin_get(&path).await;
+
+    assert_eq!((status, missing), (200, 404));
+    assert_eq!(read["user_id"], json!(buyer));
+    assert_eq!(read["status"], "confirmed");
+    assert_eq!(read["seat_ids"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        (&read["subtotal_minor"], &read["total_minor"]),
+        (&json!(1_000), &json!(900))
+    );
+    assert_eq!(read["discount"]["discount_minor"], 100);
+    assert_eq!(read["checked_in_by"], json!(svc.admin));
+    assert!(read["checked_in_at"].is_string());
+    assert_eq!(read["cancelled_by"], Value::Null);
+    assert_eq!(cancelled["status"], "cancelled");
+    assert_eq!(cancelled["failure_reason"], "user_cancelled");
+    assert_eq!(cancelled["cancelled_by"], json!(svc.admin));
+    assert_eq!(cancelled["cancel_note"], "customer called");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn the_event_summary_counts_every_status_and_values_confirmed_bookings_net_of_applied_discounts(
+) {
+    let svc = service().await;
+    let (event, other_event) = (Uuid::new_v4(), Uuid::new_v4());
+    let buyer = Uuid::new_v4();
+    let token = token_for(buyer);
+
+    let discounted = svc.book(&token, event, 2).await;
+    svc.confirm_with_discount(buyer, &discounted, 1_000, 10)
+        .await;
+    svc.record_check_in(&discounted).await;
+    let rejected = svc.book(&token, event, 1).await;
+    svc.confirm_with_discount(buyer, &rejected, 500, 0).await;
+    let unpriced = svc.book(&token, event, 3).await;
+    svc.reserve_and_confirm(&token, &unpriced).await;
+    let held = svc.book(&token, event, 1).await;
+    svc.reserve_priced(&held, 700).await;
+    svc.book(&token_for(Uuid::new_v4()), event, 1).await;
+    let cancelled = svc.book(&token, event, 1).await;
+    svc.confirm_with_discount(buyer, &cancelled, 900, 10).await;
+    svc.record_check_in(&cancelled).await;
+    assert_eq!(svc.cancel_as(Some(&token), &cancelled).await.0, 200);
+    let elsewhere = svc.book(&token, other_event, 4).await;
+    svc.confirm_with_discount(buyer, &elsewhere, 5_000, 10)
+        .await;
+    svc.record_check_in(&elsewhere).await;
+
+    let (status, summary) = svc
+        .admin_get(&format!("/api/v1/admin/bookings/summary?event_id={event}"))
+        .await;
+    let (_, empty) = svc
+        .admin_get(&format!(
+            "/api/v1/admin/bookings/summary?event_id={}",
+            Uuid::new_v4()
+        ))
+        .await;
+    let (no_event, refusal) = svc.admin_get("/api/v1/admin/bookings/summary").await;
+
+    assert_eq!(status, 200);
+    assert_eq!(
+        summary,
+        json!({
+            "event_id": event,
+            "by_status": { "pending": 1, "held": 1, "confirmed": 3, "cancelled": 1 },
+            "confirmed_seats": 6,
+            "ticket_value_minor": 1_500,
+            "discount_minor": 100,
+            "net_minor": 1_400,
+            "checked_in": { "bookings": 1, "seats": 2 },
+            "open_bookings": 5
+        })
+    );
+    assert_eq!(
+        (
+            &empty["open_bookings"],
+            &empty["by_status"]["confirmed"],
+            &empty["net_minor"]
+        ),
+        (&json!(0), &json!(0), &json!(0))
+    );
+    assert_eq!(no_event, 400);
+    assert!(refusal["error"].is_string(), "{refusal}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn every_admin_booking_route_refuses_a_missing_or_forged_token_and_a_buyer_before_reading_the_database(
+) {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let booking = svc.book(&token, Uuid::new_v4(), 1).await;
+    let paths = [
+        "/api/v1/admin/bookings".to_string(),
+        format!(
+            "/api/v1/admin/bookings/summary?event_id={}",
+            event_of(&booking)
+        ),
+        format!("/api/v1/admin/bookings/{}", id_of(&booking)),
+    ];
+    let admin = svc.admin.to_string();
+    let forged = token_signed_with_the_public_key(&admin, JWT_ISSUER);
+    let expired = token_with(&admin, jwt_keys(), JWT_ISSUER, -3600);
+
+    let mut answers = Vec::new();
+    for path in &paths {
+        answers.push((
+            svc.api.get(path, None).await.0,
+            svc.api.get(path, Some(&forged)).await.0,
+            svc.api.get(path, Some(&expired)).await.0,
+            svc.api.get(path, Some(&token)).await,
+            svc.admin_get(path).await.0,
+        ));
+    }
+    svc.db.pool.close().await;
+    let mut without_database = Vec::new();
+    for path in &paths {
+        without_database.push((
+            svc.api.get(path, Some(&token)).await.0,
+            svc.admin_get(path).await.0,
+        ));
+    }
+
+    for (path, (none, forged, expired, buyer, admin)) in paths.iter().zip(answers) {
+        assert_eq!(
+            (none, forged, expired, admin),
+            (401, 401, 401, 200),
+            "{path}"
+        );
+        assert_eq!(
+            buyer,
+            (403, json!({ "error": "admin access required" })),
+            "{path}"
+        );
+    }
+    assert_eq!(without_database, [(403, 500); 3]);
 }

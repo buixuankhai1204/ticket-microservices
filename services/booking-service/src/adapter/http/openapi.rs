@@ -2,8 +2,9 @@ use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
 use super::dto::{
-    BookingResponse, CreateBookingRequest, DiscountResponse, ErrorResponse,
-    PaginatedBookingsResponse, PaginationMeta, RequestDiscountRequest,
+    AdminBookingResponse, BookingResponse, BookingSummaryResponse, CheckedInResponse,
+    CreateBookingRequest, DiscountResponse, ErrorResponse, PaginatedAdminBookingsResponse,
+    PaginatedBookingsResponse, PaginationMeta, RequestDiscountRequest, StatusCountsResponse,
 };
 use super::handlers;
 
@@ -16,7 +17,10 @@ use super::handlers;
         handlers::get_booking,
         handlers::list_bookings,
         handlers::request_discount,
-        handlers::withdraw_discount
+        handlers::withdraw_discount,
+        handlers::admin_list_bookings,
+        handlers::admin_booking_summary,
+        handlers::admin_get_booking
     ),
     components(schemas(
         CreateBookingRequest,
@@ -25,6 +29,11 @@ use super::handlers;
         DiscountResponse,
         PaginatedBookingsResponse,
         PaginationMeta,
+        AdminBookingResponse,
+        PaginatedAdminBookingsResponse,
+        BookingSummaryResponse,
+        StatusCountsResponse,
+        CheckedInResponse,
         ErrorResponse
     )),
     modifiers(&SecurityAddon)

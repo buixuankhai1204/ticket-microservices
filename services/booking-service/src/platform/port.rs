@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::domain::{Booking, BookingError, DomainEvent, Pagination};
+use crate::domain::{Booking, BookingError, BookingFilter, BookingTally, DomainEvent, Pagination};
 
 #[async_trait]
 pub trait TxBackend: Send {
@@ -133,6 +133,18 @@ pub trait BookingRepository: Send + Sync {
     async fn update_pricing(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError>;
     async fn mark_processed(&self, tx: &mut Tx, event_id: Uuid) -> Result<bool, BookingError>;
     async fn write_outbox(&self, tx: &mut Tx, event: &DomainEvent) -> Result<(), BookingError>;
+    async fn find_by_id(&self, tx: &mut Tx, id: Uuid) -> Result<Booking, BookingError>;
+    async fn list_filtered(
+        &self,
+        tx: &mut Tx,
+        filter: BookingFilter,
+        pagination: Pagination,
+    ) -> Result<(Vec<Booking>, i64), BookingError>;
+    async fn tally_for_event(
+        &self,
+        tx: &mut Tx,
+        event_id: Uuid,
+    ) -> Result<Vec<BookingTally>, BookingError>;
 }
 
 #[cfg(test)]

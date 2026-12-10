@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use booking_service::adapter::repository::postgres::PostgresBookingRepository;
 use booking_service::domain::{
-    Booking, BookingError, BookingRequested, BookingStatus, Discount, DiscountStatus, DomainEvent,
-    Pagination,
+    AdminRecord, Booking, BookingError, BookingRequested, BookingStatus, Discount, DiscountStatus,
+    DomainEvent, Pagination,
 };
 use booking_service::platform::port::{BookingRepository, PgTransactor, Transactor};
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
@@ -43,6 +43,7 @@ fn booking_at(status: BookingStatus, created_at: DateTime<Utc>) -> Booking {
         None,
         None,
         None,
+        AdminRecord::default(),
         created_at,
         created_at,
     )

@@ -1,3 +1,5 @@
+pub mod admin_get_booking;
+pub mod admin_list_bookings;
 pub mod apply_discount;
 pub mod cancel_booking;
 pub mod cancel_own_booking;
@@ -10,8 +12,11 @@ pub mod reap_pending_bookings;
 pub mod reject_discount;
 pub mod report_booking_health;
 pub mod request_discount;
+pub mod summarize_event_bookings;
 pub mod withdraw_discount;
 
+pub use admin_get_booking::AdminGetBookingUseCase;
+pub use admin_list_bookings::AdminListBookingsUseCase;
 pub use apply_discount::ApplyDiscountUseCase;
 pub use cancel_booking::CancelBookingUseCase;
 pub use cancel_own_booking::CancelOwnBookingUseCase;
@@ -24,4 +29,5 @@ pub use reap_pending_bookings::ReapPendingBookingsUseCase;
 pub use reject_discount::RejectDiscountUseCase;
 pub use report_booking_health::ReportBookingHealthUseCase;
 pub use request_discount::RequestDiscountUseCase;
+pub use summarize_event_bookings::SummarizeEventBookingsUseCase;
 pub use withdraw_discount::WithdrawDiscountUseCase;

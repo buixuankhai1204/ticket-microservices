@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -6,6 +7,7 @@ use jsonwebtoken::DecodingKey;
 use rdkafka::error::KafkaError;
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::{Connection, PgConnection};
+use uuid::Uuid;
 
 use crate::adapter::http::AppState;
 use crate::adapter::messaging::kafka::{
@@ -16,10 +18,11 @@ use crate::adapter::repository::postgres::PostgresBookingRepository;
 use crate::platform::db::DbPool;
 use crate::platform::port::{BookingRepository, PgTransactor, Transactor};
 use crate::usecase::{
-    ApplyDiscountUseCase, CancelBookingUseCase, CancelOwnBookingUseCase, ConfirmBookingUseCase,
-    CreateBookingUseCase, GetBookingUseCase, HoldBookingUseCase, ListBookingsUseCase,
-    ReapPendingBookingsUseCase, RejectDiscountUseCase, ReportBookingHealthUseCase,
-    RequestDiscountUseCase, WithdrawDiscountUseCase,
+    AdminGetBookingUseCase, AdminListBookingsUseCase, ApplyDiscountUseCase, CancelBookingUseCase,
+    CancelOwnBookingUseCase, ConfirmBookingUseCase, CreateBookingUseCase, GetBookingUseCase,
+    HoldBookingUseCase, ListBookingsUseCase, ReapPendingBookingsUseCase, RejectDiscountUseCase,
+    ReportBookingHealthUseCase, RequestDiscountUseCase, SummarizeEventBookingsUseCase,
+    WithdrawDiscountUseCase,
 };
 
 pub struct AppConfig {
@@ -33,6 +36,7 @@ pub struct AppConfig {
     pub pending_timeout_secs: i64,
     pub reaper_interval_secs: u64,
     pub hold_timeout_secs: u32,
+    pub admin_user_ids: HashSet<Uuid>,
 }
 
 pub struct App {
@@ -180,9 +184,22 @@ impl App {
                 Arc::clone(&transactor),
                 Arc::clone(&booking_repository),
             ),
+            admin_list_bookings: AdminListBookingsUseCase::new(
+                Arc::clone(&transactor),
+                Arc::clone(&booking_repository),
+            ),
+            admin_get_booking: AdminGetBookingUseCase::new(
+                Arc::clone(&transactor),
+                Arc::clone(&booking_repository),
+            ),
+            summarize_event_bookings: SummarizeEventBookingsUseCase::new(
+                Arc::clone(&transactor),
+                Arc::clone(&booking_repository),
+            ),
             db_pool: pool,
             jwt_decoding_key: config.jwt_public_key.clone(),
             jwt_issuer: config.jwt_issuer.clone(),
+            admin_user_ids: config.admin_user_ids.clone(),
         });
 
         Self {

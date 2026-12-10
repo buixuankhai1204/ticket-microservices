@@ -7,6 +7,7 @@ work="$(mktemp -d)"
 admin_id="$(uuidgen | tr 'A-F' 'a-f')"
 
 export EVENT_ADMIN_USER_IDS="$admin_id"
+export BOOKING_ADMIN_USER_IDS="$admin_id"
 export PRODUCT_ADMIN_USER_IDS="$admin_id"
 export WEB_ADMIN_USER_IDS="$admin_id"
 export JWT_ISSUER=user-service
