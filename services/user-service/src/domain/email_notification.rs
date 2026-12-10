@@ -1,0 +1,218 @@
+use chrono::{DateTime, Duration, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+pub const MAX_EMAIL_ATTEMPTS: i32 = 10;
+
+const FIRST_RETRY_DELAY_SECS: i64 = 60;
+const MAX_RETRY_DELAY_SECS: i64 = 3600;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmailKind {
+    EventRescheduled,
+}
+
+impl EmailKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            EmailKind::EventRescheduled => "event_rescheduled",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "event_rescheduled" => Some(EmailKind::EventRescheduled),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmailStatus {
+    Pending,
+    Sent,
+    Skipped,
+    Withdrawn,
+    Failed,
+}
+
+impl EmailStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            EmailStatus::Pending => "pending",
+            EmailStatus::Sent => "sent",
+            EmailStatus::Skipped => "skipped",
+            EmailStatus::Withdrawn => "withdrawn",
+            EmailStatus::Failed => "failed",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "pending" => Some(EmailStatus::Pending),
+            "sent" => Some(EmailStatus::Sent),
+            "skipped" => Some(EmailStatus::Skipped),
+            "withdrawn" => Some(EmailStatus::Withdrawn),
+            "failed" => Some(EmailStatus::Failed),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureOutcome {
+    RetryAt(DateTime<Utc>),
+    GiveUp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RescheduleNotice {
+    pub name: String,
+    pub venue: String,
+    pub old_starts_at: DateTime<Utc>,
+    pub old_ends_at: DateTime<Utc>,
+    pub new_starts_at: DateTime<Utc>,
+    pub new_ends_at: DateTime<Utc>,
+}
+
+impl RescheduleNotice {
+    pub fn render(&self) -> (String, String) {
+        let name = single_line(&self.name);
+        let venue = single_line(&self.venue);
+        let subject = format!("New dates for {name}");
+        let body = format!(
+            "The dates of {name} at {venue} have changed.\n\
+             \n\
+             Previous dates: {} to {}\n\
+             New dates: {} to {}\n\
+             \n\
+             Your confirmed booking is for this event. You can see it in your account.\n",
+            utc(self.old_starts_at),
+            utc(self.old_ends_at),
+            utc(self.new_starts_at),
+            utc(self.new_ends_at),
+        );
+        (subject, body)
+    }
+}
+
+fn single_line(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() && *c != '\u{2028}' && *c != '\u{2029}')
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+fn utc(at: DateTime<Utc>) -> String {
+    at.format("%Y-%m-%d %H:%M UTC").to_string()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmailNotification {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub ticketed_event_id: Uuid,
+    pub kind: EmailKind,
+    pub source_event_id: Uuid,
+    pub payload: RescheduleNotice,
+    pub status: EmailStatus,
+    pub attempts: i32,
+    pub next_attempt_at: DateTime<Utc>,
+    pub last_error: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub sent_at: Option<DateTime<Utc>>,
+}
+
+impl EmailNotification {
+    pub fn after_failure(&self, transient: bool, now: DateTime<Utc>) -> FailureOutcome {
+        if !transient || self.attempts >= MAX_EMAIL_ATTEMPTS {
+            return FailureOutcome::GiveUp;
+        }
+        let doublings = (self.attempts.max(1) - 1).min(16) as u32;
+        let delay = (FIRST_RETRY_DELAY_SECS << doublings).min(MAX_RETRY_DELAY_SECS);
+        FailureOutcome::RetryAt(now + Duration::seconds(delay))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    fn at(hour: u32, minute: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2031, 5, 1, hour, minute, 0).unwrap()
+    }
+
+    fn notice(name: &str, venue: &str) -> RescheduleNotice {
+        RescheduleNotice {
+            name: name.to_string(),
+            venue: venue.to_string(),
+            old_starts_at: at(19, 0),
+            old_ends_at: at(22, 30),
+            new_starts_at: Utc.with_ymd_and_hms(2031, 6, 2, 20, 15, 0).unwrap(),
+            new_ends_at: Utc.with_ymd_and_hms(2031, 6, 2, 23, 0, 0).unwrap(),
+        }
+    }
+
+    fn email_at_attempt(attempts: i32) -> EmailNotification {
+        EmailNotification {
+            id: Uuid::new_v4(),
+            user_id: Uuid::new_v4(),
+            ticketed_event_id: Uuid::new_v4(),
+            kind: EmailKind::EventRescheduled,
+            source_event_id: Uuid::new_v4(),
+            payload: notice("Show", "Hall"),
+            status: EmailStatus::Pending,
+            attempts,
+            next_attempt_at: at(0, 0),
+            last_error: None,
+            created_at: at(0, 0),
+            sent_at: None,
+        }
+    }
+
+    #[test]
+    fn a_transient_failure_backs_off_from_one_minute_doubling_to_an_hour_and_gives_up_at_ten() {
+        let now = at(12, 0);
+        let expected_delays_mins = [1, 2, 4, 8, 16, 32, 60, 60, 60];
+        for (index, minutes) in expected_delays_mins.iter().enumerate() {
+            let attempts = index as i32 + 1;
+            assert_eq!(
+                email_at_attempt(attempts).after_failure(true, now),
+                FailureOutcome::RetryAt(now + Duration::minutes(*minutes)),
+                "attempt {attempts}"
+            );
+        }
+        assert_eq!(
+            email_at_attempt(10).after_failure(true, now),
+            FailureOutcome::GiveUp
+        );
+        assert_eq!(
+            email_at_attempt(11).after_failure(true, now),
+            FailureOutcome::GiveUp
+        );
+        assert_eq!(
+            email_at_attempt(1).after_failure(false, now),
+            FailureOutcome::GiveUp
+        );
+    }
+
+    #[test]
+    fn render_keeps_admin_text_on_one_line_and_shows_both_date_ranges_in_utc() {
+        let (subject, body) = notice(
+            "Gala\r\nBcc: victim@example.com\u{2028}Night\t",
+            "Main\nHall\u{0}\u{1b}[31m",
+        )
+        .render();
+
+        assert_eq!(subject, "New dates for GalaBcc: victim@example.comNight");
+        assert!(!subject.chars().any(|c| c.is_control()));
+        assert!(body.starts_with(
+            "The dates of GalaBcc: victim@example.comNight at MainHall[31m have changed.\n"
+        ));
+        assert!(body.contains("Previous dates: 2031-05-01 19:00 UTC to 2031-05-01 22:30 UTC\n"));
+        assert!(body.contains("New dates: 2031-06-02 20:15 UTC to 2031-06-02 23:00 UTC\n"));
+        assert_eq!(body.lines().filter(|l| l.contains("Bcc:")).count(), 1);
+    }
+}
