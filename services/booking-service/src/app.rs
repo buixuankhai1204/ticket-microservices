@@ -1,8 +1,11 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use chrono::TimeDelta;
 use jsonwebtoken::DecodingKey;
 use rdkafka::error::KafkaError;
+use sqlx::migrate::{MigrateError, Migrator};
+use sqlx::{Connection, PgConnection};
 
 use crate::adapter::http::AppState;
 use crate::adapter::messaging::kafka::{
@@ -43,8 +46,73 @@ pub struct App {
     config: AppConfig,
 }
 
-pub async fn migrate(pool: &DbPool) -> Result<(), sqlx::migrate::MigrateError> {
-    sqlx::migrate!("./migrations").run(pool).await
+const MIGRATION_LOCK_KEY: i64 = 0x0062_6f6f_6b69_6e67;
+const MIGRATION_LOCK_POLL: Duration = Duration::from_millis(200);
+
+pub async fn migrate(pool: &DbPool) -> Result<(), MigrateError> {
+    let mut conn = pool.acquire().await?.detach();
+    let outcome = migrate_holding_lock(&mut conn).await;
+    let _ = conn.close().await;
+    outcome
+}
+
+async fn migrate_holding_lock(conn: &mut PgConnection) -> Result<(), MigrateError> {
+    while !sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_lock($1)")
+        .bind(MIGRATION_LOCK_KEY)
+        .fetch_one(&mut *conn)
+        .await?
+    {
+        tokio::time::sleep(MIGRATION_LOCK_POLL).await;
+    }
+    let mut migrator = sqlx::migrate!("./migrations");
+    migrator.set_locking(false);
+    drop_invalid_concurrent_indexes(conn, &migrator).await?;
+    migrator.run(&mut *conn).await
+}
+
+async fn drop_invalid_concurrent_indexes(
+    conn: &mut PgConnection,
+    migrator: &Migrator,
+) -> Result<(), MigrateError> {
+    let built_concurrently: Vec<String> = migrator
+        .iter()
+        .filter(|migration| migration.no_tx)
+        .filter_map(|migration| concurrent_index_name(&migration.sql))
+        .collect();
+    let invalid: Vec<String> = sqlx::query_scalar(
+        "SELECT quote_ident(c.relname) FROM pg_index i \
+         JOIN pg_class c ON c.oid = i.indexrelid \
+         WHERE NOT i.indisvalid AND c.relname = ANY($1) \
+         AND c.relnamespace = current_schema()::regnamespace",
+    )
+    .bind(&built_concurrently)
+    .fetch_all(&mut *conn)
+    .await?;
+    for index in invalid {
+        tracing::warn!(index = %index, "dropping an index a failed concurrent build left invalid");
+        sqlx::raw_sql(&format!("DROP INDEX CONCURRENTLY IF EXISTS {index}"))
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
+fn concurrent_index_name(sql: &str) -> Option<String> {
+    const PREFIX: [&str; 6] = ["CREATE", "INDEX", "CONCURRENTLY", "IF", "NOT", "EXISTS"];
+    let words: Vec<&str> = sql
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("--"))
+        .flat_map(str::split_whitespace)
+        .collect();
+    words
+        .windows(PREFIX.len() + 1)
+        .find(|window| {
+            window
+                .iter()
+                .zip(PREFIX)
+                .all(|(word, expected)| word.eq_ignore_ascii_case(expected))
+        })
+        .map(|window| window[PREFIX.len()].to_string())
 }
 
 impl App {

@@ -24,9 +24,10 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 | T16 | Cancel events from the console and show event status to buyers | web | web | T6, T13 | 6 | M | security-reviewer | #443 |
 | T17 | Cover the admin workflow end to end | web | web | T14, T15, T16 | 7 | S | security-reviewer | #444 |
 | T18 | Publish EventRescheduled when an on-sale or paused event's dates change | event-service | saga-step | T5, T20 | 5 | S | saga-consistency-reviewer, concurrency-reviewer | #445 |
-| T19 | Add the SMTP mailer and the email queue table | user-service | infra | — | 1 | M | migration-reviewer, security-reviewer | #446 |
-| T20 | Queue reschedule emails from EventRescheduled | user-service | consumer | T8, T19 | 3 | M | saga-consistency-reviewer, security-reviewer | #447 |
-| T21 | Send queued emails with retry | user-service | job | T19 | 2 | M | concurrency-reviewer, security-reviewer, scalability-reviewer | #448 |
+| T19a | Add the email queue table, the email domain types and the log-only mailer | user-service | infra | — | 1 | S | migration-reviewer, security-reviewer | #446 |
+| T19b | Add the SMTP mailer | user-service | infra | T19a | 2 | M | security-reviewer | #451 |
+| T20 | Queue reschedule emails from EventRescheduled | user-service | consumer | T8, T19a | 3 | M | saga-consistency-reviewer, security-reviewer | #447 |
+| T21 | Send queued emails with retry | user-service | job | T19a | 2 | M | concurrency-reviewer, security-reviewer, scalability-reviewer | #448 |
 
 Kinds: `migration`, `endpoint`, `saga-step`, `consumer`, `job`, `web`, `infra`, `docs`.
 Every task also gets the `verifier` and `code-reviewer`, and the `diagram-conformance-reviewer`
@@ -72,8 +73,9 @@ flowchart LR
     T5 --> T18
     T20 --> T18
     T8 --> T20
-    T19 --> T20
-    T19 --> T21
+    T19a --> T20
+    T19a --> T21
+    T19a --> T19b
 ```
 
 ## T1 — Add event statuses and the event history table
@@ -356,7 +358,7 @@ flowchart LR
 - **Verify:** `scripts/run-tests.sh unit event`, `scripts/run-tests.sh component event`, `go build ./... && go vet ./... && gofmt -l .`
 - **Out of scope:** emailing (T20, T21); cancellation emails (A13)
 
-## T19 — Add the SMTP mailer and the email queue table
+## T19 — Add the SMTP mailer and the email queue table (split into T19a and T19b, see Change log)
 
 - **Goal:** user-service has the email domain types, a `Mailer` port with an SMTP adapter and a log-only adapter chosen by settings, and the `email_notifications` table the queue needs.
 - **Requirements:** R43, R44
@@ -411,3 +413,14 @@ flowchart LR
 
 Changes after approval. Splitting a task or adding a fix task is recorded here; a change to a
 requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
+
+- 2026-12-10, T19 split (NEEDS_SPLIT, about 795 changed lines). No requirement or diagram changes.
+  - **T19a** (#446, wave 1): `email_notifications` and the `membership_bookings` index, the email
+    domain types (`Mailer`, `OutgoingEmail`, `Delivery`, `MailError`, `EmailNotification`,
+    `RescheduleNotice`) with their unit tests, and `LogMailer`, which `main.rs` always uses.
+    Requirement R43; steps D14.2 and D14.5. Reviewers: migration-reviewer, security-reviewer.
+  - **T19b** (#451, wave 2, depends on T19a): `SmtpMailer` on `lettre`, the SMTP settings and their
+    startup checks, `main.rs` choosing the mailer, the in-process SMTP stub tests, and the `SMTP_*`
+    settings in Compose and `.env.example`. Requirement R44; steps D14.2–D14.3 and D14.6–D14.7.
+    Reviewer: security-reviewer.
+  - T20 and T21 depend on T19a only. The T19 section above lists the work of both parts.
