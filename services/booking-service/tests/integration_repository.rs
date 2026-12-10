@@ -298,3 +298,98 @@ async fn pricing_writes_only_the_price_and_discount_columns_and_every_read_retur
         assert_eq!(read.discount, discount);
     }
 }
+
+const CONCURRENT_INDEXES: [&str; 3] = [
+    "bookings_created_at_id_idx",
+    "bookings_event_id_created_at_id_idx",
+    "bookings_open_event_id_idx",
+];
+
+async fn index_validity(pool: &sqlx::PgPool) -> Vec<(String, bool)> {
+    sqlx::query_as(
+        "SELECT c.relname::text, i.indisvalid FROM pg_index i \
+         JOIN pg_class c ON c.oid = i.indexrelid \
+         WHERE c.relname = ANY($1) ORDER BY c.relname",
+    )
+    .bind(&CONCURRENT_INDEXES[..])
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+fn all_valid() -> Vec<(String, bool)> {
+    CONCURRENT_INDEXES
+        .iter()
+        .map(|name| (name.to_string(), true))
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn replicas_migrating_one_database_at_once_both_succeed_and_build_every_index_valid() {
+    let db = TestDb::empty().await;
+    let second = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(5)
+        .connect(&db.url)
+        .await
+        .unwrap();
+
+    let (first_run, second_run) = tokio::join!(
+        booking_service::app::migrate(&db.pool),
+        booking_service::app::migrate(&second)
+    );
+
+    first_run.unwrap();
+    second_run.unwrap();
+    assert_eq!(index_validity(&db.pool).await, all_valid());
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn an_index_left_invalid_by_a_failed_concurrent_build_is_rebuilt_on_the_next_start() {
+    let db = TestDb::migrated().await;
+    let event = Uuid::new_v4();
+    for _ in 0..2 {
+        sqlx::query(
+            "INSERT INTO bookings (id, user_id, event_id, seat_ids, status) \
+             VALUES ($1, $2, $3, $4, 'held')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(Uuid::new_v4())
+        .bind(event)
+        .bind(seats(1))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    }
+    sqlx::raw_sql("DROP INDEX CONCURRENTLY bookings_open_event_id_idx")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 20261210143842")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let failed_build = sqlx::raw_sql(
+        "CREATE UNIQUE INDEX CONCURRENTLY bookings_open_event_id_idx ON bookings (event_id) \
+         WHERE status IN ('pending', 'held', 'confirmed')",
+    )
+    .execute(&db.pool)
+    .await;
+    assert!(failed_build.is_err());
+    assert!(index_validity(&db.pool)
+        .await
+        .contains(&("bookings_open_event_id_idx".to_string(), false)));
+
+    booking_service::app::migrate(&db.pool).await.unwrap();
+
+    assert_eq!(index_validity(&db.pool).await, all_valid());
+    let unique: (bool,) = sqlx::query_as(
+        "SELECT i.indisunique FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid \
+         WHERE c.relname = 'bookings_open_event_id_idx'",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert!(!unique.0);
+}
