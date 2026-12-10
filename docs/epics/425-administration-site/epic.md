@@ -180,8 +180,8 @@ Defaults taken without asking. The reviewer can overturn any of them.
   existing `shared/ui` `Table`, `Badge`, `Pagination`, `ConfirmDialog`, `ChipGroup`, `EmptyState`,
   `ErrorState` and `NoAccess` are extended rather than replaced.
 - A11: The plan has 17 tasks, over the usual cap of 12, so that every task stays near 400 lines.
-  One epic keeps the console and the APIs it needs under one approval, as with epic 373. The
-  alternative is two epics, the APIs first and the console second; say so on the PR to split it.
+  The user chose one epic over splitting it into an API epic and a console epic (2026-12-10), as
+  with epic 373.
 
 ## Open questions
 
