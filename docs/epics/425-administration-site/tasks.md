@@ -6,27 +6,27 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 
 | ID | Title | Service | Kind | Depends on | Wave | Size | Reviewers | Issue |
 |---|---|---|---|---|---|---|---|---|
-| T1 | Add event statuses and the event history table | event-service | migration | — | 1 | S | migration-reviewer | |
-| T2 | Show the event status on public reads and create drafts | event-service | endpoint | T1 | 2 | M | security-reviewer, api-contract-reviewer | |
-| T3 | Refuse reservations for events not on sale and release seats for the new reasons | event-service | saga-step | T2 | 3 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | |
-| T4 | Add the admin event read API | event-service | endpoint | T2 | 3 | M | security-reviewer, api-contract-reviewer, scalability-reviewer | |
-| T5 | Edit, publish, pause and resume events | event-service | endpoint | T4 | 4 | M | concurrency-reviewer, security-reviewer, api-contract-reviewer | |
-| T6 | Cancel an event and publish EventCancelled | event-service | saga-step | T3, T5, T9 | 5 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer | |
-| T7 | Add event closures and the admin booking columns | booking-service | migration | — | 1 | S | migration-reviewer | |
-| T8 | Record cancelled events from EventCancelled | booking-service | consumer | T7 | 2 | M | saga-consistency-reviewer, security-reviewer | |
-| T9 | Cancel the open bookings of a cancelled event | booking-service | job | T8 | 3 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer, scalability-reviewer | |
-| T10 | Add the admin booking read API | booking-service | endpoint | T7 | 2 | M | security-reviewer, api-contract-reviewer, scalability-reviewer | |
-| T11 | Cancel bookings for customers and check them in | booking-service | endpoint | T9, T10 | 4 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer | |
-| T12 | Build the admin console shell, overview and events list | web | web | T4 | 4 | M | security-reviewer | |
-| T13 | Build the event page with edit, publish, pause and resume | web | web | T5, T10, T12 | 5 | M | security-reviewer | |
-| T14 | Build the bookings screen and cancelling a booking | web | web | T11, T13 | 6 | M | security-reviewer | |
-| T15 | Build door check-in | web | web | T11, T13 | 6 | M | security-reviewer | |
-| T16 | Cancel events from the console and show event status to buyers | web | web | T6, T13 | 6 | M | security-reviewer | |
-| T17 | Cover the admin workflow end to end | web | web | T14, T15, T16 | 7 | S | security-reviewer | |
-| T18 | Publish EventRescheduled when an on-sale or paused event's dates change | event-service | saga-step | T5, T20 | 5 | S | saga-consistency-reviewer, concurrency-reviewer | |
-| T19 | Add the SMTP mailer and the email queue table | user-service | infra | — | 1 | M | migration-reviewer, security-reviewer | |
-| T20 | Queue reschedule emails from EventRescheduled | user-service | consumer | T8, T19 | 3 | M | saga-consistency-reviewer, security-reviewer | |
-| T21 | Send queued emails with retry | user-service | job | T19 | 2 | M | concurrency-reviewer, security-reviewer, scalability-reviewer | |
+| T1 | Add event statuses and the event history table | event-service | migration | — | 1 | S | migration-reviewer | #428 |
+| T2 | Show the event status on public reads and create drafts | event-service | endpoint | T1 | 2 | M | security-reviewer, api-contract-reviewer | #429 |
+| T3 | Refuse reservations for events not on sale and release seats for the new reasons | event-service | saga-step | T2 | 3 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer | #430 |
+| T4 | Add the admin event read API | event-service | endpoint | T2 | 3 | M | security-reviewer, api-contract-reviewer, scalability-reviewer | #431 |
+| T5 | Edit, publish, pause and resume events | event-service | endpoint | T4 | 4 | M | concurrency-reviewer, security-reviewer, api-contract-reviewer | #432 |
+| T6 | Cancel an event and publish EventCancelled | event-service | saga-step | T3, T5, T9 | 5 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer | #433 |
+| T7 | Add event closures and the admin booking columns | booking-service | migration | — | 1 | S | migration-reviewer | #434 |
+| T8 | Record cancelled events from EventCancelled | booking-service | consumer | T7 | 2 | M | saga-consistency-reviewer, security-reviewer | #435 |
+| T9 | Cancel the open bookings of a cancelled event | booking-service | job | T8 | 3 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer, scalability-reviewer | #436 |
+| T10 | Add the admin booking read API | booking-service | endpoint | T7 | 2 | M | security-reviewer, api-contract-reviewer, scalability-reviewer | #437 |
+| T11 | Cancel bookings for customers and check them in | booking-service | endpoint | T9, T10 | 4 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer | #438 |
+| T12 | Build the admin console shell, overview and events list | web | web | T4 | 4 | M | security-reviewer | #439 |
+| T13 | Build the event page with edit, publish, pause and resume | web | web | T5, T10, T12 | 5 | M | security-reviewer | #440 |
+| T14 | Build the bookings screen and cancelling a booking | web | web | T11, T13 | 6 | M | security-reviewer | #441 |
+| T15 | Build door check-in | web | web | T11, T13 | 6 | M | security-reviewer | #442 |
+| T16 | Cancel events from the console and show event status to buyers | web | web | T6, T13 | 6 | M | security-reviewer | #443 |
+| T17 | Cover the admin workflow end to end | web | web | T14, T15, T16 | 7 | S | security-reviewer | #444 |
+| T18 | Publish EventRescheduled when an on-sale or paused event's dates change | event-service | saga-step | T5, T20 | 5 | S | saga-consistency-reviewer, concurrency-reviewer | #445 |
+| T19 | Add the SMTP mailer and the email queue table | user-service | infra | — | 1 | M | migration-reviewer, security-reviewer | #446 |
+| T20 | Queue reschedule emails from EventRescheduled | user-service | consumer | T8, T19 | 3 | M | saga-consistency-reviewer, security-reviewer | #447 |
+| T21 | Send queued emails with retry | user-service | job | T19 | 2 | M | concurrency-reviewer, security-reviewer, scalability-reviewer | #448 |
 
 Kinds: `migration`, `endpoint`, `saga-step`, `consumer`, `job`, `web`, `infra`, `docs`.
 Every task also gets the `verifier` and `code-reviewer`, and the `diagram-conformance-reviewer`
