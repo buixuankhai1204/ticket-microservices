@@ -10,13 +10,13 @@ use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 use uuid::Uuid;
 
-use user_service::adapter::email::{HttpEmailGateway, StubEmailGateway};
+use user_service::adapter::email::{HttpEmailGateway, LogMailer, StubEmailGateway};
 use user_service::adapter::http::{build_router, metrics, request_log, ApiDoc};
 use user_service::adapter::messaging::kafka::SagaConsumer;
 use user_service::adapter::payment::{HttpPaymentGateway, StubOutcome, StubPaymentGateway};
 use user_service::adapter::security::JwtKeys;
 use user_service::app::{self, run_renewal_batch, App, AppConfig, Gateways};
-use user_service::domain::{EmailGateway, PaymentGateway, RenewalPolicy};
+use user_service::domain::{EmailGateway, Mailer, PaymentGateway, RenewalPolicy};
 use user_service::platform::{self, db};
 use user_service::usecase::{
     EnqueueDueRenewalsUseCase, EnqueueOutcome, ProcessRenewalAttemptUseCase,
@@ -58,6 +58,11 @@ fn admin_user_ids_from_env(key: &str) -> HashSet<Uuid> {
 
 fn provider_base_url(key: &str) -> Option<String> {
     env::var(key).ok().filter(|v| !v.trim().is_empty())
+}
+
+fn mailer_from_env() -> Arc<dyn Mailer> {
+    tracing::warn!("SMTP is not wired yet, emails are logged and skipped");
+    Arc::new(LogMailer)
 }
 
 fn renewal_policy_from_env() -> RenewalPolicy {
@@ -198,6 +203,8 @@ async fn main() {
         }
         None => Arc::new(StubEmailGateway::from_env("EMAIL_STUB_FAIL")),
     };
+
+    let _mailer = mailer_from_env();
 
     let renewal_policy = renewal_policy_from_env();
     assert!(
