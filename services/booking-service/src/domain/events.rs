@@ -229,6 +229,14 @@ pub struct StarRedemptionRejected {
     pub occurred_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventCancelled {
+    pub event_id: Uuid,
+    pub ticketed_event_id: Uuid,
+    pub reason: String,
+    pub cancelled_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
 pub enum DomainEvent {
