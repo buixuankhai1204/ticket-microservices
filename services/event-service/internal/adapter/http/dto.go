@@ -9,13 +9,15 @@ import (
 )
 
 type EventResponse struct {
-	ID          uuid.UUID `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	Venue       string    `json:"venue"`
-	StartsAt    time.Time `json:"starts_at"`
-	EndsAt      time.Time `json:"ends_at"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID           uuid.UUID `json:"id"`
+	Name         string    `json:"name"`
+	Description  string    `json:"description"`
+	Venue        string    `json:"venue"`
+	StartsAt     time.Time `json:"starts_at"`
+	EndsAt       time.Time `json:"ends_at"`
+	CreatedAt    time.Time `json:"created_at"`
+	Status       string    `json:"status" enums:"draft,on_sale,paused,cancelled"`
+	CancelReason *string   `json:"cancel_reason" extensions:"x-nullable"`
 }
 
 type SeatResponse struct {
@@ -83,6 +85,7 @@ type CreateEventRequest struct {
 	Venue       string        `json:"venue"`
 	StartsAt    time.Time     `json:"starts_at"`
 	EndsAt      time.Time     `json:"ends_at"`
+	Status      string        `json:"status,omitempty" enums:"draft,on_sale"`
 	Layout      LayoutRequest `json:"layout"`
 }
 
@@ -127,13 +130,15 @@ type ErrorResponse struct {
 
 func ToEventResponse(e domain.Event) EventResponse {
 	return EventResponse{
-		ID:          e.ID,
-		Name:        e.Name,
-		Description: e.Description,
-		Venue:       e.Venue,
-		StartsAt:    e.StartsAt,
-		EndsAt:      e.EndsAt,
-		CreatedAt:   e.CreatedAt,
+		ID:           e.ID,
+		Name:         e.Name,
+		Description:  e.Description,
+		Venue:        e.Venue,
+		StartsAt:     e.StartsAt,
+		EndsAt:       e.EndsAt,
+		CreatedAt:    e.CreatedAt,
+		Status:       string(e.Status),
+		CancelReason: e.CancelReason,
 	}
 }
 

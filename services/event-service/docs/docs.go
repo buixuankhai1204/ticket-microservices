@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/events": {
             "get": {
-                "description": "Browse events newest first. Optionally restrict to upcoming events. Paginated with limit/offset.",
+                "description": "Browse events that are on sale or paused, newest first. Drafts and cancelled events are never listed. Optionally restrict to upcoming events. Paginated with limit/offset.",
                 "produces": [
                     "application/json"
                 ],
@@ -72,7 +72,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates a new event and expands the given seat layout (rectangular sections + per-seat exceptions) into its seat map, all in one transaction. A 100k-seat venue is a ~1KB body. The seat map is read back (paginated) via GET /api/v1/events/{eventID}/seats; this response carries only the seat count.",
+                "description": "Creates a new event and expands the given seat layout (rectangular sections + per-seat exceptions) into its seat map, and records a created history entry with the admin's id, all in one transaction. status is draft or on_sale (the default); a draft is hidden from every public read. A 100k-seat venue is a ~1KB body. The seat map is read back (paginated) via GET /api/v1/events/{eventID}/seats; this response carries only the seat count.",
                 "consumes": [
                     "application/json"
                 ],
@@ -102,7 +102,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "malformed body, invalid event or over-long text, invalid or too-large layout, or no seats",
+                        "description": "malformed body, invalid event or over-long text, status other than draft or on_sale, invalid or too-large layout, or no seats",
                         "schema": {
                             "$ref": "#/definitions/http.ErrorResponse"
                         }
@@ -136,7 +136,7 @@ const docTemplate = `{
         },
         "/events/{eventID}": {
             "get": {
-                "description": "Fetch a single event by its UUID.",
+                "description": "Fetch a single event by its UUID. A draft is not found; a cancelled event is returned with its cancel_reason.",
                 "produces": [
                     "application/json"
                 ],
@@ -167,7 +167,7 @@ const docTemplate = `{
                         }
                     },
                     "404": {
-                        "description": "no such event",
+                        "description": "no such event, or the event is a draft",
                         "schema": {
                             "$ref": "#/definitions/http.ErrorResponse"
                         }
@@ -238,7 +238,7 @@ const docTemplate = `{
                         }
                     },
                     "404": {
-                        "description": "no such event",
+                        "description": "no such event, or the event is a draft",
                         "schema": {
                             "$ref": "#/definitions/http.ErrorResponse"
                         }
@@ -297,7 +297,7 @@ const docTemplate = `{
                         }
                     },
                     "404": {
-                        "description": "no such event",
+                        "description": "no such event, or the event is a draft",
                         "schema": {
                             "$ref": "#/definitions/http.ErrorResponse"
                         }
@@ -331,6 +331,13 @@ const docTemplate = `{
                 "starts_at": {
                     "type": "string"
                 },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "draft",
+                        "on_sale"
+                    ]
+                },
                 "venue": {
                     "type": "string"
                 }
@@ -358,6 +365,10 @@ const docTemplate = `{
         "http.EventResponse": {
             "type": "object",
             "properties": {
+                "cancel_reason": {
+                    "type": "string",
+                    "x-nullable": true
+                },
                 "created_at": {
                     "type": "string"
                 },
@@ -375,6 +386,15 @@ const docTemplate = `{
                 },
                 "starts_at": {
                     "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "draft",
+                        "on_sale",
+                        "paused",
+                        "cancelled"
+                    ]
                 },
                 "venue": {
                     "type": "string"
