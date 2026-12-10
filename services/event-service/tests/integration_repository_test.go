@@ -39,7 +39,7 @@ func inTx(t *testing.T, pool *pgxpool.Pool, fn func(tx pgx.Tx)) {
 
 func seedEvent(t *testing.T, pool *pgxpool.Pool, name string, startsAt, endsAt time.Time, rows, perRow int) (domain.Event, []domain.Seat) {
 	t.Helper()
-	event, seats, err := domain.NewEventWithSeats(name, "", "Hall", startsAt, endsAt, domain.LayoutSpec{
+	event, seats, err := domain.NewEventWithSeats(name, "", "Hall", startsAt, endsAt, "", domain.LayoutSpec{
 		Sections: []domain.SectionSpec{{Name: "A", Rows: rows, SeatsPerRow: perRow, PriceMinor: 100}},
 	})
 	if err != nil {
@@ -118,7 +118,7 @@ func TestSectionsAreSummarisedAndTheSeatListCanBeNarrowedToOne(t *testing.T) {
 	pool := common.NewDatabase(t)
 	start, end := upcoming()
 	cheap := int64(150)
-	event, seats, err := domain.NewEventWithSeats("Gala", "", "Hall", start, end, domain.LayoutSpec{
+	event, seats, err := domain.NewEventWithSeats("Gala", "", "Hall", start, end, "", domain.LayoutSpec{
 		Sections: []domain.SectionSpec{
 			{Name: "Floor", Rows: 2, SeatsPerRow: 2, PriceMinor: 200},
 			{Name: "Balcony", Rows: 1, SeatsPerRow: 3, PriceMinor: 300},
@@ -200,7 +200,7 @@ func TestSeatsThatCannotBeStoredTakeTheEventDownWithThem(t *testing.T) {
 	t.Parallel()
 	pool := common.NewDatabase(t)
 	start, end := upcoming()
-	event, seats, err := domain.NewEventWithSeats("Gala", "", "Hall", start, end, domain.LayoutSpec{
+	event, seats, err := domain.NewEventWithSeats("Gala", "", "Hall", start, end, "", domain.LayoutSpec{
 		Sections: []domain.SectionSpec{{Name: "A", Rows: 1, SeatsPerRow: 2, PriceMinor: 1}},
 	})
 	if err != nil {

@@ -12,6 +12,11 @@ definitions:
         type: string
       starts_at:
         type: string
+      status:
+        enum:
+        - draft
+        - on_sale
+        type: string
       venue:
         type: string
     type: object
@@ -29,6 +34,9 @@ definitions:
     type: object
   http.EventResponse:
     properties:
+      cancel_reason:
+        type: string
+        x-nullable: true
       created_at:
         type: string
       description:
@@ -40,6 +48,13 @@ definitions:
       name:
         type: string
       starts_at:
+        type: string
+      status:
+        enum:
+        - draft
+        - on_sale
+        - paused
+        - cancelled
         type: string
       venue:
         type: string
@@ -154,7 +169,8 @@ info:
 paths:
   /events:
     get:
-      description: Browse events newest first. Optionally restrict to upcoming events.
+      description: Browse events that are on sale or paused, newest first. Drafts
+        and cancelled events are never listed. Optionally restrict to upcoming events.
         Paginated with limit/offset.
       parameters:
       - description: only events that have not ended yet
@@ -191,9 +207,11 @@ paths:
       consumes:
       - application/json
       description: Creates a new event and expands the given seat layout (rectangular
-        sections + per-seat exceptions) into its seat map, all in one transaction.
-        A 100k-seat venue is a ~1KB body. The seat map is read back (paginated) via
-        GET /api/v1/events/{eventID}/seats; this response carries only the seat count.
+        sections + per-seat exceptions) into its seat map, and records a created history
+        entry with the admin's id, all in one transaction. status is draft or on_sale
+        (the default); a draft is hidden from every public read. A 100k-seat venue
+        is a ~1KB body. The seat map is read back (paginated) via GET /api/v1/events/{eventID}/seats;
+        this response carries only the seat count.
       parameters:
       - description: event fields plus the seat layout to expand
         in: body
@@ -209,8 +227,8 @@ paths:
           schema:
             $ref: '#/definitions/http.CreateEventResponse'
         "400":
-          description: malformed body, invalid event or over-long text, invalid or
-            too-large layout, or no seats
+          description: malformed body, invalid event or over-long text, status other
+            than draft or on_sale, invalid or too-large layout, or no seats
           schema:
             $ref: '#/definitions/http.ErrorResponse'
         "401":
@@ -236,7 +254,8 @@ paths:
       - events
   /events/{eventID}:
     get:
-      description: Fetch a single event by its UUID.
+      description: Fetch a single event by its UUID. A draft is not found; a cancelled
+        event is returned with its cancel_reason.
       parameters:
       - description: event UUID
         in: path
@@ -255,7 +274,7 @@ paths:
           schema:
             $ref: '#/definitions/http.ErrorResponse'
         "404":
-          description: no such event
+          description: no such event, or the event is a draft
           schema:
             $ref: '#/definitions/http.ErrorResponse'
         "500":
@@ -304,7 +323,7 @@ paths:
           schema:
             $ref: '#/definitions/http.ErrorResponse'
         "404":
-          description: no such event
+          description: no such event, or the event is a draft
           schema:
             $ref: '#/definitions/http.ErrorResponse'
         "500":
@@ -345,7 +364,7 @@ paths:
           schema:
             $ref: '#/definitions/http.ErrorResponse'
         "404":
-          description: no such event
+          description: no such event, or the event is a draft
           schema:
             $ref: '#/definitions/http.ErrorResponse'
         "500":
