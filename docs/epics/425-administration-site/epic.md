@@ -4,7 +4,7 @@ title: Administration site
 issue: 425
 status: in-review
 merge_policy: auto
-services: [event-service, booking-service, web]
+services: [event-service, booking-service, user-service, web]
 approved_by:
 approved_at:
 approved_spec_sha:
@@ -49,11 +49,14 @@ history with who made it and why. Buyers see cancelled and paused events for wha
 - **In:** event statuses and their transitions, editing event details, the event history, admin
   event reads with seat counts; cancelling every booking of a cancelled event; admin booking reads,
   per-event booking summary, cancelling a booking for a customer, door check-in; the new admin shell,
-  overview, events, event detail, bookings and check-in screens; event status on the public site.
+  overview, events, event detail, bookings and check-in screens; event status on the public site;
+  emailing ticket holders when an on-sale or paused event's dates change, through an SMTP mailer in
+  user-service that runs log-only until SMTP is configured.
 - **Out:**
   - Roles and permissions per team member (tokens carry no role; changing that touches the JWT and
     every service: its own epic).
-  - Emails to buyers about a cancellation or a new date (no buyer notification channel exists yet).
+  - Emails about a cancellation, a pause or a booking cancelled by an admin (A13).
+  - Configuring a real SMTP server, templates in other languages, HTML email, and unsubscribe.
   - Money refunds (bookings are not paid: there is no payment provider for tickets).
   - Changing seats, sections or prices after creation; deleting events; duplicating events.
   - Sales-over-time charts and CSV exports (no time-series read model; analytics is unchanged).
@@ -119,6 +122,13 @@ refused with `409` and changes nothing.
 | R37 | THE web app SHALL show cancelled and paused events with a badge and without a booking action on the public site, and explain the reasons `event_cancelled`, `sales_paused` and `admin_cancelled` on a buyer's booking. | vitest: event page per status, booking messages |
 | R38 | THE web app SHALL show the no-access state on every new admin screen when a service answers `403`. | vitest: one screen per new API with a `403` |
 | R39 | WHEN event-service consumes `BookingCancelled` with reason `event_cancelled` or `admin_cancelled` for a finalized reservation THE event-service SHALL release its seats, as it does for `user_cancelled`. | unit: `SeatReservation.Release` per reason; component (in-process): a finalized reservation released by each reason |
+| R40 | WHEN an admin's edit of an on-sale or paused event changes `starts_at` or `ends_at` THE event-service SHALL write `EventRescheduled` with the event's name, venue and old and new dates in the same transaction as the update, and SHALL write none for a draft or an edit that leaves both dates as they were. | unit: `UpdateDetails` reports a reschedule only for a date change on an on-sale or paused event; component (in-process): one edit of each kind, `EventRescheduled` in `outbox_tap` only for the date change |
+| R41 | WHEN user-service consumes `EventRescheduled` THE user-service SHALL queue one `event_rescheduled` email for each user with a confirmed booking of that event in `membership_bookings`, in one transaction with the `processed_events` check, a redelivery queuing nothing more. | component (in-process): users A and B with three confirmed bookings between them and user C with only a cancelled booking give one email each to A and B and none to C; consuming twice still gives two |
+| R42 | WHILE a queued email is pending and due THE user-service dispatcher SHALL claim it with a lease longer than its batch can take to send, send it outside any transaction to the user's current address, mark it `sent`, and after a transient failure retry it with backoff doubling from 1 minute to a 1 hour cap, marking it `failed` after 10 attempts or on a permanent failure. | unit: the retry schedule and the attempt cap; component (in-process): a fake mailer failing once, then the email `sent` on the next due pass; a due row at 10 attempts is `failed` by the next claim, while a row at 10 attempts whose claim is still sending is left alone |
+| R43 | WHERE `SMTP_HOST` is unset or empty THE user-service SHALL use a log-only mailer that logs the email's id and kind, never its address or body, and returns `Skipped`, so the email is marked `skipped`. | component (in-process): without `SMTP_HOST` a queued email ends `skipped` |
+| R44 | WHERE `SMTP_HOST` is set THE user-service SHALL send each email over SMTP with `SMTP_PORT`, `SMTP_TLS`, `SMTP_USERNAME`, the password read from `SMTP_PASSWORD_FILE` and `SMTP_FROM`, treating a connection failure, a timeout, a 4xx reply or the auth replies 530, 534 and 535 as transient and any other 5xx as permanent. | integration (`integration_gateways`, an in-process SMTP stub server): a 250 delivery carrying the subject and the new dates, a 421 as transient, a 550 as permanent; unit: reply-code classification |
+| R45 | WHEN an admin saves new dates for an on-sale or paused event THE web app SHALL say in the save confirmation that ticket holders with confirmed bookings will be emailed the new dates. | vitest: the notice appears for a date change on an on-sale event, not for a name change or a draft |
+| R46 | WHEN user-service queues emails for an `EventRescheduled`, or consumes `EventCancelled`, THE user-service SHALL mark that event's still-pending `event_rescheduled` emails `withdrawn` in the same transaction, so no withdrawn notice is claimed or sent afterwards; a notice already claimed and being sent is still sent. | component (in-process): two reschedules leave only the second's emails pending; a cancel after a reschedule leaves none pending |
 
 EARS forms: `THE <system> SHALL …` (always), `WHEN <event> THE … SHALL …`, `WHILE <state> THE … SHALL …`,
 `IF <unwanted condition> THEN THE … SHALL …`, `WHERE <feature is present> THE … SHALL …`.
@@ -133,6 +143,9 @@ EARS forms: `THE <system> SHALL …` (always), `WHEN <event> THE … SHALL …`,
 - Admin rights stay per service: `EVENT_ADMIN_USER_IDS` for event-service, a new
   `BOOKING_ADMIN_USER_IDS` for booking-service, `WEB_ADMIN_USER_IDS` for showing `/admin`. Each
   service checks the token signature and the list itself.
+- user-service reads the SMTP password from a file (`SMTP_PASSWORD_FILE`), like the JWT keys; no
+  secret goes into Compose or the repository. Compose sets no `SMTP_HOST`, so local stacks and CI
+  run the log-only mailer.
 - `EventCancelled` goes through the transactional outbox on event-service's existing Debezium
   connector to the new topic `event.events` (`aggregate_type = "event"`), with `event.events.dlq`
   created in `kafka-init`. booking-service consumes it idempotently through `processed_events`
@@ -143,7 +156,7 @@ EARS forms: `THE <system> SHALL …` (always), `WHEN <event> THE … SHALL …`,
   look at the reason and need no change.
 - Migrations are expand-only: a new column has a constant default or is nullable, a new constraint is
   added `NOT VALID` and validated in a later file. Indexes on `bookings` are built `CONCURRENTLY`,
-  one per sqlx `-- no-transaction` file; event-service adds no index on `seats` (its runner has no
+  one per file whose first line is `-- no-transaction +migrate NoTransaction`; event-service adds no index on `seats` (its runner has no
   non-transactional mode and `seats` is the hottest table).
 - Lists are paginated with the shared `Pagination` type; reads run in a read-only transaction,
   writes in one read-write transaction opened by the use case.
@@ -160,8 +173,10 @@ Defaults taken without asking. The reviewer can overturn any of them.
   stress tests and e2e suites keep working; the admin web form always sends `status: draft`.
 - A3: Pausing stops new reservations only. Held bookings can still be confirmed, and confirmed ones
   stay valid.
-- A4: Editing the dates of an on-sale event is a reschedule: bookings stay valid and nobody is told
-  (no buyer notifications yet).
+- A4: Editing the dates of an on-sale or paused event is a reschedule: bookings stay valid and
+  every user with a confirmed booking is emailed the old and new dates (PR #426 review comment,
+  2026-12-10). The SMTP mailer is built now; a real server is configured later by setting
+  `SMTP_HOST` and the other `SMTP_*` settings.
 - A5: "Ticket value" is the face value of confirmed bookings, not money received: tickets are not
   paid for. The screens say "ticket value", never "revenue".
 - A6: A cancelled event stays readable by its id so buyers holding a link see it is cancelled; it
@@ -179,9 +194,29 @@ Defaults taken without asking. The reviewer can overturn any of them.
 - A10: No icon or chart library is added; icons are inline SVG and bars are plain elements. The
   existing `shared/ui` `Table`, `Badge`, `Pagination`, `ConfirmDialog`, `ChipGroup`, `EmptyState`,
   `ErrorState` and `NoAccess` are extended rather than replaced.
-- A11: The plan has 17 tasks, over the usual cap of 12, so that every task stays near 400 lines.
+- A11: The plan has 21 tasks, over the usual cap of 12, so that every task stays near 400 lines.
   The user chose one epic over splitting it into an API epic and a console epic (2026-12-10), as
-  with epic 373.
+  with epic 373; the reschedule emails added four tasks (T18–T21).
+- A12: Only confirmed bookings are emailed. A held booking lasts at most 10 minutes and its owner
+  sees the new dates when confirming; a pending one has no seats yet.
+- A13: Only reschedules send email in this epic. Cancellation emails would reuse the queue, the
+  mailer and the dispatcher with one more `EventCancelled` branch in the user-service consumer; they
+  are left out because the review asked for reschedules only.
+- A14: Emails are plain-text English, one per user per reschedule however many bookings they hold,
+  addressed to the user's email at send time. Sending is at least once: a crash between the SMTP
+  reply and marking the row `sent` sends that email again once its lease expires.
+- A15: The log-only mailer marks emails `skipped`, not `sent`, so turning SMTP on later does not
+  send a backlog of stale reschedule notices. The console's notice that ticket holders will be
+  emailed (R45) is shown even where SMTP is not configured.
+- A16: user-service sends these emails, not event-service or booking-service: it owns the email
+  addresses, already knows each event's confirmed bookings (`membership_bookings`, kept from
+  `BookingConfirmed` and `BookingCancelled`), and already sends email. The existing dunning email
+  keeps its HTTP provider gateway; moving it onto the new mailer is out of scope.
+- A17: `membership_bookings` is the holder list, and it is not complete. It is fed only by the
+  `user-service-booking-events` group, which started at the earliest retained offset with no
+  database backfill (epic 373), so bookings confirmed before that are not in it. A booking confirmed
+  shortly before a reschedule whose `BookingConfirmed` is still in that group's backlog is also
+  missed. Both are accepted; a backfill from booking-service is a follow-up.
 
 ## Open questions
 

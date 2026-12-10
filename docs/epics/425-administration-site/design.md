@@ -21,6 +21,11 @@ Two services gain an admin surface and the web app gains a console in front of i
   confirmations for a closed event are refused at once. A new `/api/v1/admin/bookings` surface lists
   and reads any booking, summarises an event's bookings, cancels a booking for a customer and checks
   bookings in at the door.
+- **user-service** emails ticket holders when an on-sale or paused event's dates change. event-service
+  writes `EventRescheduled` with the edit; user-service consumes it into one queued email per user
+  with a confirmed booking (from its existing `membership_bookings`), withdrawing older pending
+  notices for that event, and a later `EventCancelled` withdraws them too. A dispatcher sends due
+  emails through a `Mailer` port: SMTP when `SMTP_HOST` is set, a log-only mailer until then.
 - **web** replaces the tab strip with a console: sidebar, breadcrumbs, overview, events list, event
   page with lifecycle actions, bookings, and a check-in screen built for a phone at the door. Buyers
   see cancelled and paused events for what they are.
@@ -167,6 +172,9 @@ sequenceDiagram
         ES->>EDB: txn: SELECT events FOR UPDATE
         alt not cancelled and not ended
             ES->>EDB: txn: (same transaction) update details + event_changes(updated, changed fields)
+            opt the dates of an on-sale or paused event changed (T18)
+                ES->>EDB: txn: (same transaction) outbox(EventRescheduled)
+            end
             ES-->>W: 200 OK {event}
         else cancelled or ended
             ES-->>W: 409 Conflict {error}
@@ -380,18 +388,80 @@ sequenceDiagram
     end
 ```
 
+### D13 — Ticket holders are told about new dates
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant ES as event-service
+    participant EDB as event DB
+    participant K as Kafka
+    participant US as user-service
+    participant UDB as user DB
+
+    Note over ES,EDB: D5.7 committed EventRescheduled for an on-sale or paused event
+    Note over EDB,K: Debezium tails the WAL, aggregate_type event routes to event.events
+    ES->>K: EventRescheduled (event.events, key=ticketed_event_id)
+    K->>US: EventRescheduled
+    alt no event_type header or an undeserializable payload
+        US->>US: dead-letter to event.events.dlq, then commit
+    else a valid event
+        US->>UDB: txn: processed_events? → withdraw the event's pending event_rescheduled emails → SELECT DISTINCT user_id FROM membership_bookings WHERE ticketed_event_id AND status confirmed → insert email_notifications(event_rescheduled, pending) ON CONFLICT (source_event_id, user_id) DO NOTHING
+        alt already processed
+            US->>US: no-op, commit the offset
+        else a transient SQLSTATE
+            US->>US: retry in place with capped backoff, then event.events.dlq
+        else a permanent SQLSTATE
+            US->>US: dead-letter to event.events.dlq, then commit
+        end
+    end
+    Note over ES,EDB: later, D6 commits EventCancelled for the same event
+    ES->>K: EventCancelled (event.events, key=ticketed_event_id)
+    K->>US: EventCancelled
+    US->>UDB: txn: processed_events? → withdraw the event's pending event_rescheduled emails
+```
+
+### D14 — Queued emails are sent
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant US as user-service
+    participant UDB as user DB
+    participant M as SMTP server
+
+    loop every EMAIL_DISPATCH_INTERVAL (default 30 s)
+        US->>UDB: txn: due pending rows with attempts ≥ 10 → failed, then claim up to EMAIL_DISPATCH_BATCH (default 20) due pending email_notifications JOIN users FOR UPDATE OF email_notifications SKIP LOCKED → attempts+1, next_attempt_at = now + EMAIL_CLAIM_LEASE_SECS (default 600)
+        loop each claimed email, one at a time, outside any transaction
+            US->>US: Mailer.send(email): SmtpMailer when SMTP_HOST is non-empty, else LogMailer, which logs the id and kind
+            opt SmtpMailer
+                US->>M: SMTP send (STARTTLS, auth, from SMTP_FROM)
+            end
+            alt Ok(Sent)
+                US->>UDB: txn: status sent, sent_at, where still pending
+            else Ok(Skipped)
+                US->>UDB: txn: status skipped, where still pending
+            else Transient (connection, timeout, 4xx, 530/534/535) and attempts below 10
+                US->>UDB: txn: next_attempt_at = now + backoff(attempts), last_error, where still pending
+            else Permanent (any other 5xx) or the 10th attempt failed
+                US->>UDB: txn: status failed, last_error, where still pending
+            end
+        end
+    end
+```
+
 ## Changes by service
 
 ### event-service (Go)
 
 | Layer | Change |
 |---|---|
-| domain | `EventStatus` (`draft`, `on_sale`, `paused`, `cancelled`). `Event` gains `Status`, `CancelReason`, `StatusChangedAt`. Methods take `now`: `Publish(now)`, `Pause(now)`, `Resume(now)`, `Cancel(reason, now)` and `UpdateDetails(name, description, venue, startsAt, endsAt, now) (changed []string, err)` apply epic.md, Rules, and return `ErrEventNotEditable`, `ErrInvalidTransition` or `ErrInvalidEvent`. `EventChange` entity (action, actor, from, to, reason, changed fields). `EventCancelled` outbox event (`aggregate_type = "event"`). Reasons `sales_paused`, `event_cancelled`; `SeatReservation.Release` also releases a finalized reservation for `event_cancelled` and `admin_cancelled`. `SeatCounts` and `EventSummary` with a face-value sum that saturates like `TotalPriceMinor`. |
+| domain | `EventStatus` (`draft`, `on_sale`, `paused`, `cancelled`). `Event` gains `Status`, `CancelReason`, `StatusChangedAt`. Methods take `now`: `Publish(now)`, `Pause(now)`, `Resume(now)`, `Cancel(reason, now)` and `UpdateDetails(name, description, venue, startsAt, endsAt, now) (changed []string, err)` apply epic.md, Rules, and return `ErrEventNotEditable`, `ErrInvalidTransition` or `ErrInvalidEvent`. `EventChange` entity (action, actor, from, to, reason, changed fields). `EventCancelled` and `EventRescheduled` outbox events (`aggregate_type = "event"`); `UpdateDetails` also reports whether the edit is a reschedule (dates changed on an on-sale or paused event). Reasons `sales_paused`, `event_cancelled`; `SeatReservation.Release` also releases a finalized reservation for `event_cancelled` and `admin_cancelled`. `SeatCounts` and `EventSummary` with a face-value sum that saturates like `TotalPriceMinor`. |
 | platform/port | `Repository` gains `GetEventForKeyShare`, `LockEvent` (`FOR UPDATE`), `UpdateEvent`, `InsertEventChange`, `ListEventChanges`, `ListAdminEvents` (with page seat counts), `SummarizeEvent`. Every method takes `ctx, tx pgx.Tx`. `EventFilter` gains `Statuses`, `NameContains`, `When`. |
-| usecase | `CreateNewEvent` takes the status and the admin id and writes the `created` change. `ReserveSeat` reads the event with `GetEventForKeyShare` and refuses a status other than `on_sale`. New: `ListAdminEvents`, `GetAdminEvent`, `GetEventSummary`, `ListEventHistory` (read-only transactions); `UpdateEventDetails`, `ChangeEventStatus` (publish, pause, resume) and `CancelEvent` (lock, domain method, update, change row and, for cancel, the outbox write, in one transaction; validation before `Begin`). |
+| usecase | `CreateNewEvent` takes the status and the admin id and writes the `created` change. `ReserveSeat` reads the event with `GetEventForKeyShare` and refuses a status other than `on_sale`. New: `ListAdminEvents`, `GetAdminEvent`, `GetEventSummary`, `ListEventHistory` (read-only transactions); `UpdateEventDetails` (with the `EventRescheduled` outbox write for a reschedule, T18), `ChangeEventStatus` (publish, pause, resume) and `CancelEvent` (lock, domain method, update, change row and, for cancel, the outbox write, in one transaction; validation before `Begin`). |
 | adapter/http | `AdminAuth.Require` puts the admin id in the request context. Public DTOs gain `status` and `cancel_reason`; a draft is `404`. `CreateEventRequest` gains optional `status`. New handlers under `/api/v1/admin/events` wrapped in `admin.Require`; `ToAdminEventResponse`, `ToEventSummaryResponse`, `ToEventChangeResponse` mappers; `ErrInvalidTransition` and `ErrEventNotEditable` map to `409`. swaggo annotations regenerated. |
 | adapter/repository | SQL for the above. `ListAdminEvents` runs the count, the page, then one `SELECT event_id, status, count(*) FROM seats WHERE event_id = ANY($1) GROUP BY 1, 2` for the page on the existing `seats_event_position_idx`. `SummarizeEvent` is one grouped query by section and status. `q` is `name ILIKE '%' || $n || '%'` with `%`, `_` and `\` escaped. |
-| adapter/messaging | none (the outbox and Debezium publish `EventCancelled`; the release rule is a domain change) |
+| adapter/messaging | none (the outbox and Debezium publish `EventCancelled` and `EventRescheduled`; the release rule is a domain change) |
 | migrations | `events.status` (default `on_sale`), `cancel_reason`, `status_changed_at`; the status check `NOT VALID` then validated; `event_changes`; one index on `events` (Data). |
 
 ### booking-service (Rust)
@@ -406,6 +476,19 @@ sequenceDiagram
 | adapter/messaging | `EventCancelledHandler`, group `booking-service-EventCancelled`, topic `KAFKA_EVENT_EVENTS_TOPIC` (default `event.events`), acks and skips any other `event_type`, dead-letters poison and a missing header to `event.events.dlq`, classifies by SQLSTATE like the other handlers. |
 | migrations | `event_closures`; booking columns; three indexes built `CONCURRENTLY` (Data). |
 
+### user-service (Rust)
+
+| Layer | Change |
+|---|---|
+| domain (T19) | Pure `Mailer` port: `send(&OutgoingEmail) -> Result<Delivery, MailError>`, `Delivery::{Sent, Skipped}`, `MailError::{Transient, Permanent}`. `OutgoingEmail { id, kind, to, subject, body }`. `EmailNotification` (kind `event_rescheduled`; status `pending`, `sent`, `skipped`, `withdrawn`, `failed`) with `after_failure(transient, now)` giving the next attempt (1 min doubling to a 1 h cap) or `failed` at 10 attempts. `RescheduleNotice::render() -> (subject, body)`: plain text with name, venue, old and new dates in UTC, control characters stripped from admin-entered text. |
+| domain (T20) | `EventRescheduled` and `EventCancelled` inbound events. |
+| platform/port | `EmailNotificationRepository`: `withdraw_pending_for_event`, `queue_for_confirmed_holders` (T20); `claim_due`, `mark_sent`, `mark_skipped`, `reschedule`, `mark_failed`, `count_overdue`, `count_failed` (T21); each takes `tx: &mut Tx`. |
+| usecase | `QueueRescheduleEmails` and `WithdrawRescheduleEmails` (processed check and writes in one transaction, T20). `DispatchEmails` (claim in one transaction, send outside it, one short transaction per result, T21). |
+| adapter/email (T19) | `SmtpMailer` on `lettre` (tokio, rustls; `SMTP_TLS` `starttls`, `tls` or `none`; `SMTP_TIMEOUT_SECS`), mapping replies to `MailError`: a connection failure, a timeout, 4xx and the auth codes 530, 534 and 535 are transient, any other 5xx permanent. `LogMailer` returns `Skipped`. `main.rs` picks `SmtpMailer` when `SMTP_HOST` is non-empty; an empty value counts as unset. Startup refuses `SMTP_TLS=none` with `SMTP_USERNAME` set, and `SMTP_HOST` without `SMTP_FROM`. |
+| adapter/messaging (T20) | `EventEventsHandler`, group `user-service-event-events`, topic `KAFKA_EVENT_EVENTS_TOPIC` (default `event.events`): `EventRescheduled` and `EventCancelled` handled, other `event_type`s acked and skipped, a missing header or poison to `event.events.dlq`, SQLSTATE classification like the booking handler. |
+| job (T21) | the dispatcher loop in `main.rs` with `EMAIL_DISPATCH_INTERVAL` (30 s), `EMAIL_DISPATCH_BATCH` (20) and `EMAIL_CLAIM_LEASE_SECS` (600); when `SmtpMailer` is chosen, startup refuses a lease not above batch × (`SMTP_TIMEOUT_SECS` + 5) (300 with the defaults), so a claim cannot expire while its batch is still sending. The sweep that fails rows at 10 attempts takes only due rows, so it never fails an email whose claim is still running. Stopped on shutdown between emails. Gauges `email_notifications_overdue` (pending, due more than 15 minutes ago) and `email_notifications_failed`. |
+| migrations (T19) | `email_notifications`; an index on `membership_bookings` (Data). |
+
 ### web
 
 | Area | Change |
@@ -415,6 +498,7 @@ sequenceDiagram
 | `features/booking-admin/` | `api/adminBookings.ts` (list, get, summary) and `components/BookingsTable.tsx`, both built by T13 and reused by T14 and T15; `api/cancelBooking.ts`, `BookingPanel`, `CancelBookingDialog` (T14); `api/checkIn.ts`, `CheckInScanner`, `CheckInResult` (T15). |
 | import rule | A feature never imports another feature. `EventDetailPage` in `app/` loads the booking summary through `features/booking-admin` and passes the counts to `features/event-admin` components (figures, `CancelEventDialog`) as props; `CheckInPage` in `app/` picks the event from `features/events` (public list, upcoming) and hands its id to `CheckInScanner`. |
 | `shared/ui/` | Existing `Table`, `Badge`, `Pagination`, `ConfirmDialog`, `ChipGroup`, `EmptyState`, `ErrorState`, `Skeleton` and `NoAccess` are reused; `Table` gains loading rows and an empty slot. New only where nothing fits: `StatCard`, `Tabs`, `ProgressBar`, `SidePanel`, `Breadcrumbs`. |
+| event edit | `EventDetailsForm`'s save confirmation says ticket holders will be emailed when an on-sale or paused event's dates change (T13). |
 | public pages | `EventStatusBadge` shows Cancelled and Sales paused; `EventPage` hides seat selection with a notice and the cancel reason; `features/bookings/model/messages.ts` explains the new reasons. |
 
 ### Infra and docs
@@ -422,11 +506,12 @@ sequenceDiagram
 | File | Change |
 |---|---|
 | `kong/kong.yml` | `event-admin-console-routes` (`/api/v1/admin/events`, JWT, 300/min) and `booking-admin-routes` (`/api/v1/admin/bookings`, JWT, 600/min), both `limit_by: ip` |
-| `docker-compose.yml` | `kafka-init` creates `event.events` and `event.events.dlq` (T8, before the publisher); booking-service gets `KAFKA_EVENT_EVENTS_TOPIC` (T8) and `BOOKING_ADMIN_USER_IDS` (T10); `.env.example` lists `BOOKING_ADMIN_USER_IDS` |
-| `monitoring/` | the `bookings_open_for_cancelled_events` gauge on the dashboard and one alert rule (T9) |
+| `docker-compose.yml` | `kafka-init` creates `event.events` and `event.events.dlq` (T8, before the publisher); booking-service gets `KAFKA_EVENT_EVENTS_TOPIC` (T8) and `BOOKING_ADMIN_USER_IDS` (T10); user-service gets `KAFKA_EVENT_EVENTS_TOPIC` (T20) and empty `SMTP_*` settings (T19); `.env.example` lists `BOOKING_ADMIN_USER_IDS` and the `SMTP_*` settings |
+| `monitoring/` | the `bookings_open_for_cancelled_events` gauge on the dashboard and one alert rule (T9); the two email gauges on the dashboard (T21) |
+| `docs/sagas/event-reschedule-emails.md` | the reschedule saga below: written by T20, producer details by T18 |
 | `docs/sagas/event-cancellation.md` | the saga below: written by T6, consumer details by T8 and T9 |
 | `docs/sagas/seat-reservation.md` | the new failure reasons and the release rule for the new cancellation reasons (T3) |
-| `CLAUDE.md` | the routes table and admin lists (T4, T10), the event lifecycle and the saga list (T6), the gauge and the alert count (T9) |
+| `CLAUDE.md` | the routes table and admin lists (T4, T10), the event lifecycle and the saga list (T6), the gauge and the alert count (T9); user-service's `event.events` consumer and the reschedule saga (T20); the mailer, its settings and the email gauges (T21) |
 | `scripts/run-web-e2e.sh` | puts the seeded admin in `BOOKING_ADMIN_USER_IDS` (T10) |
 
 ## API
@@ -456,13 +541,52 @@ An admin booking is the owner's booking response plus `user_id`, `cancelled_by`,
 
 | Event | aggregate_type | Topic | Key | Producer | Consumer group(s) | Delivery | Payload |
 |---|---|---|---|---|---|---|---|
-| `EventCancelled` (new) | `event` | `event.events` | `ticketed_event_id` | event-service, outbox | `booking-service-EventCancelled` | at least once, deduped on `event_id` | `{event_id, ticketed_event_id, reason, cancelled_at}` |
+| `EventCancelled` (new) | `event` | `event.events` | `ticketed_event_id` | event-service, outbox | `booking-service-EventCancelled`, `user-service-event-events` | at least once, deduped on `event_id` | `{event_id, ticketed_event_id, reason, cancelled_at}` |
+| `EventRescheduled` (new) | `event` | `event.events` | `ticketed_event_id` | event-service, outbox | `user-service-event-events` | at least once, deduped on `event_id` | `{event_id, ticketed_event_id, name, venue, old_starts_at, old_ends_at, new_starts_at, new_ends_at, rescheduled_at}` |
 | `BookingCancelled` (existing) | `booking` | `booking.events` | `booking_id` | booking-service, outbox | existing groups in event-service, user-service, product-service, analytics-service | unchanged | unchanged; `reason` gains `event_cancelled` and `admin_cancelled` |
 | `SeatReservationFailed` (existing) | `seat_reservation` | `seat_reservation.events` | `booking_id` | event-service | `booking-service-SeatReservationFailed` | unchanged | `reason` gains `sales_paused` and `event_cancelled` |
+
+booking-service's group acks and skips `EventRescheduled`; user-service's group handles both types. A
+reschedule and a later cancel of one event share its key, so each group sees them in order.
+
+### The event-reschedule emails
+
+Written into `docs/sagas/event-reschedule-emails.md` by T20, producer details by T18.
+
+- **Happy path:** D5 then D13 then D14. One `EventRescheduled`, one queued email per confirmed
+  ticket holder, each sent once.
+- **Failure sequences:**
+  - `EventRescheduled` is redelivered: `processed_events`, and the unique
+    `(source_event_id, user_id)`, make it a no-op (R41).
+  - user-service is down or lags: emails are queued late; the consumer lag alert fires.
+  - The holder list is `membership_bookings` when the event is consumed. A booking confirmed after
+    that sees the new dates in the app. A booking confirmed earlier whose `BookingConfirmed` is still
+    in the `user-service-booking-events` backlog, or one confirmed before that group's first offset,
+    is missed (A17). A booking cancelled after the read may still get the notice.
+  - Two reschedules in a row: queuing the second withdraws the first's pending emails, so a holder
+    is not sent stale dates after fresh ones; a first notice already sent stays sent (R46).
+  - A reschedule then a cancel: `EventCancelled` withdraws the pending notices (R46). A notice
+    already claimed and being sent when the cancel arrives is still sent; its result write finds it
+    `withdrawn` and changes nothing.
+  - SMTP down or slow: the email stays pending and is retried with backoff; after 10 attempts it is
+    `failed` and counted by the gauge (R42). An auth failure (530, 534, 535) is retried like a
+    transient error, so a bad password does not fail the whole queue at once.
+  - A crash after the SMTP reply and before `sent` is stored: the lease expires and the email is
+    sent again (A14). Crash loops still end: the claim fails due rows that reached 10 attempts.
+  - Poison, a missing `event_type` or a permanent SQLSTATE: `event.events.dlq`, then commit.
+- **Compensation map:** none. An email cannot be recalled, and nothing upstream depends on it.
+- **Stuck-saga policy:** `email_notifications_overdue` counts pending emails due more than 15
+  minutes ago (a stopped dispatcher); `email_notifications_failed` counts given-up emails. Both are
+  on the dashboard; no alert in this epic.
+- **Infra delta:** no new topic (`event.events` and its DLQ come with T8), no new connector; group
+  `user-service-event-events`.
 
 ### The event-cancellation saga
 
 Written into `docs/sagas/event-cancellation.md` by T6.
+
+Consumers of `EventCancelled`: `booking-service-EventCancelled` (closures and the drain) and
+`user-service-event-events` (withdraws pending reschedule emails, The event-reschedule emails above).
 
 - **Happy path:** D6 then D7. One `EventCancelled`, then one `BookingCancelled` per open booking.
 - **Failure sequences:**
@@ -516,7 +640,8 @@ Written into `docs/sagas/event-cancellation.md` by T6.
    - `bookings` gains nullable `cancelled_by UUID`, `cancel_note TEXT`, `checked_in_at TIMESTAMPTZ`,
      `checked_in_by UUID`.
    - Three indexes, each `CREATE INDEX CONCURRENTLY IF NOT EXISTS` in its own file whose first line
-     is sqlx's `-- no-transaction`: `bookings (event_id, created_at DESC, id DESC)`,
+     is exactly `-- no-transaction +migrate NoTransaction` (sqlx needs the file to begin with
+     `-- no-transaction`; `migration-safety-check.sh` looks for `+migrate NoTransaction` on line 1): `bookings (event_id, created_at DESC, id DESC)`,
      `bookings (created_at DESC, id DESC)`, and the partial
      `bookings (event_id) WHERE status IN ('pending','held','confirmed')` that keeps the closed-event
      claim and the gauge off cancelled rows.
@@ -524,15 +649,32 @@ Written into `docs/sagas/event-cancellation.md` by T6.
      each file's recovery note says to `DROP INDEX CONCURRENTLY IF EXISTS <name>` before the retry.
      `migration-reviewer` confirms whether several replicas starting at once, one waiting on sqlx's
      migration lock, can stall a concurrent build; if so the deploy starts one replica first.
-3. No backfill: existing events are `on_sale` by default; existing bookings have no admin fields.
-4. No contract step in this epic.
+3. **user-service, expand (T19).**
+   - `email_notifications (id UUID PK, user_id UUID NOT NULL, ticketed_event_id UUID NOT NULL, kind
+     TEXT NOT NULL CHECK (kind IN ('event_rescheduled')), source_event_id UUID NOT NULL, payload JSONB
+     NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN
+     ('pending','sent','skipped','withdrawn','failed')), attempts INT NOT NULL DEFAULT 0,
+     next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(), last_error TEXT, created_at TIMESTAMPTZ NOT
+     NULL DEFAULT now(), sent_at TIMESTAMPTZ, UNIQUE (source_event_id, user_id))`, with the partial
+     indexes `(next_attempt_at) WHERE status = 'pending'` for the claim,
+     `(ticketed_event_id) WHERE status = 'pending'` for withdrawing, and
+     `(created_at) WHERE status = 'failed'` for the gauge.
+   - `membership_bookings (ticketed_event_id) WHERE status = 'confirmed'`, a plain
+     `CREATE INDEX IF NOT EXISTS` in the transactional migration: the table is new since epic 373 and
+     small, only the booking consumer writes it, and the existing index starts with `user_id` and
+     cannot serve the holder lookup.
+   - No retention job: `sent`, `skipped` and `withdrawn` rows stay; purging them is a follow-up.
+   - The payload carries only the event's name, venue and dates; the address is read at send time.
+4. No backfill: existing events are `on_sale` by default; existing bookings have no admin fields.
+5. No backfill for user-service either: only reschedules after T18 queue emails.
+6. No contract step in this epic.
 
 ## Failure handling
 
 | Failure | Detected by | Response | Diagram |
 |---|---|---|---|
 | Transition not allowed or event ended | domain method | `409`, nothing written | D1.11, D4.6, D4.12, D6.11 |
-| Edit of a cancelled or ended event | domain method | `409`, nothing written | D5.8 |
+| Edit of a cancelled or ended event | domain method | `409`, nothing written | D5.9 |
 | Invalid edit values or cancel reason | validation before `Begin` | `400` | D5.4, D6.4 |
 | Two admins change one event at once | `SELECT … FOR UPDATE` | the second sees the first's result and may get `409` | D1.8, D6.5 |
 | Reservation and cancel race | `FOR KEY SHARE` vs `FOR UPDATE` on the event row | one order or the other, never a reservation after the cancel | D3.6, the note on D8 |
@@ -548,6 +690,14 @@ Written into `docs/sagas/event-cancellation.md` by T6.
 | Two scanners check one booking in | `FOR UPDATE` | one `200`, one `409 already_checked_in` | D11.3 |
 | Admin cancels an already cancelled booking | domain method | `409` | D10.14 |
 | A service answers `403` to the web app | query error | the no-access state | D12 |
+| `EventRescheduled` redelivered | `processed_events`, unique `(source_event_id, user_id)` | no-op | D13.5 |
+| `EventRescheduled` poison or missing `event_type` | consumer | `event.events.dlq`, commit | D13.3 |
+| Permanent SQLSTATE in the user-service consumer | SQLSTATE | `event.events.dlq`, commit | D13.7 |
+| A newer reschedule or a cancel while notices are pending | the consumer | older pending notices `withdrawn` | D13.4, D13.10 |
+| SMTP down, timeout, 4xx or an auth reply | `MailError::Transient` | retry with backoff, `failed` after 10 attempts | D14.6 |
+| SMTP 5xx | `MailError::Permanent` | `failed` at once | D14.7 |
+| Dispatcher crashes after sending | the claim's lease | sent again once the lease expires (A14) | D14.1 |
+| SMTP not configured | `SMTP_HOST` unset or empty | log-only, `skipped` | D14.2, D14.5 |
 
 ## Security
 
@@ -565,6 +715,15 @@ Written into `docs/sagas/event-cancellation.md` by T6.
 - The event cancel reason is public on the event page (R4, A6); the cancel dialog says so. The
   booking cancel note is admin-only.
 - The web app renders every admin-entered text as text (React escaping); no HTML.
+- The SMTP password is read from `SMTP_PASSWORD_FILE`, never from an environment value or a log.
+  Email addresses and bodies are never logged; log lines carry the email id, kind and outcome.
+- `RescheduleNotice::render` strips control characters, CR and LF included, from the admin-entered
+  name and venue before they reach the subject or body, with a unit test, so they cannot add
+  headers; the body is plain text.
+- `SMTP_TLS=none` with credentials is refused at startup, so a password never crosses the network
+  in clear text.
+- The dispatcher sends only to the address of a user who held a confirmed booking, read from
+  `users` at send time.
 
 ## Observability
 
@@ -575,6 +734,9 @@ Written into `docs/sagas/event-cancellation.md` by T6.
   15 minutes. CLAUDE.md's gauge list and alert count are updated with it.
 - Consumer lag and DLQ offsets for `booking-service-EventCancelled` and `event.events.dlq` come from
   `kafka-exporter` with no change (the topic filter already matches `.*\.events(\.dlq)?`).
+- user-service logs one line per email with `email_id`, `kind`, `attempt` and the outcome, and
+  exposes `email_notifications_overdue` and `email_notifications_failed` (dashboard panels, no
+  alert). Lag and DLQ offsets for `user-service-event-events` come from `kafka-exporter`.
 - For the scalability reviewer: concurrent `FOR KEY SHARE` lockers on one hot event row share a
   MultiXact; the admin list counts every seat of the events on its page (up to 100 events).
 
@@ -621,15 +783,16 @@ The console follows the patterns that the research found across ticket platforms
 
 Deploy order follows the waves in tasks.md.
 
-1. Wave 1: both migrations (T1, T7), expand-only and invisible to running code.
+1. Wave 1: both migrations (T1, T7), expand-only and invisible to running code; user-service's
+   mailer and queue table (T19), idle with an empty queue.
 2. Wave 2: public status and drafts (T2), booking-service's `EventCancelled` consumer with the topic
-   (T8, idle on an empty topic) and the admin booking reads (T10).
+   (T8, idle on an empty topic), the admin booking reads (T10) and the email dispatcher (T21).
 3. Wave 3: the reservation gate and release rule (T3), the admin event reads (T4), the drain and
-   refusals (T9). The old booking-service stores any `SeatReservationFailed` reason, so the new
-   ones are safe in any order.
+   refusals (T9), user-service's `event.events` consumer (T20). The old booking-service stores any
+   `SeatReservationFailed` reason, so the new ones are safe in any order.
 4. Wave 4: admin event writes (T5), admin booking writes (T11), the console shell (T12).
-5. Wave 5: event cancel (T6), after the consumer, the drain and the release rule are live, so the
-   first real cancel completes end to end; the event page (T13).
+5. Wave 5: event cancel (T6) and the reschedule publish (T18), each after its consumers are live,
+   so the first real cancel or reschedule completes end to end; the event page (T13).
 6. Waves 6 and 7: the remaining web tasks (T14–T17). The public site reads a missing `status` as
    `on_sale`, so it also works against an older event-service.
 7. Rollback: each service rolls back on its own; columns and tables stay (expand only). Rolling
@@ -649,6 +812,9 @@ Deploy order follows the waves in tasks.md.
 | History in event-service only, for lifecycle and edits | Covers the actions with business impact where they happen; booking admin actions are recorded on the booking row. | A generic audit service fed by every service (its own epic) |
 | `PUT` for edits | Kong's CORS plugin does not allow `PATCH`. | Adding `PATCH` to CORS |
 | Per-page seat counts in the admin list | Sell-through is the first thing an admin looks for; one grouped query per page on an existing index. | Counters on `events` updated by reservations (contention on the hottest row) |
+| user-service sends the reschedule emails | It owns the addresses, already keeps each event's confirmed bookings in `membership_bookings`, and already sends email; event-service and booking-service would each need the other half. | booking-service fanning out per-booking events that user-service emails (two hops, an event per booking); event-service calling user-service over HTTP (synchronous cross-service call) |
+| A queue table plus a dispatcher, not sending in the consumer | An SMTP call per holder inside the consumer would stall the partition on a slow server and retry the whole event for one bad address; the queue retries each email on its own. | Sending in the consumer; a Kafka topic per email |
+| A `Mailer` port with SMTP and log-only adapters | The flow runs end to end now and in CI; SMTP is switched on by settings alone. | Waiting for SMTP to build anything; an HTTP email API (the review asked for SMTP) |
 | Topic created by the consumer task | `kafka-init` must create `event.events` before the publisher writes to it, and the consumer merges first. | Creating it with the publisher (the consumer would subscribe to a missing topic for two waves) |
 
 ## Traceability
@@ -666,8 +832,8 @@ Deploy order follows the waves in tasks.md.
 | R9 | D9.8–D9.10 | T4 |
 | R10 | D9.17–D9.19 | T4 |
 | R11 | D12.1–D12.3 | T4, T5, T6 |
-| R12 | D5.2–D5.7 | T5 |
-| R13 | D5.3–D5.4, D5.8 | T5 |
+| R12 | D5.2–D5.6, D5.8 | T5 |
+| R13 | D5.3–D5.4, D5.9 | T5 |
 | R14 | D1.6–D1.11, D4.1–D4.12 | T5 |
 | R15 | D6.2–D6.8 | T6 |
 | R16 | D6.3–D6.4, D6.11 | T6 |
@@ -694,3 +860,10 @@ Deploy order follows the waves in tasks.md.
 | R37 | D2.4–D2.7, D3.12 | T16 |
 | R38 | D12 | T12, T13, T14, T15 |
 | R39 | D7.3–D7.4 | T3 |
+| R40 | D5.7 | T18 |
+| R41 | D13.2–D13.7 | T20 |
+| R42 | D14.1, D14.4, D14.6–D14.7 | T21 |
+| R43 | D14.2, D14.5 | T19, T21 |
+| R44 | D14.2–D14.3, D14.6–D14.7 | T19 |
+| R45 | D5.1 | T13 |
+| R46 | D13.4, D13.8–D13.10 | T20 |

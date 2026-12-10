@@ -23,10 +23,14 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 | T15 | Build door check-in | web | web | T11, T13 | 6 | M | security-reviewer | |
 | T16 | Cancel events from the console and show event status to buyers | web | web | T6, T13 | 6 | M | security-reviewer | |
 | T17 | Cover the admin workflow end to end | web | web | T14, T15, T16 | 7 | S | security-reviewer | |
+| T18 | Publish EventRescheduled when an on-sale or paused event's dates change | event-service | saga-step | T5, T20 | 5 | S | saga-consistency-reviewer, concurrency-reviewer | |
+| T19 | Add the SMTP mailer and the email queue table | user-service | infra | — | 1 | M | migration-reviewer, security-reviewer | |
+| T20 | Queue reschedule emails from EventRescheduled | user-service | consumer | T8, T19 | 3 | M | saga-consistency-reviewer, security-reviewer | |
+| T21 | Send queued emails with retry | user-service | job | T19 | 2 | M | concurrency-reviewer, security-reviewer, scalability-reviewer | |
 
 Kinds: `migration`, `endpoint`, `saga-step`, `consumer`, `job`, `web`, `infra`, `docs`.
 Every task also gets the `verifier` and `code-reviewer`, and the `diagram-conformance-reviewer`
-when it cites diagram steps. 17 tasks is over the usual cap of 12 so that each stays near 400
+when it cites diagram steps. 21 tasks is over the usual cap of 12 so that each stays near 400
 changed lines (epic.md, A11).
 
 File ownership where tasks share a wave: T13 builds `features/booking-admin/api/adminBookings.ts`
@@ -35,7 +39,8 @@ Each web task adds its own line to `app/routes.tsx` and `app/pages/admin/section
 never imports another feature: pages in `app/` pass data between `event-admin` and `booking-admin`
 (design, Changes by service, web). T3 and T4, and T8 and T10, share a wave and add methods to the
 same port, repository and wiring files; each appends its own block, and the second to merge rebases
-onto the first.
+onto the first. T6 and T18 share wave 5 and both add an outbox event to event-service's domain
+events file, and T10 and T21 both edit `CLAUDE.md` in wave 2; the same rule applies.
 
 ```mermaid
 flowchart LR
@@ -64,6 +69,11 @@ flowchart LR
     T14 --> T17
     T15 --> T17
     T16 --> T17
+    T5 --> T18
+    T20 --> T18
+    T8 --> T20
+    T19 --> T20
+    T19 --> T21
 ```
 
 ## T1 — Add event statuses and the event history table
@@ -134,7 +144,7 @@ flowchart LR
 
 - **Goal:** Admins edit an event's details and move it between draft, on sale and paused, each change recorded.
 - **Requirements:** R11, R12, R13, R14
-- **Diagram steps:** D1.6–D1.11, D4.1–D4.12, D5.1–D5.8
+- **Diagram steps:** D1.6–D1.11, D4.1–D4.12, D5.1–D5.6, D5.8–D5.9 (D5.7 is T18)
 - **Skill:** `/new-go-api-endpoint` (`http:PUT:/api/v1/admin/events/{eventID}`, `http:POST:/api/v1/admin/events/{eventID}/publish`, `http:POST:/api/v1/admin/events/{eventID}/pause`, `http:POST:/api/v1/admin/events/{eventID}/resume`)
 - **Files:** `services/event-service/internal/domain/entities.go` and its test, `internal/platform/port/`, `internal/usecase/{update_event_details,change_event_status}.go`, `internal/adapter/http/`, `internal/adapter/repository/postgres/`, `docs/` (swag), `tests/component_in_process_test.go`
 - **Done when:**
@@ -171,7 +181,7 @@ flowchart LR
 - **Done when:**
   - [ ] `event_closures` exists as in design, Data 2
   - [ ] `bookings` gains the four nullable columns
-  - [ ] each of the three indexes is `CREATE INDEX CONCURRENTLY IF NOT EXISTS` in its own file starting with `-- no-transaction`, including the partial index on open bookings
+  - [ ] each of the three indexes is `CREATE INDEX CONCURRENTLY IF NOT EXISTS` in its own file whose first line is exactly `-- no-transaction +migrate NoTransaction`, including the partial index on open bookings
   - [ ] each file states its down path, and each index file its recovery: `DROP INDEX CONCURRENTLY IF EXISTS <name>` after a failed build
 - **Verify:** `scripts/run-tests.sh integration booking`, `cargo build` in `services/booking-service`
 - **Out of scope:** any code reading the new schema (T8–T11)
@@ -259,8 +269,8 @@ flowchart LR
 ## T13 — Build the event page with edit, publish, pause and resume
 
 - **Goal:** Admins see an event's figures, sections, bookings, details and history, create drafts, and publish, pause, resume and edit events.
-- **Requirements:** R32, R34, R38
-- **Diagram steps:** D1.1–D1.11, D4.1–D4.12, D5.1–D5.8, D9.5–D9.19
+- **Requirements:** R32, R34, R38, R45
+- **Diagram steps:** D1.1–D1.11, D4.1–D4.12, D5.1–D5.6, D5.8–D5.9, D9.5–D9.19
 - **Skill:** none
 - **Files:** `web/src/app/pages/admin/{EventDetailPage,CreateEventPage}.tsx`, `web/src/features/event-admin/`, `web/src/features/booking-admin/api/adminBookings.ts`, `web/src/features/booking-admin/components/BookingsTable.tsx`, `web/src/features/admin/components/CreateEventForm.tsx`, `web/src/shared/ui/{Tabs,SidePanel}.tsx`, tests
 - **Done when:**
@@ -268,7 +278,8 @@ flowchart LR
   - [ ] actions per status from one `allowedActions(status, ended)` function with a unit test over every status
   - [ ] the create form sends `status: draft` and lands on the new event; publish asks first
   - [ ] the details form shows the `400` and `409` messages next to the form
-  - [ ] vitest per R32, R34 and a `403` case
+  - [ ] saving new dates for an on-sale or paused event says ticket holders with confirmed bookings will be emailed; a draft or a change without new dates says nothing of the kind
+  - [ ] vitest per R32, R34, R45 and a `403` case
 - **Verify:** in `web/`: `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`, `npm run build`, `npm run check:bundle`
 - **Out of scope:** cancelling (T16); the bookings screen and check-in (T14, T15)
 
@@ -330,6 +341,71 @@ flowchart LR
   - [ ] with `expect.poll` up to 90 s: the buyer's booking ends cancelled with the event-cancelled message, and the admin event page's summary counts the seat as available again
 - **Verify:** `scripts/run-web-e2e.sh`
 - **Out of scope:** load and stress scenarios
+
+## T18 — Publish EventRescheduled when an on-sale or paused event's dates change
+
+- **Goal:** An edit that moves an on-sale or paused event's dates writes `EventRescheduled` in the same transaction.
+- **Requirements:** R40
+- **Diagram steps:** D5.7, D13.1
+- **Skill:** `/new-go-api-endpoint` (`publish:EventRescheduled:event`)
+- **Files:** `services/event-service/internal/domain/` (the reschedule outcome of `UpdateDetails`, the `EventRescheduled` outbox event), `internal/usecase/update_event_details.go`, `tests/component_in_process` (Go component test file), `docs/sagas/event-reschedule-emails.md` (producer side)
+- **Done when:**
+  - [ ] `UpdateDetails` reports a reschedule only when `starts_at` or `ends_at` changes on an `on_sale` or `paused` event
+  - [ ] `UpdateEventDetails` writes and deletes the `EventRescheduled` outbox row (`aggregate_type = "event"`, key `ticketed_event_id`, the payload in design, Events) in the edit's transaction
+  - [ ] unit: the reschedule decision for each status and for a change of dates, of other fields, and of nothing; component (in-process): `EventRescheduled` in `outbox_tap` only for the date change
+- **Verify:** `scripts/run-tests.sh unit event`, `scripts/run-tests.sh component event`, `go build ./... && go vet ./... && gofmt -l .`
+- **Out of scope:** emailing (T20, T21); cancellation emails (A13)
+
+## T19 — Add the SMTP mailer and the email queue table
+
+- **Goal:** user-service has the email domain types, a `Mailer` port with an SMTP adapter and a log-only adapter chosen by settings, and the `email_notifications` table the queue needs.
+- **Requirements:** R43, R44
+- **Diagram steps:** D14.2–D14.3
+- **Skill:** `/new-migration`, `/add-resilience` (timeout on the SMTP call only; retries are the dispatcher's, T21)
+- **Files:** `services/user-service/migrations/` (`email_notifications` and the `membership_bookings` index, one transactional file), `src/domain/` (`Mailer`, `OutgoingEmail`, `Delivery`, `MailError`, `EmailNotification`, `RescheduleNotice`), `src/adapter/email/{smtp_mailer,log_mailer}.rs`, `src/main.rs` (choose the mailer, startup checks), `Cargo.toml` (`lettre` with tokio and rustls), `tests/integration_gateways.rs` (an in-process SMTP stub server), `docker-compose.yml` (empty `SMTP_*` for user-service), `.env.example`
+- **Done when:**
+  - [ ] the domain types in design, Changes by service, user-service, rows marked T19; `RescheduleNotice::render` strips control characters from name and venue
+  - [ ] `SmtpMailer` sends with `SMTP_HOST`, `SMTP_PORT` (default 587), `SMTP_TLS` (`starttls` default, `tls`, `none`), `SMTP_USERNAME`, the password from `SMTP_PASSWORD_FILE`, `SMTP_FROM` and `SMTP_TIMEOUT_SECS` (default 10)
+  - [ ] startup treats an empty `SMTP_HOST` as unset, and refuses `SMTP_HOST` without `SMTP_FROM` and `SMTP_TLS=none` with `SMTP_USERNAME`
+  - [ ] a connection failure, a timeout, a 4xx and 530/534/535 are `MailError::Transient`, any other 5xx `MailError::Permanent`; `LogMailer` returns `Skipped` and logs only the id and kind
+  - [ ] the migration creates `email_notifications` with its three partial indexes and the `membership_bookings (ticketed_event_id) WHERE status = 'confirmed'` index, as in design, Data
+  - [ ] unit: reply-code classification, the retry schedule of `after_failure`, control characters stripped by `render`; integration (in-process SMTP stub): a 250 delivery with the subject and body, a 421 as transient, a 550 as permanent
+- **Verify:** `scripts/run-tests.sh unit user`, `scripts/run-tests.sh integration user`, `cargo build --locked && cargo clippy -- -D warnings && cargo fmt --check`
+- **Out of scope:** queuing (T20) and sending (T21); moving the dunning email off its HTTP gateway (A16)
+- **Split if large:** if the PR passes about 400 changed lines, the implementer returns `NEEDS_SPLIT` with `SmtpMailer` and its stub test as their own task; nothing but T21 needs it.
+
+## T20 — Queue reschedule emails from EventRescheduled
+
+- **Goal:** user-service consumes `event.events`: an `EventRescheduled` queues one email per user with a confirmed booking of that event, exactly once, and it or an `EventCancelled` withdraws the event's older pending notices.
+- **Requirements:** R41, R46
+- **Diagram steps:** D13.2–D13.10
+- **Skill:** `/new-rust-api-endpoint` (`consume:EventRescheduled:event.events`, `consume:EventCancelled:event.events`)
+- **Files:** `services/user-service/src/domain/` (`EventRescheduled`, `EventCancelled`), `src/platform/port.rs` (`withdraw_pending_for_event`, `queue_for_confirmed_holders`), `src/usecase/{queue_reschedule_emails,withdraw_reschedule_emails}.rs`, `src/adapter/messaging/kafka/event_events.rs`, `src/adapter/repository/postgres/`, `src/main.rs`, `tests/{component_in_process,contract_consumer,integration_kafka}.rs`, `docker-compose.yml` (user-service `KAFKA_EVENT_EVENTS_TOPIC`), `docs/sagas/event-reschedule-emails.md`, `CLAUDE.md` (user-service consumes `event.events`; the saga list)
+- **Done when:**
+  - [ ] group `user-service-event-events` consumes `event.events`, handles `EventRescheduled` and `EventCancelled`, acks and skips other `event_type`s, dead-letters poison, a missing header and a permanent SQLSTATE to `event.events.dlq`, retries a transient one
+  - [ ] `QueueRescheduleEmails` checks `processed_events`, withdraws the event's pending `event_rescheduled` emails, reads the distinct users with a confirmed booking of the event and inserts one `pending` email each with `ON CONFLICT (source_event_id, user_id) DO NOTHING`, in one transaction
+  - [ ] `WithdrawRescheduleEmails` checks `processed_events` and withdraws the event's pending emails in one transaction
+  - [ ] `docs/sagas/event-reschedule-emails.md` holds the saga in design, Events
+  - [ ] contract: `EventRescheduled` and `EventCancelled` message pacts; integration (Kafka): a poison message and one without `event_type` land in `event.events.dlq`; component (in-process): per R41 and R46
+- **Verify:** `scripts/run-tests.sh unit user`, `scripts/run-tests.sh integration user`, `scripts/run-tests.sh component user`, `scripts/run-tests.sh contract user`, `cargo build --locked && cargo clippy -- -D warnings && cargo fmt --check`
+- **Out of scope:** sending (T21); emails for cancellations (A13)
+
+## T21 — Send queued emails with retry
+
+- **Goal:** A dispatcher sends due emails through the mailer outside any transaction, under a lease that outlasts its batch, retries transient failures with backoff and gives up after 10 attempts.
+- **Requirements:** R42, R43
+- **Diagram steps:** D14.1–D14.7
+- **Skill:** none
+- **Files:** `services/user-service/src/platform/port.rs` (`claim_due`, `mark_sent`, `mark_skipped`, `reschedule`, `mark_failed`, `count_overdue`, `count_failed`), `src/usecase/dispatch_emails.rs`, `src/adapter/repository/postgres/`, `src/main.rs` (loop, settings and startup check, stopped on shutdown; the two gauges), `tests/component_in_process.rs`, `monitoring/grafana/provisioning/` (two panels), `CLAUDE.md` (the mailer, its settings, the gauges)
+- **Done when:**
+  - [ ] one transaction marks due pending rows (`next_attempt_at <= now()`) with 10 attempts `failed`, then claims up to `EMAIL_DISPATCH_BATCH` (20) due `pending` emails with the user's address `FOR UPDATE OF email_notifications SKIP LOCKED`, increments `attempts` and sets `next_attempt_at` to now plus `EMAIL_CLAIM_LEASE_SECS` (600), and commits before any send
+  - [ ] when `SmtpMailer` is chosen, startup refuses a lease not above batch × (`SMTP_TIMEOUT_SECS` + 5); the defaults pass; the loop runs every `EMAIL_DISPATCH_INTERVAL` (30 s)
+  - [ ] each result is stored in its own short transaction: `Sent` → `sent` with `sent_at` and `Skipped` → `skipped`, both only while still `pending`; a transient error sets `next_attempt_at` from `after_failure` and `last_error`; a permanent error or the 10th attempt sets `failed`; every result write applies only while the row is still `pending`, so a `withdrawn` row stays withdrawn
+  - [ ] log lines carry `email_id`, `kind`, `attempt` and the outcome, never the address or the body
+  - [ ] gauges `email_notifications_overdue` and `email_notifications_failed` with dashboard panels
+  - [ ] component (in-process): per R42 and R43, with a fake mailer and with no `SMTP_HOST`
+- **Verify:** `scripts/run-tests.sh unit user`, `scripts/run-tests.sh component user`, `cargo build --locked && cargo clippy -- -D warnings && cargo fmt --check`
+- **Out of scope:** an alert on the gauges; resending `failed` emails by hand; purging old rows
 
 ## Change log
 
