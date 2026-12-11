@@ -90,6 +90,10 @@ impl DispatchEmailsUseCase {
         }
     }
 
+    pub fn batch_size(&self) -> usize {
+        usize::try_from(self.settings.batch).unwrap_or(usize::MAX)
+    }
+
     pub async fn claim(&self) -> Result<Vec<ClaimedEmail>, UserError> {
         let mut tx = self.db.begin().await?;
         let claimed = self
@@ -123,16 +127,24 @@ impl DispatchEmailsUseCase {
 
         let mut tx = self.db.begin().await?;
         let applied = match &resolution {
-            Resolution::Sent => self.repository.mark_sent(&mut tx, email.id).await?,
-            Resolution::Skipped => self.repository.mark_skipped(&mut tx, email.id).await?,
+            Resolution::Sent => {
+                self.repository
+                    .mark_sent(&mut tx, email.id, email.attempts)
+                    .await?
+            }
+            Resolution::Skipped => {
+                self.repository
+                    .mark_skipped(&mut tx, email.id, email.attempts)
+                    .await?
+            }
             Resolution::Retry(at, reason) => {
                 self.repository
-                    .reschedule(&mut tx, email.id, *at, reason)
+                    .reschedule(&mut tx, email.id, email.attempts, *at, reason)
                     .await?
             }
             Resolution::Fail(reason) => {
                 self.repository
-                    .mark_failed(&mut tx, email.id, reason)
+                    .mark_failed(&mut tx, email.id, email.attempts, reason)
                     .await?
             }
         };
@@ -208,28 +220,35 @@ mod tests {
                 Ok(vec![])
             });
         let l = log.clone();
-        repository.expect_mark_sent().returning(move |_, _| {
-            l.note("mark_sent");
-            Ok(true)
-        });
+        repository
+            .expect_mark_sent()
+            .returning(move |_, _, attempts| {
+                l.note(&format!("mark_sent {attempts}"));
+                Ok(true)
+            });
         let l = log.clone();
-        repository.expect_mark_skipped().returning(move |_, _| {
-            l.note("mark_skipped");
-            Ok(true)
-        });
+        repository
+            .expect_mark_skipped()
+            .returning(move |_, _, attempts| {
+                l.note(&format!("mark_skipped {attempts}"));
+                Ok(true)
+            });
         let l = log.clone();
         repository
             .expect_reschedule()
-            .returning(move |_, _, at, reason| {
+            .returning(move |_, _, attempts, at, reason| {
                 let minutes = (at - Utc::now()).num_seconds() as f64 / 60.0;
-                l.note(&format!("reschedule {} {reason}", minutes.round()));
+                l.note(&format!(
+                    "reschedule {attempts} {} {reason}",
+                    minutes.round()
+                ));
                 Ok(true)
             });
         let l = log.clone();
         repository
             .expect_mark_failed()
-            .returning(move |_, _, reason| {
-                l.note(&format!("mark_failed {reason}"));
+            .returning(move |_, _, attempts, reason| {
+                l.note(&format!("mark_failed {attempts} {reason}"));
                 Ok(true)
             });
         repository
@@ -283,25 +302,25 @@ mod tests {
     #[tokio::test]
     async fn each_result_is_stored_in_its_own_transaction_after_the_send() {
         let cases = [
-            (1, notice(), Ok(Delivery::Sent), Some("mark_sent")),
-            (1, notice(), Ok(Delivery::Skipped), Some("mark_skipped")),
+            (1, notice(), Ok(Delivery::Sent), Some("mark_sent 1")),
+            (1, notice(), Ok(Delivery::Skipped), Some("mark_skipped 1")),
             (
                 3,
                 notice(),
                 Err(MailError::Transient("smtp_421".into())),
-                Some("reschedule 4 smtp_421"),
+                Some("reschedule 3 4 smtp_421"),
             ),
             (
                 9,
                 notice(),
                 Err(MailError::Transient("timeout".into())),
-                Some("reschedule 60 timeout"),
+                Some("reschedule 9 60 timeout"),
             ),
             (
                 10,
                 notice(),
                 Err(MailError::Transient("smtp_421".into())),
-                Some("mark_failed smtp_421"),
+                Some("mark_failed 10 smtp_421"),
             ),
             (
                 1,
@@ -309,7 +328,7 @@ mod tests {
                 Err(MailError::Permanent(
                     "550 <holder@example.com> unknown".into(),
                 )),
-                Some("mark_failed permanent_failure"),
+                Some("mark_failed 1 permanent_failure"),
             ),
             (
                 1,
@@ -332,7 +351,7 @@ mod tests {
 
             let expected = match write {
                 Some(write) => vec!["send", "begin", write, "commit"],
-                None => vec!["begin", "mark_failed invalid_payload", "commit"],
+                None => vec!["begin", "mark_failed 1 invalid_payload", "commit"],
             };
             assert_eq!(log.calls(), expected, "{attempts} {result:?}");
         }

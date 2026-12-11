@@ -14,7 +14,7 @@ use crate::adapter::repository::renewal_attempt_postgres::PostgresRenewalAttempt
 use crate::adapter::repository::subscription_postgres::PostgresSubscriptionRepository;
 use crate::adapter::security::{Argon2PasswordHasher, JwtKeys, JwtTokenIssuer};
 use crate::domain::{
-    EmailGateway, Mailer, PasswordHasher, PaymentGateway, RenewalPolicy, TokenIssuer,
+    ClaimedEmail, EmailGateway, Mailer, PasswordHasher, PaymentGateway, RenewalPolicy, TokenIssuer,
 };
 use crate::platform::db::DbPool;
 use crate::platform::port::{
@@ -242,18 +242,30 @@ pub async fn run_email_dispatch_pass(
     dispatch: &DispatchEmailsUseCase,
     shutdown: &CancellationToken,
 ) -> usize {
-    if shutdown.is_cancelled() {
-        return 0;
-    }
-    let claimed = match dispatch.claim().await {
-        Ok(claimed) => claimed,
-        Err(e) => {
-            tracing::error!(error = %e, "email claim failed");
-            return 0;
+    let mut total = 0;
+    while !shutdown.is_cancelled() {
+        let claimed = match dispatch.claim().await {
+            Ok(claimed) => claimed,
+            Err(e) => {
+                tracing::error!(error = %e, "email claim failed");
+                break;
+            }
+        };
+        total += deliver_claimed(dispatch, &claimed, shutdown).await;
+        if claimed.len() < dispatch.batch_size() {
+            break;
         }
-    };
+    }
+    total
+}
+
+async fn deliver_claimed(
+    dispatch: &DispatchEmailsUseCase,
+    claimed: &[ClaimedEmail],
+    shutdown: &CancellationToken,
+) -> usize {
     let mut handled = 0;
-    for email in &claimed {
+    for email in claimed {
         if shutdown.is_cancelled() {
             tracing::info!(
                 left = claimed.len() - handled,

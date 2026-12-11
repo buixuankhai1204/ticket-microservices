@@ -43,13 +43,19 @@ fn seconds(duration: Duration) -> f64 {
     duration.num_milliseconds() as f64 / 1000.0
 }
 
-async fn finish_while_pending(tx: &mut Tx, status: &str, id: Uuid) -> Result<bool, UserError> {
+async fn finish_claim(
+    tx: &mut Tx,
+    id: Uuid,
+    attempts: i32,
+    status: &str,
+) -> Result<bool, UserError> {
     let result = sqlx::query(
         "UPDATE email_notifications \
-         SET status = $2, sent_at = CASE WHEN $2 = 'sent' THEN now() ELSE sent_at END \
-         WHERE id = $1 AND status = 'pending'",
+         SET status = $3, sent_at = CASE WHEN $3 = 'sent' THEN now() ELSE sent_at END \
+         WHERE id = $1 AND attempts = $2 AND status = 'pending'",
     )
     .bind(id)
+    .bind(attempts)
     .bind(status)
     .execute(&mut *tx.conn())
     .await
@@ -68,9 +74,15 @@ impl EmailNotificationRepository for PostgresEmailNotificationRepository {
     ) -> Result<Vec<ClaimedEmail>, UserError> {
         let conn = tx.conn();
         sqlx::query(
-            "UPDATE email_notifications \
+            "WITH exhausted AS ( \
+                 SELECT id FROM email_notifications \
+                 WHERE status = 'pending' AND next_attempt_at <= now() AND attempts >= $1 \
+                 FOR UPDATE SKIP LOCKED \
+             ) \
+             UPDATE email_notifications e \
              SET status = 'failed', last_error = 'attempts_exhausted' \
-             WHERE status = 'pending' AND next_attempt_at <= now() AND attempts >= $1",
+             FROM exhausted \
+             WHERE e.id = exhausted.id",
         )
         .bind(max_attempts)
         .execute(&mut *conn)
@@ -82,7 +94,7 @@ impl EmailNotificationRepository for PostgresEmailNotificationRepository {
                  SELECT e.id, u.email AS address \
                  FROM email_notifications e \
                  JOIN users u ON u.id = e.user_id \
-                 WHERE e.status = 'pending' AND e.next_attempt_at <= now() \
+                 WHERE e.status = 'pending' AND e.next_attempt_at <= now() AND e.attempts < $3 \
                  ORDER BY e.next_attempt_at \
                  LIMIT $1 \
                  FOR UPDATE OF e SKIP LOCKED \
@@ -96,6 +108,7 @@ impl EmailNotificationRepository for PostgresEmailNotificationRepository {
         )
         .bind(batch)
         .bind(seconds(lease))
+        .bind(max_attempts)
         .fetch_all(&mut *conn)
         .await
         .map_err(database_error)?;
@@ -103,26 +116,28 @@ impl EmailNotificationRepository for PostgresEmailNotificationRepository {
         rows.into_iter().map(ClaimedEmail::try_from).collect()
     }
 
-    async fn mark_sent(&self, tx: &mut Tx, id: Uuid) -> Result<bool, UserError> {
-        finish_while_pending(tx, EmailStatus::Sent.as_str(), id).await
+    async fn mark_sent(&self, tx: &mut Tx, id: Uuid, attempts: i32) -> Result<bool, UserError> {
+        finish_claim(tx, id, attempts, EmailStatus::Sent.as_str()).await
     }
 
-    async fn mark_skipped(&self, tx: &mut Tx, id: Uuid) -> Result<bool, UserError> {
-        finish_while_pending(tx, EmailStatus::Skipped.as_str(), id).await
+    async fn mark_skipped(&self, tx: &mut Tx, id: Uuid, attempts: i32) -> Result<bool, UserError> {
+        finish_claim(tx, id, attempts, EmailStatus::Skipped.as_str()).await
     }
 
     async fn reschedule(
         &self,
         tx: &mut Tx,
         id: Uuid,
+        attempts: i32,
         next_attempt_at: DateTime<Utc>,
         last_error: &str,
     ) -> Result<bool, UserError> {
         let result = sqlx::query(
-            "UPDATE email_notifications SET next_attempt_at = $2, last_error = $3 \
-             WHERE id = $1 AND status = 'pending'",
+            "UPDATE email_notifications SET next_attempt_at = $3, last_error = $4 \
+             WHERE id = $1 AND attempts = $2 AND status = 'pending'",
         )
         .bind(id)
+        .bind(attempts)
         .bind(next_attempt_at)
         .bind(last_error)
         .execute(&mut *tx.conn())
@@ -135,13 +150,15 @@ impl EmailNotificationRepository for PostgresEmailNotificationRepository {
         &self,
         tx: &mut Tx,
         id: Uuid,
+        attempts: i32,
         last_error: &str,
     ) -> Result<bool, UserError> {
         let result = sqlx::query(
-            "UPDATE email_notifications SET status = 'failed', last_error = $2 \
-             WHERE id = $1 AND status = 'pending'",
+            "UPDATE email_notifications SET status = 'failed', last_error = $3 \
+             WHERE id = $1 AND attempts = $2 AND status = 'pending'",
         )
         .bind(id)
+        .bind(attempts)
         .bind(last_error)
         .execute(&mut *tx.conn())
         .await

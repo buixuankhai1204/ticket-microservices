@@ -21,7 +21,9 @@ use user_service::adapter::http::build_router;
 use user_service::adapter::messaging::kafka::{HandlerError, Parsed, SagaHandler};
 use user_service::adapter::security::JwtKeys;
 use user_service::app::{run_email_dispatch_pass, run_renewal_batch, App, AppConfig, Gateways};
-use user_service::domain::{Delivery, MailError, Mailer, OutgoingEmail, RenewalPolicy};
+use user_service::domain::{
+    ClaimedEmail, Delivery, MailError, Mailer, OutgoingEmail, RenewalPolicy,
+};
 use user_service::usecase::{EmailDispatchSettings, EmailQueueHealth, EnqueueOutcome};
 use uuid::Uuid;
 
@@ -48,6 +50,13 @@ async fn spawn_app() -> TestApp {
 }
 
 async fn spawn_app_with_mailer(mailer: Arc<dyn Mailer>) -> TestApp {
+    spawn_app_with_dispatch(mailer, EmailDispatchSettings::default()).await
+}
+
+async fn spawn_app_with_dispatch(
+    mailer: Arc<dyn Mailer>,
+    email_dispatch: EmailDispatchSettings,
+) -> TestApp {
     let db = new_database().await;
     let payment = ScriptedPayment::approving();
     let email = ScriptedEmail::new();
@@ -58,7 +67,7 @@ async fn spawn_app_with_mailer(mailer: Arc<dyn Mailer>) -> TestApp {
             jwt_issuer: JWT_ISSUER.to_string(),
             renewal_policy: RenewalPolicy::default(),
             admin_user_ids: HashSet::from([ADMIN_ID]),
-            email_dispatch: EmailDispatchSettings::default(),
+            email_dispatch,
         },
         Gateways {
             payment: payment.clone(),
@@ -1513,4 +1522,71 @@ async fn without_smtp_host_a_queued_email_is_logged_and_marked_skipped() {
         (stored.status.as_str(), stored.attempts, stored.sent),
         ("skipped", 1, false)
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn one_pass_keeps_claiming_while_batches_come_back_full() {
+    let mailer = Arc::new(ScriptedMailer::default());
+    let app = spawn_app_with_dispatch(
+        mailer.clone(),
+        EmailDispatchSettings {
+            batch: 2,
+            ..EmailDispatchSettings::default()
+        },
+    )
+    .await;
+    let holder = app.api.signup().await;
+    let mut ids = Vec::new();
+    for _ in 0..5 {
+        ids.push(app.queue_email(holder.id, 0, 0).await);
+    }
+
+    assert_eq!(app.dispatch().await, 5);
+
+    for id in ids {
+        assert_eq!(app.stored_email(id).await.status, "sent");
+    }
+    assert_eq!(mailer.sent().len(), 5);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_claimant_whose_lease_expired_cannot_overwrite_the_newer_claim() {
+    let mailer = Arc::new(ScriptedMailer::default());
+    let app = spawn_app_with_mailer(mailer.clone()).await;
+    let holder = app.api.signup().await;
+    let id = app.queue_email(holder.id, 0, 0).await;
+    let stale = app.app.dispatch_emails.claim().await.unwrap().remove(0);
+    assert_eq!(stale.attempts, 1);
+    sqlx::query(
+        "UPDATE email_notifications \
+         SET attempts = attempts + 1, next_attempt_at = now() + interval '600 seconds' \
+         WHERE id = $1",
+    )
+    .bind(id)
+    .execute(&app.db.pool)
+    .await
+    .unwrap();
+
+    mailer.then(Err(MailError::Transient("smtp_421".into())));
+    mailer.then(Err(MailError::Permanent("smtp_550".into())));
+    app.app.dispatch_emails.deliver(&stale).await.unwrap();
+    app.app.dispatch_emails.deliver(&stale).await.unwrap();
+
+    let untouched = app.stored_email(id).await;
+    assert_eq!(
+        (untouched.status.as_str(), untouched.attempts),
+        ("pending", 2)
+    );
+    assert_eq!(untouched.last_error, None);
+    assert!(untouched.due_in_secs > 590.0, "{untouched:?}");
+
+    let current = ClaimedEmail {
+        attempts: 2,
+        ..stale.clone()
+    };
+    app.app.dispatch_emails.deliver(&current).await.unwrap();
+    let sent = app.stored_email(id).await;
+    assert_eq!((sent.status.as_str(), sent.sent), ("sent", true));
 }

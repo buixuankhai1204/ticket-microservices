@@ -355,20 +355,26 @@ pub trait EmailNotificationRepository: Send + Sync {
         lease: Duration,
     ) -> Result<Vec<ClaimedEmail>, UserError>;
 
-    async fn mark_sent(&self, tx: &mut Tx, id: Uuid) -> Result<bool, UserError>;
+    async fn mark_sent(&self, tx: &mut Tx, id: Uuid, attempts: i32) -> Result<bool, UserError>;
 
-    async fn mark_skipped(&self, tx: &mut Tx, id: Uuid) -> Result<bool, UserError>;
+    async fn mark_skipped(&self, tx: &mut Tx, id: Uuid, attempts: i32) -> Result<bool, UserError>;
 
     async fn reschedule(
         &self,
         tx: &mut Tx,
         id: Uuid,
+        attempts: i32,
         next_attempt_at: DateTime<Utc>,
         last_error: &str,
     ) -> Result<bool, UserError>;
 
-    async fn mark_failed(&self, tx: &mut Tx, id: Uuid, last_error: &str)
-        -> Result<bool, UserError>;
+    async fn mark_failed(
+        &self,
+        tx: &mut Tx,
+        id: Uuid,
+        attempts: i32,
+        last_error: &str,
+    ) -> Result<bool, UserError>;
 
     async fn count_overdue(&self, tx: &mut Tx, overdue_after: Duration) -> Result<i64, UserError>;
 
