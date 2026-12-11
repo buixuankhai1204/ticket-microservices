@@ -499,8 +499,10 @@ impl BookingRepository for PostgresBookingRepository {
             "SELECT status, discount_status, checked_in_at IS NOT NULL AS checked_in, \
              count(*) AS bookings, \
              COALESCE(sum(cardinality(seat_ids)), 0)::BIGINT AS seats, \
-             LEAST(sum(subtotal_minor), 9223372036854775807)::BIGINT AS subtotal_minor, \
-             LEAST(sum(discount_minor), 9223372036854775807)::BIGINT AS discount_minor \
+             (CASE WHEN sum(subtotal_minor) > 9223372036854775807 THEN 9223372036854775807 \
+              ELSE sum(subtotal_minor) END)::BIGINT AS subtotal_minor, \
+             (CASE WHEN sum(discount_minor) > 9223372036854775807 THEN 9223372036854775807 \
+              ELSE sum(discount_minor) END)::BIGINT AS discount_minor \
              FROM bookings WHERE event_id = $1 \
              GROUP BY status, discount_status, checked_in_at IS NOT NULL",
         )
