@@ -1,5 +1,7 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
+use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
@@ -7,16 +9,19 @@ use jsonwebtoken::DecodingKey;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::domain::{BookingError, Pagination, DEFAULT_LIMIT};
+use crate::domain::{BookingError, BookingFilter, Pagination, DEFAULT_LIMIT};
 use crate::platform::db::DbPool;
 use crate::usecase::{
-    CancelOwnBookingUseCase, ConfirmBookingUseCase, CreateBookingInput, CreateBookingUseCase,
-    GetBookingUseCase, ListBookingsUseCase, RequestDiscountUseCase, WithdrawDiscountUseCase,
+    AdminGetBookingUseCase, AdminListBookingsUseCase, CancelOwnBookingUseCase,
+    ConfirmBookingUseCase, CreateBookingInput, CreateBookingUseCase, GetBookingUseCase,
+    ListBookingsUseCase, RequestDiscountUseCase, SummarizeEventBookingsUseCase,
+    WithdrawDiscountUseCase,
 };
 
-use super::auth::AuthUser;
+use super::auth::{AdminUser, AuthUser};
 use super::dto::{
-    BookingResponse, CreateBookingRequest, ErrorResponse, PaginatedBookingsResponse,
+    AdminBookingResponse, BookingResponse, BookingSummaryResponse, CreateBookingRequest,
+    ErrorResponse, PaginatedAdminBookingsResponse, PaginatedBookingsResponse,
     RequestDiscountRequest,
 };
 
@@ -28,9 +33,13 @@ pub struct AppState {
     pub create_booking: CreateBookingUseCase,
     pub request_discount: RequestDiscountUseCase,
     pub withdraw_discount: WithdrawDiscountUseCase,
+    pub admin_list_bookings: AdminListBookingsUseCase,
+    pub admin_get_booking: AdminGetBookingUseCase,
+    pub summarize_event_bookings: SummarizeEventBookingsUseCase,
     pub db_pool: DbPool,
     pub jwt_decoding_key: DecodingKey,
     pub jwt_issuer: String,
+    pub admin_user_ids: HashSet<Uuid>,
 }
 
 fn map_error(err: BookingError) -> (StatusCode, Json<ErrorResponse>) {
@@ -40,7 +49,8 @@ fn map_error(err: BookingError) -> (StatusCode, Json<ErrorResponse>) {
         | BookingError::DuplicateSeats
         | BookingError::TooManySeats(_)
         | BookingError::InvalidStars
-        | BookingError::InvalidPagination => StatusCode::BAD_REQUEST,
+        | BookingError::InvalidPagination
+        | BookingError::InvalidStatusFilter(_) => StatusCode::BAD_REQUEST,
         BookingError::AlreadyTerminal
         | BookingError::NotAwaitingConfirmation
         | BookingError::HoldExpired
@@ -281,6 +291,149 @@ pub async fn list_bookings(
         &pagination,
         total,
     )))
+}
+
+fn bad_query(rejection: QueryRejection) -> (StatusCode, Json<ErrorResponse>) {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(ErrorResponse {
+            error: rejection.body_text(),
+        }),
+    )
+}
+
+fn bad_path(rejection: PathRejection) -> (StatusCode, Json<ErrorResponse>) {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(ErrorResponse {
+            error: rejection.body_text(),
+        }),
+    )
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AdminListBookingsParams {
+    pub event_id: Option<Uuid>,
+    pub user_id: Option<Uuid>,
+    pub status: Option<String>,
+    pub checked_in: Option<bool>,
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/bookings",
+    params(
+        ("event_id" = Option<Uuid>, Query, description = "Only bookings for this event"),
+        ("user_id" = Option<Uuid>, Query, description = "Only bookings of this user"),
+        ("status" = Option<String>, Query, description = "pending, held, confirmed or cancelled"),
+        ("checked_in" = Option<bool>, Query, description = "Only checked-in (true) or not checked-in (false) bookings"),
+        ("limit" = Option<i64>, Query, description = "Page size, default 20, max 100"),
+        ("offset" = Option<i64>, Query, description = "Rows to skip, default 0"),
+    ),
+    responses(
+        (status = 200, description = "Page of every user's bookings, newest first", body = PaginatedAdminBookingsResponse),
+        (status = 400, description = "Invalid filter or pagination parameters", body = ErrorResponse),
+        (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
+        (status = 403, description = "Caller is not listed in BOOKING_ADMIN_USER_IDS", body = ErrorResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn admin_list_bookings(
+    _admin: AdminUser,
+    State(state): State<Arc<AppState>>,
+    params: Result<Query<AdminListBookingsParams>, QueryRejection>,
+) -> Result<Json<PaginatedAdminBookingsResponse>, (StatusCode, Json<ErrorResponse>)> {
+    let Query(params) = params.map_err(bad_query)?;
+    let pagination = Pagination::new(
+        params.limit.unwrap_or(DEFAULT_LIMIT),
+        params.offset.unwrap_or(0),
+    )
+    .map_err(map_error)?;
+    let filter = BookingFilter {
+        event_id: params.event_id,
+        user_id: params.user_id,
+        status: BookingFilter::status_from(params.status.as_deref()).map_err(map_error)?,
+        checked_in: params.checked_in,
+    };
+
+    let (bookings, total) = state
+        .admin_list_bookings
+        .execute(filter, pagination)
+        .await
+        .map_err(map_error)?;
+
+    Ok(Json(PaginatedAdminBookingsResponse::new(
+        &bookings,
+        &pagination,
+        total,
+    )))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BookingSummaryParams {
+    pub event_id: Uuid,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/bookings/summary",
+    params(
+        ("event_id" = Uuid, Query, description = "The event to summarise"),
+    ),
+    responses(
+        (status = 200, description = "Booking counts by status and the value of the event's confirmed bookings", body = BookingSummaryResponse),
+        (status = 400, description = "Missing or invalid event_id", body = ErrorResponse),
+        (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
+        (status = 403, description = "Caller is not listed in BOOKING_ADMIN_USER_IDS", body = ErrorResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn admin_booking_summary(
+    _admin: AdminUser,
+    State(state): State<Arc<AppState>>,
+    params: Result<Query<BookingSummaryParams>, QueryRejection>,
+) -> Result<Json<BookingSummaryResponse>, (StatusCode, Json<ErrorResponse>)> {
+    let Query(params) = params.map_err(bad_query)?;
+    let summary = state
+        .summarize_event_bookings
+        .execute(params.event_id)
+        .await
+        .map_err(map_error)?;
+    Ok(Json(BookingSummaryResponse::from(&summary)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/bookings/{id}",
+    params(
+        ("id" = Uuid, Path, description = "Booking ID"),
+    ),
+    responses(
+        (status = 200, description = "Any user's booking with its cancel and check-in details", body = AdminBookingResponse),
+        (status = 400, description = "The id is not a UUID", body = ErrorResponse),
+        (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
+        (status = 403, description = "Caller is not listed in BOOKING_ADMIN_USER_IDS", body = ErrorResponse),
+        (status = 404, description = "Booking not found", body = ErrorResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn admin_get_booking(
+    _admin: AdminUser,
+    State(state): State<Arc<AppState>>,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<Json<AdminBookingResponse>, (StatusCode, Json<ErrorResponse>)> {
+    let Path(id) = id.map_err(bad_path)?;
+    let booking = state
+        .admin_get_booking
+        .execute(id)
+        .await
+        .map_err(map_error)?;
+    Ok(Json(AdminBookingResponse::from(&booking)))
 }
 
 pub async fn healthz() -> StatusCode {

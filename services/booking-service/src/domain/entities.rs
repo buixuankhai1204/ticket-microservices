@@ -37,6 +37,14 @@ impl BookingStatus {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AdminRecord {
+    pub cancelled_by: Option<Uuid>,
+    pub cancel_note: Option<String>,
+    pub checked_in_at: Option<DateTime<Utc>>,
+    pub checked_in_by: Option<Uuid>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Booking {
     pub id: Uuid,
@@ -48,6 +56,7 @@ pub struct Booking {
     pub hold_expires_at: Option<DateTime<Utc>>,
     pub subtotal_minor: Option<i64>,
     pub discount: Option<Discount>,
+    pub admin: AdminRecord,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -82,6 +91,7 @@ impl Booking {
             hold_expires_at: None,
             subtotal_minor: None,
             discount: None,
+            admin: AdminRecord::default(),
             created_at: now,
             updated_at: now,
         })
@@ -98,6 +108,7 @@ impl Booking {
         hold_expires_at: Option<DateTime<Utc>>,
         subtotal_minor: Option<i64>,
         discount: Option<Discount>,
+        admin: AdminRecord,
         created_at: DateTime<Utc>,
         updated_at: DateTime<Utc>,
     ) -> Self {
@@ -111,6 +122,7 @@ impl Booking {
             hold_expires_at,
             subtotal_minor,
             discount,
+            admin,
             created_at,
             updated_at,
         }

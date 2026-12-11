@@ -19,6 +19,8 @@ var (
 
 	ErrInvalidSeatFilter = errors.New("invalid seat filter")
 
+	ErrInvalidEventFilter = errors.New("invalid event filter")
+
 	ErrEventRequiresSeats = errors.New("event requires at least one seat")
 
 	ErrInvalidLayout = errors.New("invalid seat layout")

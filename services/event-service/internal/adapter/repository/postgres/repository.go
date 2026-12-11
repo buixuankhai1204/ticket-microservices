@@ -49,11 +49,20 @@ func scanEvent(row rowScanner) (domain.Event, error) {
 	return e, err
 }
 
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
 func eventPredicate(f domain.EventFilter) (string, []any) {
 	conditions := []string{"TRUE"}
 	var args []any
 	if f.UpcomingOnly {
 		conditions = append(conditions, "ends_at > now()")
+	}
+	if f.PastOnly {
+		conditions = append(conditions, "ends_at <= now()")
+	}
+	if f.NameContains != "" {
+		args = append(args, likeEscaper.Replace(f.NameContains))
+		conditions = append(conditions, fmt.Sprintf(`name ILIKE '%%' || $%d || '%%' ESCAPE '\'`, len(args)))
 	}
 	if len(f.Statuses) > 0 {
 		statuses := make([]string, 0, len(f.Statuses))
@@ -423,6 +432,126 @@ func (r *Repository) MarkEventProcessed(ctx context.Context, tx pgx.Tx, eventID 
 		return false, &domain.RepositoryError{Err: fmt.Errorf("mark processed_events: %w", err)}
 	}
 	return tag.RowsAffected() == 0, nil
+}
+
+func (r *Repository) ListAdminEvents(ctx context.Context, tx pgx.Tx, f domain.EventFilter, p domain.Pagination) ([]domain.AdminEvent, int, error) {
+	events, total, err := r.ListEvents(ctx, tx, f, p)
+	if err != nil || len(events) == 0 {
+		return nil, total, err
+	}
+
+	ids := make([]uuid.UUID, len(events))
+	page := make([]domain.AdminEvent, len(events))
+	counts := make(map[uuid.UUID]*domain.SeatCounts, len(events))
+	for i, e := range events {
+		ids[i] = e.ID
+		page[i] = domain.AdminEvent{Event: e}
+		counts[e.ID] = &page[i].Seats
+	}
+
+	rows, err := tx.Query(ctx,
+		`SELECT event_id, status, count(*) FROM seats WHERE event_id = ANY($1) GROUP BY 1, 2`, ids)
+	if err != nil {
+		return nil, 0, &domain.RepositoryError{Err: fmt.Errorf("count seats by event: %w", err)}
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var g domain.SeatGroup
+		if err := rows.Scan(&g.EventID, &g.Status, &g.Seats); err != nil {
+			return nil, 0, &domain.RepositoryError{Err: fmt.Errorf("scan seat count: %w", err)}
+		}
+		counts[g.EventID].Add(g.Status, g.Seats)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, &domain.RepositoryError{Err: fmt.Errorf("iterate seat counts: %w", err)}
+	}
+
+	return page, total, nil
+}
+
+func (r *Repository) SummarizeEvent(ctx context.Context, tx pgx.Tx, eventID uuid.UUID) ([]domain.SeatGroup, error) {
+	if err := requireEvent(ctx, tx, eventID); err != nil {
+		return nil, err
+	}
+
+	const query = `
+		SELECT section, status, count(*), LEAST(sum(price_minor), 9223372036854775807)::bigint
+		FROM seats
+		WHERE event_id = $1
+		GROUP BY section, status
+		ORDER BY section, status`
+
+	rows, err := tx.Query(ctx, query, eventID)
+	if err != nil {
+		return nil, &domain.RepositoryError{Err: fmt.Errorf("summarize seats: %w", err)}
+	}
+	defer rows.Close()
+
+	var groups []domain.SeatGroup
+	for rows.Next() {
+		g := domain.SeatGroup{EventID: eventID}
+		if err := rows.Scan(&g.Section, &g.Status, &g.Seats, &g.ValueMinor); err != nil {
+			return nil, &domain.RepositoryError{Err: fmt.Errorf("scan seat summary: %w", err)}
+		}
+		groups = append(groups, g)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, &domain.RepositoryError{Err: fmt.Errorf("iterate seat summary: %w", err)}
+	}
+
+	return groups, nil
+}
+
+func (r *Repository) ListEventChanges(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, p domain.Pagination) ([]domain.EventChange, int, error) {
+	if err := requireEvent(ctx, tx, eventID); err != nil {
+		return nil, 0, err
+	}
+
+	var total int
+	if err := tx.QueryRow(ctx,
+		`SELECT COUNT(*) FROM event_changes WHERE event_id = $1`, eventID,
+	).Scan(&total); err != nil {
+		return nil, 0, &domain.RepositoryError{Err: fmt.Errorf("count event_changes: %w", err)}
+	}
+
+	const query = `
+		SELECT id, event_id, actor_id, action, from_status, to_status, reason, changed_fields, occurred_at
+		FROM event_changes
+		WHERE event_id = $1
+		ORDER BY occurred_at DESC, id DESC
+		LIMIT $2 OFFSET $3`
+
+	rows, err := tx.Query(ctx, query, eventID, p.Limit, p.Offset)
+	if err != nil {
+		return nil, 0, &domain.RepositoryError{Err: fmt.Errorf("query event_changes: %w", err)}
+	}
+	defer rows.Close()
+
+	var changes []domain.EventChange
+	for rows.Next() {
+		var c domain.EventChange
+		var action string
+		var from, to *string
+		if err := rows.Scan(&c.ID, &c.EventID, &c.ActorID, &action, &from, &to, &c.Reason, &c.ChangedFields, &c.OccurredAt); err != nil {
+			return nil, 0, &domain.RepositoryError{Err: fmt.Errorf("scan event_change: %w", err)}
+		}
+		c.Action, c.FromStatus, c.ToStatus = domain.EventChangeAction(action), statusOf(from), statusOf(to)
+		changes = append(changes, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, &domain.RepositoryError{Err: fmt.Errorf("iterate event_changes: %w", err)}
+	}
+
+	return changes, total, nil
+}
+
+func statusOf(text *string) *domain.EventStatus {
+	if text == nil {
+		return nil
+	}
+	status := domain.EventStatus(*text)
+	return &status
 }
 
 func (r *Repository) GetEventForKeyShare(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Event, error) {

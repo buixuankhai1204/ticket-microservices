@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::domain::{Booking, Discount, Pagination};
+use crate::domain::{Booking, BookingSummary, Discount, Pagination};
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateBookingRequest {
@@ -100,6 +100,91 @@ impl PaginatedBookingsResponse {
                 total,
                 has_more,
             },
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdminBookingResponse {
+    #[serde(flatten)]
+    pub booking: BookingResponse,
+    pub cancelled_by: Option<Uuid>,
+    pub cancel_note: Option<String>,
+    pub checked_in_at: Option<DateTime<Utc>>,
+    pub checked_in_by: Option<Uuid>,
+}
+
+impl From<&Booking> for AdminBookingResponse {
+    fn from(booking: &Booking) -> Self {
+        Self {
+            booking: BookingResponse::from(booking),
+            cancelled_by: booking.admin.cancelled_by,
+            cancel_note: booking.admin.cancel_note.clone(),
+            checked_in_at: booking.admin.checked_in_at,
+            checked_in_by: booking.admin.checked_in_by,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PaginatedAdminBookingsResponse {
+    pub data: Vec<AdminBookingResponse>,
+    pub pagination: PaginationMeta,
+}
+
+impl PaginatedAdminBookingsResponse {
+    pub fn new(bookings: &[Booking], pagination: &Pagination, total: i64) -> Self {
+        let data: Vec<AdminBookingResponse> =
+            bookings.iter().map(AdminBookingResponse::from).collect();
+        let has_more = pagination.has_more(data.len(), total);
+        Self {
+            data,
+            pagination: PaginationMeta {
+                limit: pagination.limit,
+                offset: pagination.offset,
+                total,
+                has_more,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StatusCountsResponse {
+    pub pending: i64,
+    pub held: i64,
+    pub confirmed: i64,
+    pub cancelled: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct BookingSummaryResponse {
+    pub by_status: StatusCountsResponse,
+    pub confirmed_seats: i64,
+    pub ticket_value_minor: i64,
+    pub discount_minor: i64,
+    pub net_minor: i64,
+    pub checked_in_bookings: i64,
+    pub checked_in_seats: i64,
+    pub open_bookings: i64,
+}
+
+impl From<&BookingSummary> for BookingSummaryResponse {
+    fn from(summary: &BookingSummary) -> Self {
+        Self {
+            by_status: StatusCountsResponse {
+                pending: summary.by_status.pending,
+                held: summary.by_status.held,
+                confirmed: summary.by_status.confirmed,
+                cancelled: summary.by_status.cancelled,
+            },
+            confirmed_seats: summary.confirmed_seats,
+            ticket_value_minor: summary.ticket_value_minor,
+            discount_minor: summary.discount_minor,
+            net_minor: summary.net_minor(),
+            checked_in_bookings: summary.checked_in_bookings,
+            checked_in_seats: summary.checked_in_seats,
+            open_bookings: summary.open_bookings(),
         }
     }
 }

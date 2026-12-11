@@ -43,9 +43,15 @@ func New(pool *pgxpool.Pool, cfg config.Config, log logger.Logger) *App {
 	reportStaleHolds := usecase.NewReportStaleHoldsUseCase(pool, repo, cfg.SeatHoldTimeoutSecs)
 
 	handler := httpadapter.NewHandler(listEvents, getEvent, listEventSeats, listEventSections, createNewEvent)
+	adminEvents := httpadapter.NewAdminEventsHandler(
+		usecase.NewListAdminEventsUseCase(pool, repo),
+		usecase.NewGetAdminEventUseCase(pool, repo),
+		usecase.NewGetEventSummaryUseCase(pool, repo),
+		usecase.NewListEventHistoryUseCase(pool, repo),
+	)
 	health := httpadapter.NewHealthHandler(pool)
 	adminAuth := httpadapter.NewAdminAuth(cfg.JWTPublicKey, cfg.JWTIssuer, cfg.EventAdminUserIDs)
-	router := httpadapter.NewRouter(handler, health, adminAuth,
+	router := httpadapter.NewRouter(handler, adminEvents, health, adminAuth,
 		httpadapter.RequestID(),
 		httpadapter.AccessLog(log),
 		httpadapter.Metrics(),

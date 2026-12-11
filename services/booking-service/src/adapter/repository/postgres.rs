@@ -1,10 +1,11 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, Postgres, QueryBuilder};
 use uuid::Uuid;
 
 use crate::domain::{
-    Booking, BookingError, BookingStatus, Discount, DiscountStatus, DomainEvent, Pagination,
+    AdminRecord, Booking, BookingError, BookingFilter, BookingStatus, BookingTally, Discount,
+    DiscountStatus, DomainEvent, Pagination,
 };
 use crate::platform::port::{database_error, BookingRepository, Tx};
 
@@ -17,15 +18,19 @@ impl PostgresBookingRepository {
     }
 }
 
+macro_rules! booking_columns {
+    () => {
+        "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, \
+         subtotal_minor, discount_request_id, discount_status, discount_stars, \
+         discount_percent, discount_minor, discount_reason, cancelled_by, cancel_note, \
+         checked_in_at, checked_in_by, created_at, updated_at \
+         FROM bookings "
+    };
+}
+
 macro_rules! select_bookings {
     ($clauses:literal) => {
-        concat!(
-            "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, \
-             subtotal_minor, discount_request_id, discount_status, discount_stars, \
-             discount_percent, discount_minor, discount_reason, created_at, updated_at \
-             FROM bookings ",
-            $clauses
-        )
+        concat!(booking_columns!(), $clauses)
     };
 }
 
@@ -45,6 +50,10 @@ struct BookingRow {
     discount_percent: Option<i32>,
     discount_minor: Option<i64>,
     discount_reason: Option<String>,
+    cancelled_by: Option<Uuid>,
+    cancel_note: Option<String>,
+    checked_in_at: Option<DateTime<Utc>>,
+    checked_in_by: Option<Uuid>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -84,9 +93,68 @@ impl TryFrom<BookingRow> for Booking {
             row.hold_expires_at,
             row.subtotal_minor,
             discount,
+            AdminRecord {
+                cancelled_by: row.cancelled_by,
+                cancel_note: row.cancel_note,
+                checked_in_at: row.checked_in_at,
+                checked_in_by: row.checked_in_by,
+            },
             row.created_at,
             row.updated_at,
         ))
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct TallyRow {
+    status: String,
+    discount_status: Option<String>,
+    checked_in: bool,
+    bookings: i64,
+    seats: i64,
+    subtotal_minor: Option<i64>,
+    discount_minor: Option<i64>,
+}
+
+impl TryFrom<TallyRow> for BookingTally {
+    type Error = BookingError;
+
+    fn try_from(row: TallyRow) -> Result<Self, Self::Error> {
+        Ok(BookingTally {
+            status: BookingStatus::parse(&row.status)?,
+            discount_status: row
+                .discount_status
+                .as_deref()
+                .map(DiscountStatus::parse)
+                .transpose()?,
+            checked_in: row.checked_in,
+            bookings: row.bookings,
+            seats: row.seats,
+            subtotal_minor: row.subtotal_minor,
+            discount_minor: row.discount_minor,
+        })
+    }
+}
+
+fn push_filter(query: &mut QueryBuilder<'_, Postgres>, filter: BookingFilter) {
+    query.push("WHERE TRUE");
+    if let Some(event_id) = filter.event_id {
+        query.push(" AND event_id = ").push_bind(event_id);
+    }
+    if let Some(user_id) = filter.user_id {
+        query.push(" AND user_id = ").push_bind(user_id);
+    }
+    if let Some(status) = filter.status {
+        query.push(" AND status = ").push_bind(status.as_str());
+    }
+    match filter.checked_in {
+        Some(true) => {
+            query.push(" AND checked_in_at IS NOT NULL");
+        }
+        Some(false) => {
+            query.push(" AND checked_in_at IS NULL");
+        }
+        None => {}
     }
 }
 
@@ -378,6 +446,72 @@ impl BookingRepository for PostgresBookingRepository {
             .map_err(database_error)?;
 
         Ok(())
+    }
+
+    async fn find_by_id(&self, tx: &mut Tx, id: Uuid) -> Result<Booking, BookingError> {
+        let conn = tx.conn();
+        self.fetch_booking(conn, select_bookings!("WHERE id = $1"), id)
+            .await
+    }
+
+    async fn list_filtered(
+        &self,
+        tx: &mut Tx,
+        filter: BookingFilter,
+        pagination: Pagination,
+    ) -> Result<(Vec<Booking>, i64), BookingError> {
+        let conn = tx.conn();
+        let mut count = QueryBuilder::<Postgres>::new("SELECT COUNT(*) FROM bookings ");
+        push_filter(&mut count, filter);
+        let total: i64 = count
+            .build_query_scalar()
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(database_error)?;
+
+        let mut page = QueryBuilder::<Postgres>::new(booking_columns!());
+        push_filter(&mut page, filter);
+        page.push(" ORDER BY created_at DESC, id DESC LIMIT ")
+            .push_bind(pagination.limit)
+            .push(" OFFSET ")
+            .push_bind(pagination.offset);
+        let rows = page
+            .build_query_as::<BookingRow>()
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(database_error)?;
+
+        let bookings = rows
+            .into_iter()
+            .map(Booking::try_from)
+            .collect::<Result<Vec<_>, _>>()?;
+
+        Ok((bookings, total))
+    }
+
+    async fn tally_for_event(
+        &self,
+        tx: &mut Tx,
+        event_id: Uuid,
+    ) -> Result<Vec<BookingTally>, BookingError> {
+        let conn = tx.conn();
+        let rows = sqlx::query_as::<_, TallyRow>(
+            "SELECT status, discount_status, checked_in_at IS NOT NULL AS checked_in, \
+             count(*) AS bookings, \
+             COALESCE(sum(cardinality(seat_ids)), 0)::BIGINT AS seats, \
+             (CASE WHEN sum(subtotal_minor) > 9223372036854775807 THEN 9223372036854775807 \
+              ELSE sum(subtotal_minor) END)::BIGINT AS subtotal_minor, \
+             (CASE WHEN sum(discount_minor) > 9223372036854775807 THEN 9223372036854775807 \
+              ELSE sum(discount_minor) END)::BIGINT AS discount_minor \
+             FROM bookings WHERE event_id = $1 \
+             GROUP BY status, discount_status, checked_in_at IS NOT NULL",
+        )
+        .bind(event_id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(database_error)?;
+
+        rows.into_iter().map(BookingTally::try_from).collect()
     }
 
     async fn record_event_closure(
