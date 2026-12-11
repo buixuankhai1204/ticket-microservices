@@ -1,7 +1,9 @@
 mod common;
 
-use std::collections::HashSet;
-use std::sync::Arc;
+use std::collections::{HashSet, VecDeque};
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
 
 use chrono::{Months, NaiveDate, Utc};
 use common::{
@@ -11,13 +13,18 @@ use common::{
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use serde::Serialize;
 use serde_json::{json, Value};
+use sqlx::PgPool;
 use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+use user_service::adapter::email::LogMailer;
 use user_service::adapter::http::build_router;
 use user_service::adapter::messaging::kafka::{HandlerError, Parsed, SagaHandler};
 use user_service::adapter::security::JwtKeys;
-use user_service::app::{run_renewal_batch, App, AppConfig, Gateways};
-use user_service::domain::RenewalPolicy;
-use user_service::usecase::EnqueueOutcome;
+use user_service::app::{run_email_dispatch_pass, run_renewal_batch, App, AppConfig, Gateways};
+use user_service::domain::{
+    ClaimedEmail, Delivery, MailError, Mailer, OutgoingEmail, RenewalPolicy,
+};
+use user_service::usecase::{EmailDispatchSettings, EmailQueueHealth, EnqueueOutcome};
 use uuid::Uuid;
 
 const JWT_ISSUER: &str = "component-test";
@@ -39,6 +46,17 @@ impl Drop for TestApp {
 }
 
 async fn spawn_app() -> TestApp {
+    spawn_app_with_mailer(Arc::new(LogMailer)).await
+}
+
+async fn spawn_app_with_mailer(mailer: Arc<dyn Mailer>) -> TestApp {
+    spawn_app_with_dispatch(mailer, EmailDispatchSettings::default()).await
+}
+
+async fn spawn_app_with_dispatch(
+    mailer: Arc<dyn Mailer>,
+    email_dispatch: EmailDispatchSettings,
+) -> TestApp {
     let db = new_database().await;
     let payment = ScriptedPayment::approving();
     let email = ScriptedEmail::new();
@@ -49,10 +67,12 @@ async fn spawn_app() -> TestApp {
             jwt_issuer: JWT_ISSUER.to_string(),
             renewal_policy: RenewalPolicy::default(),
             admin_user_ids: HashSet::from([ADMIN_ID]),
+            email_dispatch,
         },
         Gateways {
             payment: payment.clone(),
             email: email.clone(),
+            mailer,
         },
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1274,4 +1294,299 @@ async fn a_request_processed_after_its_withdrawal_deducts_nothing_and_a_foreign_
         .deliver("StarRedemptionWithdrawn", Uuid::new_v4(), &foreign)
         .await;
     assert!(matches!(refused, Err(HandlerError::Permanent(_))));
+}
+
+#[derive(Default)]
+struct ScriptedMailer {
+    results: Mutex<VecDeque<Result<Delivery, MailError>>>,
+    sent: Mutex<Vec<OutgoingEmail>>,
+    withdraw_while_sending: Mutex<Option<PgPool>>,
+}
+
+impl ScriptedMailer {
+    fn then(&self, result: Result<Delivery, MailError>) {
+        self.results.lock().unwrap().push_back(result);
+    }
+
+    fn sent(&self) -> Vec<OutgoingEmail> {
+        self.sent.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl Mailer for ScriptedMailer {
+    async fn send(&self, email: &OutgoingEmail) -> Result<Delivery, MailError> {
+        self.sent.lock().unwrap().push(email.clone());
+        let pool = self.withdraw_while_sending.lock().unwrap().clone();
+        if let Some(pool) = pool {
+            sqlx::query("UPDATE email_notifications SET status = 'withdrawn' WHERE id = $1")
+                .bind(email.id)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        self.results
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or(Ok(Delivery::Sent))
+    }
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct StoredEmail {
+    status: String,
+    attempts: i32,
+    last_error: Option<String>,
+    due_in_secs: f64,
+    sent: bool,
+}
+
+impl TestApp {
+    async fn queue_email(&self, user_id: Uuid, attempts: i32, due_in_secs: i64) -> Uuid {
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO email_notifications \
+             (id, user_id, ticketed_event_id, kind, source_event_id, payload, attempts, next_attempt_at) \
+             VALUES ($1, $2, $3, 'event_rescheduled', $4, $5, $6, now() + make_interval(secs => $7))",
+        )
+        .bind(id)
+        .bind(user_id)
+        .bind(Uuid::new_v4())
+        .bind(Uuid::new_v4())
+        .bind(json!({
+            "name": "Gala",
+            "venue": "Hall",
+            "old_starts_at": "2031-05-01T19:00:00Z",
+            "old_ends_at": "2031-05-01T22:00:00Z",
+            "new_starts_at": "2031-06-02T20:15:00Z",
+            "new_ends_at": "2031-06-02T23:00:00Z",
+        }))
+        .bind(attempts)
+        .bind(due_in_secs as f64)
+        .execute(&self.db.pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    async fn stored_email(&self, id: Uuid) -> StoredEmail {
+        sqlx::query_as(
+            "SELECT status, attempts, last_error, \
+             EXTRACT(EPOCH FROM next_attempt_at - now())::float8 AS due_in_secs, \
+             sent_at IS NOT NULL AS sent \
+             FROM email_notifications WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(&self.db.pool)
+        .await
+        .unwrap()
+    }
+
+    async fn make_email_due(&self, id: Uuid) {
+        sqlx::query("UPDATE email_notifications SET next_attempt_at = now() WHERE id = $1")
+            .bind(id)
+            .execute(&self.db.pool)
+            .await
+            .unwrap();
+    }
+
+    async fn dispatch(&self) -> usize {
+        run_email_dispatch_pass(&self.app.dispatch_emails, &CancellationToken::new()).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_failed_send_is_retried_after_a_minute_and_the_email_is_sent_on_the_next_due_pass() {
+    let mailer = Arc::new(ScriptedMailer::default());
+    let app = spawn_app_with_mailer(mailer.clone()).await;
+    let holder = app.api.signup().await;
+    let id = app.queue_email(holder.id, 0, 0).await;
+    mailer.then(Err(MailError::Transient("smtp_421".into())));
+
+    assert_eq!(app.dispatch().await, 1);
+    let after_failure = app.stored_email(id).await;
+    assert_eq!(
+        (after_failure.status.as_str(), after_failure.attempts),
+        ("pending", 1)
+    );
+    assert_eq!(after_failure.last_error.as_deref(), Some("smtp_421"));
+    assert!(
+        (50.0..=70.0).contains(&after_failure.due_in_secs),
+        "{after_failure:?}"
+    );
+    assert_eq!(app.dispatch().await, 0);
+
+    app.make_email_due(id).await;
+    assert_eq!(app.dispatch().await, 1);
+    let sent = app.stored_email(id).await;
+    assert_eq!(
+        (sent.status.as_str(), sent.attempts, sent.sent),
+        ("sent", 2, true)
+    );
+
+    let deliveries = mailer.sent();
+    assert_eq!(deliveries.len(), 2);
+    assert_eq!(deliveries[1].to, holder.email);
+    assert_eq!(deliveries[1].subject, "New dates for Gala");
+    assert!(deliveries[1]
+        .body
+        .contains("New dates: 2031-06-02 20:15 UTC to 2031-06-02 23:00 UTC"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_due_email_at_ten_attempts_is_failed_by_the_claim_while_one_still_sending_or_locked_is_left_alone(
+) {
+    let mailer = Arc::new(ScriptedMailer::default());
+    let app = spawn_app_with_mailer(mailer.clone()).await;
+    let holder = app.api.signup().await;
+    let exhausted = app.queue_email(holder.id, 10, -20 * 60).await;
+    let still_sending = app.queue_email(holder.id, 10, 600).await;
+    let refused = app.queue_email(holder.id, 0, 0).await;
+    let locked = app.queue_email(holder.id, 0, 0).await;
+    mailer.then(Err(MailError::Permanent(
+        "550 5.1.1 <someone@example.com> unknown".into(),
+    )));
+    assert_eq!(
+        app.app.dispatch_emails.health().await.unwrap(),
+        EmailQueueHealth {
+            overdue: 1,
+            failed: 0
+        }
+    );
+
+    let mut rival = app.db.pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM email_notifications WHERE id = $1 FOR UPDATE")
+        .bind(locked)
+        .execute(&mut *rival)
+        .await
+        .unwrap();
+    assert_eq!(app.dispatch().await, 1);
+    rival.rollback().await.unwrap();
+
+    let exhausted = app.stored_email(exhausted).await;
+    assert_eq!(
+        (exhausted.status.as_str(), exhausted.attempts),
+        ("failed", 10)
+    );
+    assert_eq!(exhausted.last_error.as_deref(), Some("attempts_exhausted"));
+    let still_sending = app.stored_email(still_sending).await;
+    assert_eq!(
+        (still_sending.status.as_str(), still_sending.attempts),
+        ("pending", 10)
+    );
+    let refused = app.stored_email(refused).await;
+    assert_eq!((refused.status.as_str(), refused.attempts), ("failed", 1));
+    assert_eq!(refused.last_error.as_deref(), Some("permanent_failure"));
+    let locked = app.stored_email(locked).await;
+    assert_eq!((locked.status.as_str(), locked.attempts), ("pending", 0));
+    assert_eq!(mailer.sent().len(), 1);
+    assert_eq!(
+        app.app.dispatch_emails.health().await.unwrap(),
+        EmailQueueHealth {
+            overdue: 0,
+            failed: 2
+        }
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn an_email_withdrawn_while_it_is_being_sent_stays_withdrawn() {
+    let mailer = Arc::new(ScriptedMailer::default());
+    let app = spawn_app_with_mailer(mailer.clone()).await;
+    *mailer.withdraw_while_sending.lock().unwrap() = Some(app.db.pool.clone());
+    let holder = app.api.signup().await;
+    let id = app.queue_email(holder.id, 0, 0).await;
+
+    assert_eq!(app.dispatch().await, 1);
+
+    let stored = app.stored_email(id).await;
+    assert_eq!((stored.status.as_str(), stored.sent), ("withdrawn", false));
+    assert_eq!(mailer.sent().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn without_smtp_host_a_queued_email_is_logged_and_marked_skipped() {
+    let app = spawn_app().await;
+    let holder = app.api.signup().await;
+    let id = app.queue_email(holder.id, 0, 0).await;
+
+    assert_eq!(app.dispatch().await, 1);
+
+    let stored = app.stored_email(id).await;
+    assert_eq!(
+        (stored.status.as_str(), stored.attempts, stored.sent),
+        ("skipped", 1, false)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn one_pass_keeps_claiming_while_batches_come_back_full() {
+    let mailer = Arc::new(ScriptedMailer::default());
+    let app = spawn_app_with_dispatch(
+        mailer.clone(),
+        EmailDispatchSettings {
+            batch: 2,
+            ..EmailDispatchSettings::default()
+        },
+    )
+    .await;
+    let holder = app.api.signup().await;
+    let mut ids = Vec::new();
+    for _ in 0..5 {
+        ids.push(app.queue_email(holder.id, 0, 0).await);
+    }
+
+    assert_eq!(app.dispatch().await, 5);
+
+    for id in ids {
+        assert_eq!(app.stored_email(id).await.status, "sent");
+    }
+    assert_eq!(mailer.sent().len(), 5);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_claimant_whose_lease_expired_cannot_overwrite_the_newer_claim() {
+    let mailer = Arc::new(ScriptedMailer::default());
+    let app = spawn_app_with_mailer(mailer.clone()).await;
+    let holder = app.api.signup().await;
+    let id = app.queue_email(holder.id, 0, 0).await;
+    let stale = app.app.dispatch_emails.claim().await.unwrap().remove(0);
+    assert_eq!(stale.attempts, 1);
+    sqlx::query(
+        "UPDATE email_notifications \
+         SET attempts = attempts + 1, next_attempt_at = now() + interval '600 seconds' \
+         WHERE id = $1",
+    )
+    .bind(id)
+    .execute(&app.db.pool)
+    .await
+    .unwrap();
+
+    mailer.then(Err(MailError::Transient("smtp_421".into())));
+    mailer.then(Err(MailError::Permanent("smtp_550".into())));
+    app.app.dispatch_emails.deliver(&stale).await.unwrap();
+    app.app.dispatch_emails.deliver(&stale).await.unwrap();
+
+    let untouched = app.stored_email(id).await;
+    assert_eq!(
+        (untouched.status.as_str(), untouched.attempts),
+        ("pending", 2)
+    );
+    assert_eq!(untouched.last_error, None);
+    assert!(untouched.due_in_secs > 590.0, "{untouched:?}");
+
+    let current = ClaimedEmail {
+        attempts: 2,
+        ..stale.clone()
+    };
+    app.app.dispatch_emails.deliver(&current).await.unwrap();
+    let sent = app.stored_email(id).await;
+    assert_eq!((sent.status.as_str(), sent.sent), ("sent", true));
 }

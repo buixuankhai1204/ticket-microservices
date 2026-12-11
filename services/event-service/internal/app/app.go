@@ -48,6 +48,8 @@ func New(pool *pgxpool.Pool, cfg config.Config, log logger.Logger) *App {
 		usecase.NewGetAdminEventUseCase(pool, repo),
 		usecase.NewGetEventSummaryUseCase(pool, repo),
 		usecase.NewListEventHistoryUseCase(pool, repo),
+		usecase.NewUpdateEventDetailsUseCase(pool, repo),
+		usecase.NewChangeEventStatusUseCase(pool, repo),
 	)
 	health := httpadapter.NewHealthHandler(pool)
 	adminAuth := httpadapter.NewAdminAuth(cfg.JWTPublicKey, cfg.JWTIssuer, cfg.EventAdminUserIDs)

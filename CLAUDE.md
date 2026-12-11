@@ -7,7 +7,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Four services exist besides `product-service`: `user-service` (Rust/axum — register, login, profile, list; publishes
 `UserCreated` + `UserLoggedIn` through the outbox; consumes `booking.events` in group `user-service-booking-events` to
 earn and revoke membership stars and to decide star redemptions, answering `StarsRedeemed` / `StarRedemptionRejected` on
-`membership.events` through the outbox), `event-service` (Go — events + seat reads,
+`membership.events` through the outbox; sends queued `email_notifications` through a `Mailer` port from a dispatcher loop
+that claims up to `EMAIL_DISPATCH_BATCH` (20) due emails every `EMAIL_DISPATCH_INTERVAL` (30 s) under an
+`EMAIL_CLAIM_LEASE_SECS` (600) lease, sends each outside any transaction, retries transient failures with backoff and
+gives up after 10 attempts; with no SMTP configured the log-only mailer logs the id and kind and marks the email
+`skipped`, and an address or body is never logged or stored in `last_error`), `event-service` (Go — events + seat reads,
 paginated; reserves seats for the saga), `booking-service` (Rust/axum — creates a pending
 booking, then holds or cancels it from `SeatReserved` / `SeatReservationFailed`, lets the owner
 confirm a held one within 10 minutes, reaps stale pending ones and expired holds, lets the owner cancel, caps one user at 10 seats per event, and lets the admins in `BOOKING_ADMIN_USER_IDS` list and read any booking and summarise an event's bookings), and `analytics-service` (Go — consumes `user.events` into read models). Each has
@@ -224,8 +228,10 @@ running stack. What is implemented today:
   `metrics-exporter-prometheus`, with a hand-rolled middleware rather than `axum-prometheus`;
   Node: the Prometheus client) —
   plus `db_pool_*` gauges and the invariant gauges `bookings_oversold_seats`,
-  `bookings_stuck_pending` and `bookings_open_for_cancelled_events` (`booking-service`) and
-  `seat_reservations_stuck_held` (`event-service`).
+  `bookings_stuck_pending` and `bookings_open_for_cancelled_events` (`booking-service`),
+  `seat_reservations_stuck_held` (`event-service`), and `email_notifications_overdue` (pending more
+  than 15 minutes past due) and `email_notifications_failed` (`user-service`, dashboard panels, no
+  alert).
 - **`kafka-exporter` and `blackbox-exporter`** report consumer-group lag, DLQ offsets and each
   Debezium connector's status. Prometheus + Grafana OSS run in the dev `docker-compose.yml` (config
   under `monitoring/`) with the provisioned "Service RED Metrics" dashboard and ten Grafana alert

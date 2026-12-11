@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -306,6 +307,85 @@ func TestOnlyAnOnSaleEventThatHasNotEndedTakesReservationsAndTheRefusalNamesTheS
 
 			if reason != tc.wantReason || refused != tc.wantRefuse {
 				t.Fatalf("got (%q, %v), want (%q, %v)", reason, refused, tc.wantReason, tc.wantRefuse)
+			}
+		})
+	}
+}
+
+func TestAnEventMovesOnlyAlongPublishPauseAndResumeBeforeItEnds(t *testing.T) {
+	start, end := window()
+	actions := []struct {
+		name  string
+		apply func(*domain.Event, time.Time) error
+		from  domain.EventStatus
+		to    domain.EventStatus
+	}{
+		{"publish", (*domain.Event).Publish, domain.EventDraft, domain.EventOnSale},
+		{"pause", (*domain.Event).Pause, domain.EventOnSale, domain.EventPaused},
+		{"resume", (*domain.Event).Resume, domain.EventPaused, domain.EventOnSale},
+	}
+	statuses := []domain.EventStatus{domain.EventDraft, domain.EventOnSale, domain.EventPaused, domain.EventCancelled}
+
+	for _, action := range actions {
+		for _, from := range statuses {
+			for _, ended := range []bool{false, true} {
+				now := start
+				if ended {
+					now = end
+				}
+				event := domain.Event{ID: uuid.New(), Name: "Gala", Venue: "Grand Hall", StartsAt: start, EndsAt: end, Status: from}
+
+				err := action.apply(&event, now)
+
+				if from == action.from && !ended {
+					if err != nil || event.Status != action.to || event.StatusChangedAt == nil || !event.StatusChangedAt.Equal(now) {
+						t.Fatalf("%s from %s = %v, %+v, want %s", action.name, from, err, event, action.to)
+					}
+					continue
+				}
+				if !errors.Is(err, domain.ErrInvalidTransition) || event.Status != from || event.StatusChangedAt != nil {
+					t.Fatalf("%s from %s ended=%v = %v, %+v, want ErrInvalidTransition and no change", action.name, from, ended, err, event)
+				}
+			}
+		}
+	}
+}
+
+func TestAnEditReportsTheFieldsItChangedAndIsRefusedForCancelledOrEndedEvents(t *testing.T) {
+	start, end := window()
+	later := end.Add(time.Hour)
+	tests := []struct {
+		name     string
+		status   domain.EventStatus
+		now      time.Time
+		evName   string
+		startsAt time.Time
+		endsAt   time.Time
+		want     []string
+		wantErr  error
+	}{
+		{"unchanged values change nothing", domain.EventOnSale, start, "Gala", start, end, []string{}, nil},
+		{"a new name is the only change", domain.EventDraft, start, "Gala Night", start, end, []string{"name"}, nil},
+		{"moving both dates reports both", domain.EventPaused, start, "Gala", start.Add(time.Hour), later, []string{"starts_at", "ends_at"}, nil},
+		{"ends_at at or before now is refused", domain.EventOnSale, end, "Gala", start, end, nil, domain.ErrInvalidEvent},
+		{"a blank name is refused", domain.EventOnSale, start, "  ", start, end, nil, domain.ErrInvalidEvent},
+		{"a cancelled event is not editable", domain.EventCancelled, start, "Gala", start, end, nil, domain.ErrEventNotEditable},
+		{"an ended event is not editable even with a later ends_at", domain.EventOnSale, end, "Gala", start, later, nil, domain.ErrEventNotEditable},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			event := domain.Event{ID: uuid.New(), Name: "Gala", Venue: "Grand Hall", StartsAt: start, EndsAt: end, Status: tc.status}
+
+			changed, err := event.UpdateDetails(tc.evName, "", "Grand Hall", tc.startsAt, tc.endsAt, tc.now)
+
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tc.wantErr)
+			}
+			if tc.wantErr == nil && !slices.Equal(changed, tc.want) {
+				t.Fatalf("changed = %v, want %v", changed, tc.want)
+			}
+			if tc.wantErr != nil && (event.Name != "Gala" || !event.EndsAt.Equal(end)) {
+				t.Fatalf("event changed to %+v on a refusal", event)
 			}
 		})
 	}

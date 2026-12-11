@@ -8,11 +8,32 @@ import (
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/event-service/internal/domain"
 )
 
+type UpdateEventRequest struct {
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Venue       string    `json:"venue"`
+	StartsAt    time.Time `json:"starts_at"`
+	EndsAt      time.Time `json:"ends_at"`
+}
+
 type AdminEventResponse struct {
 	Event           EventResponse `json:"event"`
 	Status          string        `json:"status" enums:"draft,on_sale,paused,cancelled"`
 	CancelReason    *string       `json:"cancel_reason" extensions:"x-nullable"`
 	StatusChangedAt *time.Time    `json:"status_changed_at" extensions:"x-nullable"`
+}
+
+type PublishedEventResponse struct {
+	ID     uuid.UUID `json:"id"`
+	Status string    `json:"status" enums:"on_sale"`
+}
+
+type EventStatusResponse struct {
+	Status string `json:"status" enums:"paused,on_sale"`
+}
+
+type UpdatedEventResponse struct {
+	Event EventResponse `json:"event"`
 }
 
 type SeatCountsResponse struct {

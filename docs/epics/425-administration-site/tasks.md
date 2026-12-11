@@ -18,8 +18,9 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 | T10 | Add the admin booking read API | booking-service | endpoint | T7 | 2 | M | security-reviewer, api-contract-reviewer, scalability-reviewer | #437 |
 | T11 | Cancel bookings for customers and check them in | booking-service | endpoint | T9, T10 | 4 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer | #438 |
 | T12a | Build the admin console shell | web | web | T4 | 4 | M | security-reviewer | #439 |
-| T12b | Build the admin events list | web | web | T12a | 5 | M | security-reviewer | #464 |
-| T12c | Build the admin overview | web | web | T12b | 6 | S | security-reviewer | #465 |
+| T12b1 | Add event-admin API, model and shared table primitives | web | web | T12a | 5 | S | security-reviewer | #464 |
+| T12b2 | Build the admin events list page | web | web | T12b1 | 5 | M | security-reviewer | #467 |
+| T12c | Build the admin overview | web | web | T12b2 | 6 | S | security-reviewer | #465 |
 | T13 | Build the event page with edit, publish, pause and resume | web | web | T5, T10, T12b | 6 | M | security-reviewer | #440 |
 | T14 | Build the bookings screen and cancelling a booking | web | web | T11, T13 | 7 | M | security-reviewer | #441 |
 | T15 | Build door check-in | web | web | T11, T13 | 7 | M | security-reviewer | #442 |
@@ -61,11 +62,12 @@ flowchart LR
     T9 --> T11
     T10 --> T11
     T4 --> T12a
-    T12a --> T12b
-    T12b --> T12c
+    T12a --> T12b1
+    T12b1 --> T12b2
+    T12b2 --> T12c
     T5 --> T13
     T10 --> T13
-    T12b --> T13
+    T12b2 --> T13
     T11 --> T14
     T13 --> T14
     T11 --> T15
@@ -271,22 +273,36 @@ flowchart LR
 - **Environment:** none
 - **Out of scope:** undoing a check-in or a cancel
 
-## T12 — Build the admin console shell, overview and events list
+## T12b1 — Add event-admin API, model and shared table primitives
 
-- **Goal:** Admins work in a sidebar console with an overview and a searchable events list.
-- **Requirements:** R29, R30, R31, R38
+- **Goal:** Provide the event list API/model and reusable table/progress primitives needed by the events page.
+- **Requirements:** R31, R38
 - **Diagram steps:** D9.1–D9.4
-- **Skill:** none
-- **Files:** `web/src/app/pages/admin/{AdminLayout,OverviewPage,EventsPage}.tsx`, `web/src/app/pages/admin/sections.ts`, `web/src/app/routes.tsx`, `web/src/features/event-admin/{api,components,model}/`, `web/src/shared/ui/{StatCard,ProgressBar,Breadcrumbs}.tsx`, `web/src/shared/ui/Table.tsx`, tests next to them and in `web/src/app/`
+- **Skill:** `/react`
+- **Files:** `web/src/features/event-admin/{api,model}/`, `web/src/shared/ui/{Table,ProgressBar}.tsx`, tests next to them
 - **Done when:**
-  - [ ] the shell follows design, UI design: grouped sidebar with `aria-current`, breadcrumbs, "View site", the menu below 768 px with focus trapped and `Escape`
-  - [ ] the existing product, stock, user, analytics and new-event screens render inside the shell unchanged
-  - [ ] the overview shows counts per status (list totals), the next seven days' events with sell-through, and drafts and paused events as needing attention
-  - [ ] the events list has status tabs, search, sold-of-capacity bars and pagination in the URL, with loading, empty, error and `403` states
-  - [ ] vitest per R29, R30, R31 and a `403` case
+  - [ ] GET `/api/v1/admin/events` maps the paginated admin event response to typed event rows
+  - [ ] shared table loading/empty primitives and progress bars render the required states
+  - [ ] vitest covers response mapping and shared primitives
 - **Verify:** in `web/`: `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`, `npm run build`, `npm run check:bundle`
 - **Environment:** none
-- **Out of scope:** the event page (T13); bookings and check-in (T14, T15)
+- **Out of scope:** the EventsPage and URL/search state (T12b2)
+
+## T12b2 — Build the admin events list page
+
+- **Goal:** Admins browse and filter events with status tabs, search, sold/capacity bars and URL pagination.
+- **Requirements:** R31, R38
+- **Diagram steps:** D9.1–D9.4
+- **Skill:** `/react`
+- **Files:** `web/src/app/pages/admin/EventsPage.tsx`, `web/src/app/routes.tsx`, `web/src/features/event-admin/components/`, tests
+- **Done when:**
+  - [ ] the events list has status tabs, search and pagination in the URL
+  - [ ] sold-of-capacity bars use the T12b1 model
+  - [ ] loading, empty, error and 403 states are handled
+  - [ ] vitest covers R31 and the 403 case
+- **Verify:** in `web/`: `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`, `npm run build`, `npm run check:bundle`
+- **Environment:** none
+- **Out of scope:** the event detail page (T13); overview (T12c)
 
 ## T13 — Build the event page with edit, publish, pause and resume
 
@@ -469,6 +485,10 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
     contract pacts, the Kafka DLQ test, `docs/sagas/event-reschedule-emails.md` and CLAUDE.md.
     Steps D13.2–D13.3 and D13.5–D13.9. Reviewers: saga-consistency-reviewer, security-reviewer.
   - T18 depends on T20b. The T20 section above lists the work of both parts.
+- 2026-12-11, T12b split (NEEDS_SPLIT, about 537 changed lines). No requirement or diagram changes.
+  - **T12b1** (#464): event-admin API/model for `GET /api/v1/admin/events`, shared `Table` loading/empty primitives and `ProgressBar`, and Vitest coverage. R31 and R38.
+  - **T12b2** (TBD): the EventsPage, status tabs, search, URL pagination, events table integration, loading/empty/error/403 states and Vitest coverage. Depends on T12b1. R31 and R38. T12c and T13 depend on T12b2.
+
 - 2026-12-11, spec revised at the user's request: D14 draws the drain loop and the claim fence on
   result writes; D10.6 answers 404, as user-service already does; every task gained an
   Environment line (the per-ticket environment workflow, PR #460). Needs re-approval.

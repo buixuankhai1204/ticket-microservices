@@ -82,18 +82,35 @@ func initialStatus(requested EventStatus) (EventStatus, error) {
 	}
 }
 
-func NewEvent(name, description, venue string, startsAt, endsAt time.Time, status EventStatus) (*Event, error) {
+func validateEventDetails(name, description, venue string, startsAt, endsAt time.Time) error {
 	if strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > MaxEventNameLength {
-		return nil, ErrInvalidEvent
+		return ErrInvalidEvent
 	}
 	if strings.TrimSpace(venue) == "" || utf8.RuneCountInString(venue) > MaxVenueLength {
-		return nil, ErrInvalidEvent
+		return ErrInvalidEvent
 	}
 	if utf8.RuneCountInString(description) > MaxEventDescriptionLength {
-		return nil, ErrInvalidEvent
+		return ErrInvalidEvent
 	}
 	if !endsAt.After(startsAt) {
-		return nil, ErrInvalidEvent
+		return ErrInvalidEvent
+	}
+	return nil
+}
+
+func ValidateEventDetails(name, description, venue string, startsAt, endsAt, now time.Time) error {
+	if err := validateEventDetails(name, description, venue, startsAt, endsAt); err != nil {
+		return err
+	}
+	if !endsAt.After(now) {
+		return ErrInvalidEvent
+	}
+	return nil
+}
+
+func NewEvent(name, description, venue string, startsAt, endsAt time.Time, status EventStatus) (*Event, error) {
+	if err := validateEventDetails(name, description, venue, startsAt, endsAt); err != nil {
+		return nil, err
 	}
 	initial, err := initialStatus(status)
 	if err != nil {
@@ -111,9 +128,57 @@ func NewEvent(name, description, venue string, startsAt, endsAt time.Time, statu
 	}, nil
 }
 
+func (e *Event) UpdateDetails(name, description, venue string, startsAt, endsAt, now time.Time) ([]string, error) {
+	if err := ValidateEventDetails(name, description, venue, startsAt, endsAt, now); err != nil {
+		return nil, err
+	}
+	if e.Status == EventCancelled || e.HasEnded(now) {
+		return nil, ErrEventNotEditable
+	}
+
+	changed := []string{}
+	if e.Name != name {
+		changed = append(changed, "name")
+	}
+	if e.Description != description {
+		changed = append(changed, "description")
+	}
+	if e.Venue != venue {
+		changed = append(changed, "venue")
+	}
+	if !e.StartsAt.Equal(startsAt) {
+		changed = append(changed, "starts_at")
+	}
+	if !e.EndsAt.Equal(endsAt) {
+		changed = append(changed, "ends_at")
+	}
+
+	e.Name, e.Description, e.Venue, e.StartsAt, e.EndsAt = name, description, venue, startsAt, endsAt
+	return changed, nil
+}
+
+func (e *Event) Publish(now time.Time) error { return e.moveStatus(EventDraft, EventOnSale, now) }
+func (e *Event) Pause(now time.Time) error   { return e.moveStatus(EventOnSale, EventPaused, now) }
+func (e *Event) Resume(now time.Time) error  { return e.moveStatus(EventPaused, EventOnSale, now) }
+
+func (e *Event) moveStatus(from, to EventStatus, now time.Time) error {
+	if e.Status != from || e.HasEnded(now) {
+		return ErrInvalidTransition
+	}
+	e.Status = to
+	e.StatusChangedAt = &now
+	return nil
+}
+
 type EventChangeAction string
 
-const EventChangeCreated EventChangeAction = "created"
+const (
+	EventChangeCreated   EventChangeAction = "created"
+	EventChangeUpdated   EventChangeAction = "updated"
+	EventChangePublished EventChangeAction = "published"
+	EventChangePaused    EventChangeAction = "paused"
+	EventChangeResumed   EventChangeAction = "resumed"
+)
 
 type EventChange struct {
 	ID            uuid.UUID
@@ -137,6 +202,31 @@ func NewEventCreatedChange(e Event, actorID uuid.UUID) EventChange {
 		ToStatus:      &to,
 		ChangedFields: []string{},
 		OccurredAt:    e.CreatedAt,
+	}
+}
+
+func NewStatusChange(action EventChangeAction, e Event, actorID uuid.UUID, from EventStatus, now time.Time) EventChange {
+	to := e.Status
+	return EventChange{
+		ID:            uuid.New(),
+		EventID:       e.ID,
+		ActorID:       actorID,
+		Action:        action,
+		FromStatus:    &from,
+		ToStatus:      &to,
+		ChangedFields: []string{},
+		OccurredAt:    now,
+	}
+}
+
+func NewUpdatedChange(e Event, actorID uuid.UUID, changed []string, now time.Time) EventChange {
+	return EventChange{
+		ID:            uuid.New(),
+		EventID:       e.ID,
+		ActorID:       actorID,
+		Action:        EventChangeUpdated,
+		ChangedFields: changed,
+		OccurredAt:    now,
 	}
 }
 
