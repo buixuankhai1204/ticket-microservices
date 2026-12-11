@@ -23,10 +23,11 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 | T15 | Build door check-in | web | web | T11, T13 | 6 | M | security-reviewer | #442 |
 | T16 | Cancel events from the console and show event status to buyers | web | web | T6, T13 | 6 | M | security-reviewer | #443 |
 | T17 | Cover the admin workflow end to end | web | web | T14, T15, T16 | 7 | S | security-reviewer | #444 |
-| T18 | Publish EventRescheduled when an on-sale or paused event's dates change | event-service | saga-step | T5, T20 | 5 | S | saga-consistency-reviewer, concurrency-reviewer | #445 |
+| T18 | Publish EventRescheduled when an on-sale or paused event's dates change | event-service | saga-step | T5, T20b | 5 | S | saga-consistency-reviewer, concurrency-reviewer | #445 |
 | T19a | Add the email queue table, the email domain types and the log-only mailer | user-service | infra | — | 1 | S | migration-reviewer, security-reviewer | #446 |
 | T19b | Add the SMTP mailer | user-service | infra | T19a | 2 | M | security-reviewer | #451 |
-| T20 | Queue reschedule emails from EventRescheduled | user-service | consumer | T8, T19a | 3 | M | saga-consistency-reviewer, security-reviewer | #447 |
+| T20a | Queue and withdraw reschedule emails | user-service | consumer | T19a, T21 | 3 | M | concurrency-reviewer, security-reviewer | #447 |
+| T20b | Consume event.events in user-service | user-service | consumer | T8, T20a | 4 | M | saga-consistency-reviewer, security-reviewer | #461 |
 | T21 | Send queued emails with retry | user-service | job | T19a | 2 | M | concurrency-reviewer, security-reviewer, scalability-reviewer | #448 |
 
 Kinds: `migration`, `endpoint`, `saga-step`, `consumer`, `job`, `web`, `infra`, `docs`.
@@ -71,9 +72,11 @@ flowchart LR
     T15 --> T17
     T16 --> T17
     T5 --> T18
-    T20 --> T18
-    T8 --> T20
-    T19a --> T20
+    T20b --> T18
+    T19a --> T20a
+    T21 --> T20a
+    T20a --> T20b
+    T8 --> T20b
     T19a --> T21
     T19a --> T19b
 ```
@@ -93,6 +96,7 @@ flowchart LR
   - [ ] each file states its down path; the running code's inserts still succeed
   - [ ] integration (repository): an event inserted without a status reads back `on_sale`, and a bad status is refused
 - **Verify:** `scripts/run-tests.sh integration event`, `go build ./... && go vet ./...` in `services/event-service`
+- **Environment:** none
 - **Out of scope:** reading or writing the new columns (T2)
 
 ## T2 — Show the event status on public reads and create drafts
@@ -109,6 +113,7 @@ flowchart LR
   - [ ] `GET /api/v1/events` lists only `on_sale` and `paused`; a draft is `404` on the get, seats and sections routes; a cancelled event is readable by id; responses carry `status` and `cancel_reason`
   - [ ] component (in-process): R2, R3, R4
 - **Verify:** `scripts/run-tests.sh unit event`, `scripts/run-tests.sh component event`, `go build ./... && go vet ./... && gofmt -l .`
+- **Environment:** none
 - **Out of scope:** the reservation gate (T3); admin routes (T4, T5, T6); the web (T13, T16)
 
 ## T3 — Refuse reservations for events not on sale and release seats for the new reasons
@@ -123,6 +128,7 @@ flowchart LR
   - [ ] `SeatReservation.Release` releases a finalized reservation for `user_cancelled`, `event_cancelled` and `admin_cancelled`, and still refuses the automatic reasons
   - [ ] unit: one reserve case per status, one release case per reason; integration (repository): R6; component (in-process): a finalized reservation released by `event_cancelled`
 - **Verify:** `scripts/run-tests.sh unit event`, `scripts/run-tests.sh component event`, `scripts/run-tests.sh integration event`, `go build ./... && go vet ./... && gofmt -l .`
+- **Environment:** none
 - **Out of scope:** changing the status (T5, T6)
 
 ## T4 — Add the admin event read API
@@ -140,6 +146,7 @@ flowchart LR
   - [ ] Kong routes `/api/v1/admin/events` with `jwt` (`exp`), 300/min, `limit_by: ip`
   - [ ] unit: summary totals; component (in-process): filters, counts, `401` and `403`
 - **Verify:** `scripts/run-tests.sh unit event`, `scripts/run-tests.sh component event`, `go build ./... && go vet ./... && gofmt -l .`
+- **Environment:** none
 - **Out of scope:** writes (T5, T6); booking figures (T10)
 
 ## T5 — Edit, publish, pause and resume events
@@ -155,6 +162,7 @@ flowchart LR
   - [ ] `409` for a refused transition or edit, `400` for invalid values, `404` for an unknown id
   - [ ] unit: the transition table for every status and these three actions, each edit refusal; component (in-process): publish, pause, resume, edit, then the history
 - **Verify:** `scripts/run-tests.sh unit event`, `scripts/run-tests.sh component event`, `go build ./... && go vet ./... && gofmt -l .`
+- **Environment:** none
 - **Out of scope:** cancel (T6)
 
 ## T6 — Cancel an event and publish EventCancelled
@@ -171,6 +179,7 @@ flowchart LR
   - [ ] the saga document is written and passes the diagram check
   - [ ] unit: each refusal; component (in-process): status, history and the event in `outbox_tap`; a second cancel is `409`
 - **Verify:** `scripts/run-tests.sh unit event`, `scripts/run-tests.sh component event`, `go build ./... && go vet ./... && gofmt -l .`, `python3 scripts/check-diagrams.py docs/sagas/event-cancellation.md`
+- **Environment:** none
 - **Out of scope:** consuming `EventCancelled` (T8)
 
 ## T7 — Add event closures and the admin booking columns
@@ -186,6 +195,7 @@ flowchart LR
   - [ ] each of the three indexes is `CREATE INDEX CONCURRENTLY IF NOT EXISTS` in its own file whose first line is exactly `-- no-transaction +migrate NoTransaction`, including the partial index on open bookings
   - [ ] each file states its down path, and each index file its recovery: `DROP INDEX CONCURRENTLY IF EXISTS <name>` after a failed build
 - **Verify:** `scripts/run-tests.sh integration booking`, `cargo build` in `services/booking-service`
+- **Environment:** none
 - **Out of scope:** any code reading the new schema (T8–T11)
 
 ## T8 — Record cancelled events from EventCancelled
@@ -201,6 +211,7 @@ flowchart LR
   - [ ] `kafka-init` creates both topics
   - [ ] unit: a redelivery changes nothing; contract: an `EventCancelled` message pact; integration (Kafka): a poison message and one without `event_type` land in `event.events.dlq`; component (in-process): consume twice, one closure row
 - **Verify:** `scripts/run-tests.sh unit booking`, `scripts/run-tests.sh integration booking`, `scripts/run-tests.sh component booking`, `scripts/run-tests.sh contract booking`, `cargo build && cargo clippy -- -D warnings && cargo fmt --check`
+- **Environment:** none
 - **Out of scope:** cancelling bookings (T9)
 
 ## T9 — Cancel the open bookings of a cancelled event
@@ -217,6 +228,7 @@ flowchart LR
   - [ ] gauge `bookings_open_for_cancelled_events`, its panel, and an alert when it is above zero and not lower than 15 minutes earlier
   - [ ] unit: reaper order and cap; component (in-process): three bookings in three states end cancelled with three events in `outbox_tap`, create and confirm `409` after a closure
 - **Verify:** `scripts/run-tests.sh unit booking`, `scripts/run-tests.sh component booking`, `cargo build && cargo clippy -- -D warnings && cargo fmt --check`
+- **Environment:** none
 - **Out of scope:** admin routes (T10, T11)
 
 ## T10 — Add the admin booking read API
@@ -234,6 +246,7 @@ flowchart LR
   - [ ] Kong routes `/api/v1/admin/bookings` with `jwt` (`exp`), 600/min, `limit_by: ip`
   - [ ] unit: summary arithmetic with null subtotals and rejected discounts; component (in-process): filters, another user's booking, `401`, `403`
 - **Verify:** `scripts/run-tests.sh unit booking`, `scripts/run-tests.sh component booking`, `cargo build && cargo clippy -- -D warnings && cargo fmt --check`
+- **Environment:** none
 - **Out of scope:** admin writes (T11)
 
 ## T11 — Cancel bookings for customers and check them in
@@ -250,6 +263,7 @@ flowchart LR
   - [ ] the note is 1–500 characters and never logged
   - [ ] unit: each refusal; component (in-process): cancel with the event in `outbox_tap`, check-in then read, two concurrent check-ins answer one `200` and one `409`
 - **Verify:** `scripts/run-tests.sh unit booking`, `scripts/run-tests.sh component booking`, `cargo build && cargo clippy -- -D warnings && cargo fmt --check`
+- **Environment:** none
 - **Out of scope:** undoing a check-in or a cancel
 
 ## T12 — Build the admin console shell, overview and events list
@@ -266,6 +280,7 @@ flowchart LR
   - [ ] the events list has status tabs, search, sold-of-capacity bars and pagination in the URL, with loading, empty, error and `403` states
   - [ ] vitest per R29, R30, R31 and a `403` case
 - **Verify:** in `web/`: `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`, `npm run build`, `npm run check:bundle`
+- **Environment:** none
 - **Out of scope:** the event page (T13); bookings and check-in (T14, T15)
 
 ## T13 — Build the event page with edit, publish, pause and resume
@@ -283,6 +298,7 @@ flowchart LR
   - [ ] saving new dates for an on-sale or paused event says ticket holders with confirmed bookings will be emailed; a draft or a change without new dates says nothing of the kind
   - [ ] vitest per R32, R34, R45 and a `403` case
 - **Verify:** in `web/`: `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`, `npm run build`, `npm run check:bundle`
+- **Environment:** none
 - **Out of scope:** cancelling (T16); the bookings screen and check-in (T14, T15)
 
 ## T14 — Build the bookings screen and cancelling a booking
@@ -298,6 +314,7 @@ flowchart LR
   - [ ] cancel asks for a note and confirms first
   - [ ] vitest per R35 and a `403` case
 - **Verify:** in `web/`: `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`, `npm run build`, `npm run check:bundle`
+- **Environment:** none
 - **Out of scope:** check-in (T15)
 
 ## T15 — Build door check-in
@@ -313,6 +330,7 @@ flowchart LR
   - [ ] works at 375 px
   - [ ] vitest per R36 (accepted, already checked in, wrong event) and a `403` case
 - **Verify:** in `web/`: `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`, `npm run build`, `npm run check:bundle`
+- **Environment:** none
 - **Out of scope:** camera scanning (a hardware scanner or typing only)
 
 ## T16 — Cancel events from the console and show event status to buyers
@@ -329,6 +347,7 @@ flowchart LR
   - [ ] booking messages for `event_cancelled`, `sales_paused`, `admin_cancelled`
   - [ ] vitest per R33, R37
 - **Verify:** in `web/`: `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`, `npm run build`, `npm run check:bundle`
+- **Environment:** none
 - **Out of scope:** emails to buyers
 
 ## T17 — Cover the admin workflow end to end
@@ -342,6 +361,7 @@ flowchart LR
   - [ ] the admin creates a draft and publishes it; a buyer books and confirms; the admin checks the booking in; the admin cancels the event
   - [ ] with `expect.poll` up to 90 s: the buyer's booking ends cancelled with the event-cancelled message, and the admin event page's summary counts the seat as available again
 - **Verify:** `scripts/run-web-e2e.sh`
+- **Environment:** services: web, booking
 - **Out of scope:** load and stress scenarios
 
 ## T18 — Publish EventRescheduled when an on-sale or paused event's dates change
@@ -356,6 +376,7 @@ flowchart LR
   - [ ] `UpdateEventDetails` writes and deletes the `EventRescheduled` outbox row (`aggregate_type = "event"`, key `ticketed_event_id`, the payload in design, Events) in the edit's transaction
   - [ ] unit: the reschedule decision for each status and for a change of dates, of other fields, and of nothing; component (in-process): `EventRescheduled` in `outbox_tap` only for the date change
 - **Verify:** `scripts/run-tests.sh unit event`, `scripts/run-tests.sh component event`, `go build ./... && go vet ./... && gofmt -l .`
+- **Environment:** none
 - **Out of scope:** emailing (T20, T21); cancellation emails (A13)
 
 ## T19 — Add the SMTP mailer and the email queue table (split into T19a and T19b, see Change log)
@@ -373,6 +394,7 @@ flowchart LR
   - [ ] the migration creates `email_notifications` with its three partial indexes and the `membership_bookings (ticketed_event_id) WHERE status = 'confirmed'` index, as in design, Data
   - [ ] unit: reply-code classification, the retry schedule of `after_failure`, control characters stripped by `render`; integration (in-process SMTP stub): a 250 delivery with the subject and body, a 421 as transient, a 550 as permanent
 - **Verify:** `scripts/run-tests.sh unit user`, `scripts/run-tests.sh integration user`, `cargo build --locked && cargo clippy -- -D warnings && cargo fmt --check`
+- **Environment:** none
 - **Out of scope:** queuing (T20) and sending (T21); moving the dunning email off its HTTP gateway (A16)
 - **Split if large:** if the PR passes about 400 changed lines, the implementer returns `NEEDS_SPLIT` with `SmtpMailer` and its stub test as their own task; nothing but T21 needs it.
 
@@ -390,6 +412,7 @@ flowchart LR
   - [ ] `docs/sagas/event-reschedule-emails.md` holds the saga in design, Events
   - [ ] contract: `EventRescheduled` and `EventCancelled` message pacts; integration (Kafka): a poison message and one without `event_type` land in `event.events.dlq`; component (in-process): per R41 and R46
 - **Verify:** `scripts/run-tests.sh unit user`, `scripts/run-tests.sh integration user`, `scripts/run-tests.sh component user`, `scripts/run-tests.sh contract user`, `cargo build --locked && cargo clippy -- -D warnings && cargo fmt --check`
+- **Environment:** none
 - **Out of scope:** sending (T21); emails for cancellations (A13)
 
 ## T21 — Send queued emails with retry
@@ -407,6 +430,7 @@ flowchart LR
   - [ ] gauges `email_notifications_overdue` and `email_notifications_failed` with dashboard panels
   - [ ] component (in-process): per R42 and R43, with a fake mailer and with no `SMTP_HOST`
 - **Verify:** `scripts/run-tests.sh unit user`, `scripts/run-tests.sh component user`, `cargo build --locked && cargo clippy -- -D warnings && cargo fmt --check`
+- **Environment:** none
 - **Out of scope:** an alert on the gauges; resending `failed` emails by hand; purging old rows
 
 ## Change log
@@ -427,3 +451,19 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
 - 2026-12-11, D14.7 and R42 amended at the user's request (PR #457 review): an email whose stored
   payload cannot be rendered is marked `failed` at once (`invalid_payload`) without calling the
   mailer. Needs re-approval through `/epic-run`; T21 builds it.
+- 2026-12-11, T20 split (NEEDS_SPLIT, about 800 changed lines). No requirement or diagram changes.
+  - **T20a** (#447, wave 3, after T19a and T21, whose `EmailNotificationRepository` and
+    `email_notification_postgres.rs` it extends): the `EventRescheduled` and `EventCancelled`
+    domain types, `withdraw_pending_for_event` and `queue_for_confirmed_holders`,
+    `QueueRescheduleEmails` and `WithdrawRescheduleEmails` with unit tests, and
+    `integration_repository` tests. The withdraw changes only `status` (pending → withdrawn) and
+    never `attempts`. Requirements R41 and R46 (the transaction); steps D13.4 and D13.10.
+    Reviewers: concurrency-reviewer, security-reviewer.
+  - **T20b** (#461, wave 4, after T20a and T8): the `user-service-event-events` consumer, `main.rs`
+    wiring and `KAFKA_EVENT_EVENTS_TOPIC`, the in-process component tests for R41 and R46, the
+    contract pacts, the Kafka DLQ test, `docs/sagas/event-reschedule-emails.md` and CLAUDE.md.
+    Steps D13.2–D13.3 and D13.5–D13.9. Reviewers: saga-consistency-reviewer, security-reviewer.
+  - T18 depends on T20b. The T20 section above lists the work of both parts.
+- 2026-12-11, spec revised at the user's request: D14 draws the drain loop and the claim fence on
+  result writes; D10.6 answers 404, as user-service already does; every task gained an
+  Environment line (the per-ticket environment workflow, PR #460). Needs re-approval.
