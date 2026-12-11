@@ -15,14 +15,16 @@ pub const CLOSED_EVENT_SLOTS_PER_TICK: usize = 20;
 
 #[derive(Clone, Copy)]
 enum Claim {
-    StaleOrExpired,
+    StalePending,
+    ExpiredHold,
     OpenOfClosedEvent,
 }
 
 impl Claim {
     fn phase(self) -> &'static str {
         match self {
-            Claim::StaleOrExpired => "stale",
+            Claim::StalePending => "stale_pending",
+            Claim::ExpiredHold => "expired_hold",
             Claim::OpenOfClosedEvent => "closed",
         }
     }
@@ -63,18 +65,32 @@ impl ReapPendingBookingsUseCase {
     pub async fn reap_tick(&self) -> usize {
         let mut tick = Tick::default();
 
-        let stale_budget = self.max_per_tick.saturating_sub(self.closed_event_slots);
-        self.reap_up_to(Claim::StaleOrExpired, stale_budget, &mut tick)
+        let closed_budget = self.closed_event_slots.min(self.max_per_tick);
+        let expired_budget = closed_budget.min(self.max_per_tick.saturating_sub(closed_budget));
+        let stale_budget = self
+            .max_per_tick
+            .saturating_sub(closed_budget)
+            .saturating_sub(expired_budget);
+
+        self.reap_up_to(Claim::StalePending, stale_budget, &mut tick)
+            .await;
+        self.reap_up_to(Claim::ExpiredHold, expired_budget, &mut tick)
             .await;
         self.reap_up_to(
             Claim::OpenOfClosedEvent,
-            self.max_per_tick - tick.claimed,
+            self.max_per_tick.saturating_sub(tick.claimed),
             &mut tick,
         )
         .await;
         self.reap_up_to(
-            Claim::StaleOrExpired,
-            self.max_per_tick - tick.claimed,
+            Claim::StalePending,
+            self.max_per_tick.saturating_sub(tick.claimed),
+            &mut tick,
+        )
+        .await;
+        self.reap_up_to(
+            Claim::ExpiredHold,
+            self.max_per_tick.saturating_sub(tick.claimed),
             &mut tick,
         )
         .await;
@@ -146,7 +162,7 @@ impl ReapPendingBookingsUseCase {
     ) -> Result<Option<(Booking, &'static str)>, BookingError> {
         let now = Utc::now();
         match claim {
-            Claim::StaleOrExpired => {
+            Claim::StalePending => {
                 let stale = self
                     .booking_repository
                     .claim_oldest_stale_pending(tx, self.pending_timeout_secs, excluded)
@@ -155,7 +171,9 @@ impl ReapPendingBookingsUseCase {
                     booking.cancel(REASON_RESERVATION_TIMEOUT)?;
                     return Ok(Some((booking, REASON_RESERVATION_TIMEOUT)));
                 }
-
+                Ok(None)
+            }
+            Claim::ExpiredHold => {
                 let expired = self
                     .booking_repository
                     .claim_oldest_expired_hold(tx, now, excluded)
@@ -365,7 +383,11 @@ mod tests {
                 "begin",
                 "commit",
                 "begin",
+                "commit",
+                "begin",
                 "claim",
+                "commit",
+                "begin",
                 "commit",
             ]
         );
@@ -467,7 +489,6 @@ mod tests {
                 "reservation_timeout",
                 "commit",
                 "begin",
-                "claim stale",
                 "claim hold",
                 "hold_expired",
                 "commit",
@@ -477,6 +498,8 @@ mod tests {
                 "commit",
                 "begin",
                 "claim stale",
+                "commit",
+                "begin",
                 "claim hold",
                 "commit",
                 "begin",
@@ -488,6 +511,8 @@ mod tests {
                 "commit",
                 "begin",
                 "claim stale",
+                "commit",
+                "begin",
                 "claim hold",
                 "commit",
             ]
@@ -533,8 +558,10 @@ mod tests {
                 "reservation_timeout",
                 "commit",
                 "begin",
-                "claim stale",
-                "reservation_timeout",
+                "commit",
+                "begin",
+                "claim closed",
+                "event_cancelled",
                 "commit",
                 "begin",
                 "claim closed",
@@ -542,6 +569,34 @@ mod tests {
                 "commit",
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn expired_holds_keep_a_reserved_share_of_a_full_reaper_tick() {
+        let expired_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut repo = MockBookingRepository::new();
+        repo.expect_claim_oldest_stale_pending()
+            .returning(|_, _, _| Ok(Some(stale_booking())));
+        repo.expect_claim_oldest_expired_hold()
+            .returning(|_, _, _| Ok(Some(expired_hold())));
+        repo.expect_claim_open_booking_of_closed_event()
+            .returning(|_, _| Ok(None));
+        repo.expect_update_status().returning(|_, _| Ok(()));
+        let expired_count_for_outbox = Arc::clone(&expired_count);
+        repo.expect_write_outbox().returning(move |_, event| {
+            if matches!(event, DomainEvent::BookingCancelled(cancelled) if cancelled.reason == REASON_HOLD_EXPIRED)
+            {
+                expired_count_for_outbox.fetch_add(1, Ordering::SeqCst);
+            }
+            Ok(())
+        });
+
+        let reaped = reaper(&Journal::default(), repo, 100, CLOSED_EVENT_SLOTS_PER_TICK)
+            .reap_tick()
+            .await;
+
+        assert_eq!(reaped, 100);
+        assert_eq!(expired_count.load(Ordering::SeqCst), 20);
     }
 
     #[tokio::test]

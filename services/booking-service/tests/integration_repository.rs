@@ -206,6 +206,55 @@ async fn the_reaper_claims_only_stale_pending_bookings_oldest_first_and_skips_lo
 
 #[tokio::test]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn stale_and_expired_claims_leave_closed_event_bookings_for_the_closed_event_phase() {
+    let fx = fixture().await;
+    let closed_event = Uuid::new_v4();
+    sqlx::query("INSERT INTO event_closures (event_id, reason, closed_at) VALUES ($1, $2, $3)")
+        .bind(closed_event)
+        .bind("venue flooded")
+        .bind(Utc::now())
+        .execute(&fx.db.pool)
+        .await
+        .unwrap();
+
+    let mut stale_closed = booking_at(BookingStatus::Pending, ago(180));
+    let stale_open = booking_at(BookingStatus::Pending, ago(120));
+    stale_closed.event_id = closed_event;
+    fx.store(&stale_closed).await;
+    fx.store(&stale_open).await;
+
+    let mut expired_closed = booking_at(BookingStatus::Pending, ago(120));
+    expired_closed.event_id = closed_event;
+    expired_closed
+        .hold(ago(60), ChronoDuration::minutes(10))
+        .unwrap();
+    let mut expired_open = booking_at(BookingStatus::Pending, ago(60));
+    expired_open
+        .hold(ago(30), ChronoDuration::minutes(10))
+        .unwrap();
+    fx.store(&expired_closed).await;
+    fx.store(&expired_open).await;
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let stale = fx
+        .repo
+        .claim_oldest_stale_pending(&mut tx, 60, &[])
+        .await
+        .unwrap()
+        .unwrap();
+    let expired = fx
+        .repo
+        .claim_oldest_expired_hold(&mut tx, Utc::now(), &[])
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(stale.id, stale_open.id);
+    assert_eq!(expired.id, expired_open.id);
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
 async fn a_hold_keeps_counting_toward_the_seat_limit_and_is_claimed_only_once_it_expired() {
     let fx = fixture().await;
     let now = Utc::now();

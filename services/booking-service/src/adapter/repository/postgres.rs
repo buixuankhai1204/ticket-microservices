@@ -262,7 +262,7 @@ impl BookingRepository for PostgresBookingRepository {
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, BookingRow>(
-            select_bookings!("WHERE status = 'pending' AND created_at < now() - make_interval(secs => $1) AND id <> ALL($2) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1"),
+            select_bookings!("WHERE status = 'pending' AND created_at < now() - make_interval(secs => $1) AND id <> ALL($2) AND NOT EXISTS (SELECT 1 FROM event_closures WHERE event_closures.event_id = bookings.event_id) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1"),
         )
         .bind(older_than_secs as f64)
         .bind(excluded.to_vec())
@@ -281,7 +281,7 @@ impl BookingRepository for PostgresBookingRepository {
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, BookingRow>(
-            select_bookings!("WHERE status = 'held' AND hold_expires_at <= $1 AND id <> ALL($2) ORDER BY hold_expires_at FOR UPDATE SKIP LOCKED LIMIT 1"),
+            select_bookings!("WHERE status = 'held' AND hold_expires_at <= $1 AND id <> ALL($2) AND NOT EXISTS (SELECT 1 FROM event_closures WHERE event_closures.event_id = bookings.event_id) ORDER BY hold_expires_at FOR UPDATE SKIP LOCKED LIMIT 1"),
         )
         .bind(now)
         .bind(excluded.to_vec())
