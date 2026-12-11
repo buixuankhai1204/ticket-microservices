@@ -318,7 +318,7 @@ sequenceDiagram
     alt the booking exists
         BS-->>W: 200 {booking, user_id, cancelled_by, cancel_note, checked_in_at, checked_in_by}
         W->>US: GET /api/v1/users/{id}
-        US-->>W: 200 {id, email}, or 403 when the admin is not a user admin
+        US-->>W: 200 {id, email}, or 404 when the admin is not a user admin
     else no such booking
         BS-->>W: 404 Not Found {error}
     end
@@ -430,21 +430,21 @@ sequenceDiagram
     participant UDB as user DB
     participant M as SMTP server
 
-    loop every EMAIL_DISPATCH_INTERVAL (default 30 s)
-        US->>UDB: txn: due pending rows with attempts ≥ 10 → failed, then claim up to EMAIL_DISPATCH_BATCH (default 20) due pending email_notifications JOIN users FOR UPDATE OF email_notifications SKIP LOCKED → attempts+1, next_attempt_at = now + EMAIL_CLAIM_LEASE_SECS (default 600)
+    loop every EMAIL_DISPATCH_INTERVAL (default 30 s), and again at once while the last claim returned a full batch
+        US->>UDB: txn: due pending rows with attempts ≥ 10 → failed, then claim up to EMAIL_DISPATCH_BATCH (default 20) due pending email_notifications with attempts below 10 JOIN users FOR UPDATE OF email_notifications SKIP LOCKED → attempts+1, next_attempt_at = now + EMAIL_CLAIM_LEASE_SECS (default 600)
         loop each claimed email, one at a time, outside any transaction
             US->>US: Mailer.send(email): SmtpMailer when SMTP_HOST is non-empty, else LogMailer, which logs the id and kind
             opt SmtpMailer
                 US->>M: SMTP send (STARTTLS, auth, from SMTP_FROM)
             end
             alt Ok(Sent)
-                US->>UDB: txn: status sent, sent_at, where still pending
+                US->>UDB: txn: status sent, sent_at, where still pending and still this claim's attempts
             else Ok(Skipped)
-                US->>UDB: txn: status skipped, where still pending
+                US->>UDB: txn: status skipped, where still pending and still this claim's attempts
             else Transient (connection, timeout, 4xx, 530/534/535) and attempts below 10
-                US->>UDB: txn: next_attempt_at = now + backoff(attempts), last_error, where still pending
+                US->>UDB: txn: next_attempt_at = now + backoff(attempts), last_error, where still pending and still this claim's attempts
             else Permanent (any other 5xx), an unrenderable payload (no send) or the 10th attempt failed
-                US->>UDB: txn: status failed, last_error, where still pending
+                US->>UDB: txn: status failed, last_error, where still pending and still this claim's attempts
             end
         end
     end
@@ -486,7 +486,7 @@ sequenceDiagram
 | usecase | `QueueRescheduleEmails` and `WithdrawRescheduleEmails` (processed check and writes in one transaction, T20). `DispatchEmails` (claim in one transaction, send outside it, one short transaction per result, T21). |
 | adapter/email (T19) | `SmtpMailer` on `lettre` (tokio, rustls; `SMTP_TLS` `starttls`, `tls` or `none`; `SMTP_TIMEOUT_SECS`), mapping replies to `MailError`: a connection failure, a timeout, 4xx and the auth codes 530, 534 and 535 are transient, any other 5xx permanent. `LogMailer` returns `Skipped`. `main.rs` picks `SmtpMailer` when `SMTP_HOST` is non-empty; an empty value counts as unset. Startup refuses `SMTP_TLS=none` with `SMTP_USERNAME` set, and `SMTP_HOST` without `SMTP_FROM`. |
 | adapter/messaging (T20) | `EventEventsHandler`, group `user-service-event-events`, topic `KAFKA_EVENT_EVENTS_TOPIC` (default `event.events`): `EventRescheduled` and `EventCancelled` handled, other `event_type`s acked and skipped, a missing header or poison to `event.events.dlq`, SQLSTATE classification like the booking handler. |
-| job (T21) | the dispatcher loop in `main.rs` with `EMAIL_DISPATCH_INTERVAL` (30 s), `EMAIL_DISPATCH_BATCH` (20) and `EMAIL_CLAIM_LEASE_SECS` (600); when `SmtpMailer` is chosen, startup refuses a lease not above batch × (`SMTP_TIMEOUT_SECS` + 5) (300 with the defaults), so a claim cannot expire while its batch is still sending. The sweep that fails rows at 10 attempts takes only due rows, so it never fails an email whose claim is still running. Stopped on shutdown between emails. Gauges `email_notifications_overdue` (pending, due more than 15 minutes ago) and `email_notifications_failed`. |
+| job (T21) | the dispatcher loop in `main.rs`, which claims again at once while a claim returns a full batch so a backlog drains without waiting for the next tick, with `EMAIL_DISPATCH_INTERVAL` (30 s), `EMAIL_DISPATCH_BATCH` (20) and `EMAIL_CLAIM_LEASE_SECS` (600); when `SmtpMailer` is chosen, startup refuses a lease not above batch × (`SMTP_TIMEOUT_SECS` + 5) (300 with the defaults), so a claim cannot expire while its batch is still sending. The sweep that fails rows at 10 attempts takes only due rows, so it never fails an email whose claim is still running. Every result write is fenced by `status = 'pending' AND attempts = <the claim's attempts>`, so a claimant whose lease expired changes nothing. Stopped on shutdown between emails. Gauges `email_notifications_overdue` (pending, due more than 15 minutes ago) and `email_notifications_failed`. |
 | migrations (T19) | `email_notifications`; an index on `membership_bookings` (Data). |
 
 ### web
@@ -862,9 +862,9 @@ Deploy order follows the waves in tasks.md.
 | R38 | D12 | T12, T13, T14, T15 |
 | R39 | D7.3–D7.4 | T3 |
 | R40 | D5.7 | T18 |
-| R41 | D13.2–D13.7 | T20 |
+| R41 | D13.2–D13.7 | T20a, T20b |
 | R42 | D14.1, D14.4, D14.6–D14.7 | T21 |
 | R43 | D14.2, D14.5 | T19, T21 |
 | R44 | D14.2–D14.3, D14.6–D14.7 | T19 |
 | R45 | D5.1 | T13 |
-| R46 | D13.4, D13.8–D13.10 | T20 |
+| R46 | D13.4, D13.8–D13.10 | T20a, T20b |
