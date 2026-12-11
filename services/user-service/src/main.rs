@@ -11,7 +11,9 @@ use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 use uuid::Uuid;
 
-use user_service::adapter::email::{HttpEmailGateway, LogMailer, StubEmailGateway};
+use user_service::adapter::email::{
+    HttpEmailGateway, LogMailer, SmtpMailer, SmtpSettings, StubEmailGateway,
+};
 use user_service::adapter::http::{build_router, metrics, request_log, ApiDoc};
 use user_service::adapter::messaging::kafka::SagaConsumer;
 use user_service::adapter::payment::{HttpPaymentGateway, StubOutcome, StubPaymentGateway};
@@ -69,11 +71,39 @@ struct ChosenMailer {
 }
 
 fn mailer_from_env() -> ChosenMailer {
-    tracing::warn!("SMTP is not wired yet, emails are logged and skipped");
-    ChosenMailer {
-        mailer: Arc::new(LogMailer),
-        send_timeout: None,
+    let settings = SmtpSettings::from_lookup(
+        |key| env::var(key).ok(),
+        |path| {
+            std::fs::read_to_string(path)
+                .map_err(|e| format!("SMTP_PASSWORD_FILE: cannot read {path}: {e}"))
+        },
+    )
+    .unwrap_or_else(|reason| panic!("{reason}"));
+    match &settings {
+        Some(settings) => tracing::info!(
+            host = %settings.host,
+            port = settings.port,
+            "emails are sent over SMTP"
+        ),
+        None => tracing::warn!("SMTP_HOST is not set, emails are logged and skipped"),
     }
+    choose_mailer(settings).unwrap_or_else(|reason| panic!("{reason}"))
+}
+
+fn choose_mailer(settings: Option<SmtpSettings>) -> Result<ChosenMailer, String> {
+    let Some(settings) = settings else {
+        return Ok(ChosenMailer {
+            mailer: Arc::new(LogMailer),
+            send_timeout: None,
+        });
+    };
+    let timeout = settings.timeout;
+    let send_timeout =
+        Duration::from_std(timeout).map_err(|_| "SMTP_TIMEOUT_SECS is too large".to_string())?;
+    Ok(ChosenMailer {
+        mailer: Arc::new(SmtpMailer::new(settings)?),
+        send_timeout: Some(send_timeout),
+    })
 }
 
 fn email_dispatch_settings_from_env() -> EmailDispatchSettings {
@@ -408,4 +438,31 @@ async fn shutdown_signal(shutdown: CancellationToken) {
 
     shutdown.cancel();
     tracing::info!("shutdown signal received, draining in-flight requests");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use user_service::adapter::email::SmtpTls;
+
+    #[test]
+    fn only_the_smtp_mailer_carries_a_send_timeout_for_the_lease_check() {
+        assert_eq!(choose_mailer(None).unwrap().send_timeout, None);
+
+        let smtp = choose_mailer(Some(SmtpSettings {
+            host: "smtp.example.com".to_string(),
+            port: 587,
+            tls: SmtpTls::StartTls,
+            credentials: None,
+            from: "tickets@example.com".to_string(),
+            timeout: std::time::Duration::from_secs(10),
+        }))
+        .unwrap();
+        assert_eq!(smtp.send_timeout, Some(Duration::seconds(10)));
+        assert!(!EmailDispatchSettings {
+            batch: 20,
+            lease: Duration::seconds(300),
+        }
+        .lease_outlasts_batch(smtp.send_timeout.unwrap()));
+    }
 }
