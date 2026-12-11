@@ -11,6 +11,8 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -861,5 +863,217 @@ func TestWhenTheDatabaseIsGoneRequestsFailWithA500EventsFailRetryablyAndReadines
 	}
 	if status, _, _ := s.call(http.MethodGet, "/api/v1/events", nil); status != http.StatusInternalServerError {
 		t.Fatalf("GET events = %d, want 500", status)
+	}
+}
+
+type adminEvent struct {
+	Event struct {
+		ID     uuid.UUID `json:"id"`
+		Status string    `json:"status"`
+	} `json:"event"`
+	Status          string     `json:"status"`
+	CancelReason    *string    `json:"cancel_reason"`
+	StatusChangedAt *time.Time `json:"status_changed_at"`
+	Seats           struct {
+		Capacity, Available, Reserved, Booked int
+	} `json:"seats"`
+}
+
+type adminEventPage struct {
+	Data       []adminEvent `json:"data"`
+	Pagination struct {
+		Total   int
+		HasMore bool `json:"has_more"`
+	} `json:"pagination"`
+}
+
+func (s *service) createNamedEvent(name, status, startsAt, endsAt string, sections ...map[string]any) uuid.UUID {
+	s.t.Helper()
+	body := map[string]any{"name": name, "venue": "Park", "starts_at": startsAt, "ends_at": endsAt, "status": status,
+		"layout": map[string]any{"sections": sections}}
+	code, _, raw := s.call(http.MethodPost, "/api/v1/events", body, "Authorization", common.AdminBearer())
+	if code != http.StatusCreated {
+		s.t.Fatalf("create %s = %d %s, want 201", name, code, raw)
+	}
+	time.Sleep(5 * time.Millisecond)
+	return decode[struct {
+		Event struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"event"`
+	}](s.t, raw).Event.ID
+}
+
+func (s *service) exec(sql string, args ...any) {
+	s.t.Helper()
+	if _, err := s.pool.Exec(context.Background(), sql, args...); err != nil {
+		s.t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+func (s *service) setSeatStatus(eventID uuid.UUID, section string, position int, status string) {
+	s.t.Helper()
+	s.exec(`UPDATE seats SET status = $4 WHERE id = (
+		SELECT id FROM seats WHERE event_id = $1 AND section = $2 ORDER BY number OFFSET $3 LIMIT 1)`,
+		eventID, section, position, status)
+}
+
+func (s *service) adminGet(path string) (int, []byte) {
+	s.t.Helper()
+	code, _, raw := s.call(http.MethodGet, "/api/v1/admin/events"+path, nil, "Authorization", common.AdminBearer())
+	return code, raw
+}
+
+func section(name string, seats int, priceMinor int64) map[string]any {
+	return map[string]any{"name": name, "rows": 1, "seats_per_row": seats, "price_minor": priceMinor}
+}
+
+func TestAdminsListEventsOfEveryStatusWithSeatCountsFilteredByStatusNameAndTime(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	jazz := s.createNamedEvent("100% Jazz", "draft", "2030-06-01T19:00:00Z", "2030-06-01T22:00:00Z", section("A", 3, 5000))
+	club := s.createNamedEvent("1000 jazz club", "on_sale", "2030-07-01T19:00:00Z", "2030-07-01T22:00:00Z", section("A", 1, 5000))
+	rock := s.createNamedEvent("Rock", "on_sale", "2020-06-01T19:00:00Z", "2020-06-01T22:00:00Z", section("A", 2, 5000))
+	s.exec(`UPDATE events SET status = 'cancelled', cancel_reason = 'Storm', status_changed_at = now() WHERE id = $1`, rock)
+	s.setSeatStatus(jazz, "A", 0, "reserved")
+	s.setSeatStatus(jazz, "A", 1, "booked")
+
+	for _, tc := range []struct {
+		query string
+		want  []uuid.UUID
+	}{
+		{"", []uuid.UUID{rock, club, jazz}},
+		{"?q=JAZZ", []uuid.UUID{club, jazz}},
+		{"?q=100%25", []uuid.UUID{jazz}},
+		{"?q=_", nil},
+		{"?status=draft&status=cancelled", []uuid.UUID{rock, jazz}},
+		{"?when=past", []uuid.UUID{rock}},
+		{"?when=upcoming&status=on_sale", []uuid.UUID{club}},
+	} {
+		code, raw := s.adminGet(tc.query)
+		page := decode[adminEventPage](t, raw)
+		var got []uuid.UUID
+		for _, e := range page.Data {
+			got = append(got, e.Event.ID)
+		}
+		if code != http.StatusOK || page.Pagination.Total != len(tc.want) || !slices.Equal(got, tc.want) {
+			t.Fatalf("list%s = %d %s, want %v newest first", tc.query, code, raw, tc.want)
+		}
+	}
+
+	code, raw := s.adminGet("?limit=1&offset=2")
+	page := decode[adminEventPage](t, raw)
+	if code != http.StatusOK || len(page.Data) != 1 || page.Data[0].Event.ID != jazz || page.Pagination.Total != 3 || page.Pagination.HasMore {
+		t.Fatalf("last page = %d %s, want only the draft", code, raw)
+	}
+	counts := page.Data[0].Seats
+	if page.Data[0].Event.Status != "draft" || counts.Capacity != 3 || counts.Available != 1 || counts.Reserved != 1 || counts.Booked != 1 {
+		t.Fatalf("draft = %+v, want 3 seats: one available, one reserved, one booked", page.Data[0])
+	}
+}
+
+func TestAnAdminReadsEventsInAnyStatusTheirSeatSummaryAndTheirHistoryNewestFirst(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	draft := s.createNamedEvent("Gala", "draft", "2030-06-01T19:00:00Z", "2030-06-01T22:00:00Z",
+		section("A", 2, 5000), section("B", 1, 7000))
+	cancelled := s.createNamedEvent("Fair", "", "2030-06-01T19:00:00Z", "2030-06-01T22:00:00Z", section("A", 1, 100))
+	s.exec(`UPDATE events SET status = 'cancelled', cancel_reason = 'Venue flooded', status_changed_at = now() WHERE id = $1`, cancelled)
+	s.setSeatStatus(draft, "A", 0, "booked")
+	s.setSeatStatus(draft, "A", 1, "reserved")
+	s.setSeatStatus(draft, "B", 0, "booked")
+
+	code, raw := s.adminGet("/" + draft.String())
+	got := decode[adminEvent](t, raw)
+	if code != http.StatusOK || got.Event.ID != draft || got.Status != "draft" || got.CancelReason != nil || got.StatusChangedAt != nil ||
+		!strings.Contains(string(raw), `"status_changed_at":null`) {
+		t.Fatalf("draft = %d %s, want it readable with no status change yet", code, raw)
+	}
+	code, raw = s.adminGet("/" + cancelled.String())
+	got = decode[adminEvent](t, raw)
+	if code != http.StatusOK || got.Event.ID != cancelled || got.Status != "cancelled" || got.CancelReason == nil || *got.CancelReason != "Venue flooded" || got.StatusChangedAt == nil {
+		t.Fatalf("cancelled = %d %s, want its reason and the time of the change", code, raw)
+	}
+
+	code, raw = s.adminGet("/" + draft.String() + "/summary")
+	want := `{"sections":[` +
+		`{"name":"A","capacity":2,"available":0,"reserved":1,"booked":1,"booked_value_minor":5000},` +
+		`{"name":"B","capacity":1,"available":0,"reserved":0,"booked":1,"booked_value_minor":7000}],` +
+		`"totals":{"capacity":3,"available":0,"reserved":1,"booked":2,"booked_value_minor":12000}}`
+	if code != http.StatusOK || strings.TrimSpace(string(raw)) != want {
+		t.Fatalf("summary = %d %s, want %s", code, raw, want)
+	}
+
+	for i, action := range []string{"published", "updated", "paused"} {
+		s.exec(`INSERT INTO event_changes (id, event_id, actor_id, action, from_status, to_status, changed_fields, occurred_at)
+			VALUES ($1, $2, $3, $4, 'on_sale', 'on_sale', $5, now() + make_interval(secs => $6))`,
+			uuid.New(), draft, common.AdminID, action, []string{"venue"}, float64(i+1))
+	}
+	type changePage struct {
+		Data []struct {
+			Action        string   `json:"action"`
+			ActorID       string   `json:"actor_id"`
+			ChangedFields []string `json:"changed_fields"`
+		} `json:"data"`
+		Pagination struct {
+			Total   int
+			HasMore bool `json:"has_more"`
+		} `json:"pagination"`
+	}
+	var actions []string
+	for _, query := range []string{"?limit=3", "?limit=3&offset=3"} {
+		code, raw = s.adminGet("/" + draft.String() + "/history" + query)
+		page := decode[changePage](t, raw)
+		if code != http.StatusOK || page.Pagination.Total != 4 || page.Pagination.HasMore != (query == "?limit=3") {
+			t.Fatalf("history%s = %d %s, want 4 entries in two pages", query, code, raw)
+		}
+		for _, c := range page.Data {
+			if c.ActorID != common.AdminID.String() || c.ChangedFields == nil {
+				t.Fatalf("history entry %+v, want the admin and a changed_fields list", c)
+			}
+			actions = append(actions, c.Action)
+		}
+	}
+	if !slices.Equal(actions, []string{"paused", "updated", "published", "created"}) {
+		t.Fatalf("history = %v, want newest first", actions)
+	}
+}
+
+func TestAdminEventRoutesRefuseCallersWithoutAdminRightsAndRejectBadRequests(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	eventID := s.createEvent(1, 1)
+	known := "/api/v1/admin/events/" + eventID.String()
+	unknown := "/api/v1/admin/events/" + uuid.NewString()
+	forgedKey := common.NewRSAKey()
+
+	for _, path := range []string{"/api/v1/admin/events", known, known + "/summary", known + "/history"} {
+		anonymous, headers, _ := s.call(http.MethodGet, path, nil)
+		buyer, _, _ := s.call(http.MethodGet, path, nil, "Authorization", common.Bearer(common.JWTKey(), uuid.New()))
+		forged, _, _ := s.call(http.MethodGet, path, nil, "Authorization", common.Bearer(forgedKey, common.AdminID))
+		if anonymous != http.StatusUnauthorized || forged != http.StatusUnauthorized || buyer != http.StatusForbidden ||
+			headers.Get("WWW-Authenticate") != "Bearer" {
+			t.Fatalf("GET %s: anonymous %d, forged %d, buyer %d, want 401, 401 and 403", path, anonymous, forged, buyer)
+		}
+	}
+
+	for _, tc := range []struct {
+		path string
+		want int
+	}{
+		{"/api/v1/admin/events?status=live", http.StatusBadRequest},
+		{"/api/v1/admin/events?when=soon", http.StatusBadRequest},
+		{"/api/v1/admin/events?q=" + url.QueryEscape(strings.Repeat("a", domain.MaxEventSearchLength+1)), http.StatusBadRequest},
+		{"/api/v1/admin/events?q=a%00", http.StatusBadRequest},
+		{"/api/v1/admin/events?q=" + url.QueryEscape(strings.Repeat("é", domain.MaxEventSearchLength)), http.StatusOK},
+		{"/api/v1/admin/events?limit=-1", http.StatusBadRequest},
+		{"/api/v1/admin/events/not-a-uuid", http.StatusBadRequest},
+		{known + "/history?offset=x", http.StatusBadRequest},
+		{unknown, http.StatusNotFound},
+		{unknown + "/summary", http.StatusNotFound},
+		{unknown + "/history", http.StatusNotFound},
+	} {
+		if code, _, raw := s.call(http.MethodGet, tc.path, nil, "Authorization", common.AdminBearer()); code != tc.want {
+			t.Fatalf("GET %s = %d %s, want %d", tc.path, code, raw, tc.want)
+		}
 	}
 }

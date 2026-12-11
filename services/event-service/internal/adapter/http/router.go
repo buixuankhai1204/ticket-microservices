@@ -8,7 +8,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
-func NewRouter(h *Handler, health *HealthHandler, admin *AdminAuth, mw ...Middleware) http.Handler {
+func NewRouter(h *Handler, adminEvents *AdminEventsHandler, health *HealthHandler, admin *AdminAuth, mw ...Middleware) http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", health.Live)
@@ -22,6 +22,11 @@ func NewRouter(h *Handler, health *HealthHandler, admin *AdminAuth, mw ...Middle
 	mux.HandleFunc("GET /api/v1/events/{eventID}", h.GetEvent)
 	mux.HandleFunc("GET /api/v1/events/{eventID}/seats", h.ListEventSeats)
 	mux.HandleFunc("GET /api/v1/events/{eventID}/sections", h.ListEventSections)
+
+	mux.HandleFunc("GET /api/v1/admin/events", admin.Require(adminEvents.ListEvents))
+	mux.HandleFunc("GET /api/v1/admin/events/{eventID}", admin.Require(adminEvents.GetEvent))
+	mux.HandleFunc("GET /api/v1/admin/events/{eventID}/summary", admin.Require(adminEvents.GetSummary))
+	mux.HandleFunc("GET /api/v1/admin/events/{eventID}/history", admin.Require(adminEvents.ListHistory))
 
 	return Chain(mux, mw...)
 }

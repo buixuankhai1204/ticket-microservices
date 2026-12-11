@@ -15,6 +15,305 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/admin/events": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Events in every status, newest first, each with its capacity and its available, reserved and booked seat counts. Filter by status (repeatable), q (name contains, any case, at most 100 characters) and when (upcoming or past). Paginated with limit/offset.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin-events"
+                ],
+                "summary": "List events for admins",
+                "parameters": [
+                    {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "draft",
+                                "on_sale",
+                                "paused",
+                                "cancelled"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "only these statuses",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "name contains this text, any case",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "upcoming",
+                            "past"
+                        ],
+                        "type": "string",
+                        "description": "upcoming: not ended yet, past: ended",
+                        "name": "when",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "page size (default 20, max 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "rows to skip (default 0)",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/http.PaginatedAdminEventsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "unknown status or when, q too long, or invalid limit/offset",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "invalid or missing bearer token",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "caller is not listed in EVENT_ADMIN_USER_IDS",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "internal server error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/events/{eventID}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "One event in any status, drafts included, with its status, cancel reason and the time of its last status change.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin-events"
+                ],
+                "summary": "Get one event for admins",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "event UUID",
+                        "name": "eventID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/http.AdminEventResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "eventID is not a UUID",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "invalid or missing bearer token",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "caller is not listed in EVENT_ADMIN_USER_IDS",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such event",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "internal server error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/events/{eventID}/history": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The event's changes, newest first: action, admin id, from and to status, reason, changed fields and time. Paginated with limit/offset.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin-events"
+                ],
+                "summary": "List an event's history",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "event UUID",
+                        "name": "eventID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "page size (default 20, max 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "rows to skip (default 0)",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/http.PaginatedEventChangesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "eventID is not a UUID, or invalid limit/offset",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "invalid or missing bearer token",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "caller is not listed in EVENT_ADMIN_USER_IDS",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such event",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "internal server error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/events/{eventID}/summary": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Per section, ordered by name, and in total: the seat counts by status and the face value of booked seats in minor units, capped at the largest 64-bit integer.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin-events"
+                ],
+                "summary": "Summarise an event's seats",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "event UUID",
+                        "name": "eventID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/http.EventSummaryResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "eventID is not a UUID",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "invalid or missing bearer token",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "caller is not listed in EVENT_ADMIN_USER_IDS",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such event",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "internal server error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/events": {
             "get": {
                 "description": "Browse events that are on sale or paused, newest first. Drafts and cancelled events are never listed. Optionally restrict to upcoming events. Paginated with limit/offset.",
@@ -313,6 +612,42 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "http.AdminEventListItem": {
+            "type": "object",
+            "properties": {
+                "event": {
+                    "$ref": "#/definitions/http.EventResponse"
+                },
+                "seats": {
+                    "$ref": "#/definitions/http.SeatCountsResponse"
+                }
+            }
+        },
+        "http.AdminEventResponse": {
+            "type": "object",
+            "properties": {
+                "cancel_reason": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "event": {
+                    "$ref": "#/definitions/http.EventResponse"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "draft",
+                        "on_sale",
+                        "paused",
+                        "cancelled"
+                    ]
+                },
+                "status_changed_at": {
+                    "type": "string",
+                    "x-nullable": true
+                }
+            }
+        },
         "http.CreateEventRequest": {
             "type": "object",
             "properties": {
@@ -362,6 +697,49 @@ const docTemplate = `{
                 }
             }
         },
+        "http.EventChangeResponse": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "created",
+                        "updated",
+                        "published",
+                        "paused",
+                        "resumed",
+                        "cancelled"
+                    ]
+                },
+                "actor_id": {
+                    "type": "string"
+                },
+                "changed_fields": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "from_status": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "id": {
+                    "type": "string"
+                },
+                "occurred_at": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "to_status": {
+                    "type": "string",
+                    "x-nullable": true
+                }
+            }
+        },
         "http.EventResponse": {
             "type": "object",
             "properties": {
@@ -401,6 +779,20 @@ const docTemplate = `{
                 }
             }
         },
+        "http.EventSummaryResponse": {
+            "type": "object",
+            "properties": {
+                "sections": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/http.SectionSeatsResponse"
+                    }
+                },
+                "totals": {
+                    "$ref": "#/definitions/http.SeatTotalsResponse"
+                }
+            }
+        },
         "http.ExceptionRequest": {
             "type": "object",
             "properties": {
@@ -435,6 +827,34 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/http.SectionRequest"
                     }
+                }
+            }
+        },
+        "http.PaginatedAdminEventsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/http.AdminEventListItem"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/http.PaginationMeta"
+                }
+            }
+        },
+        "http.PaginatedEventChangesResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/http.EventChangeResponse"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/http.PaginationMeta"
                 }
             }
         },
@@ -497,6 +917,23 @@ const docTemplate = `{
                 }
             }
         },
+        "http.SeatCountsResponse": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "integer"
+                },
+                "booked": {
+                    "type": "integer"
+                },
+                "capacity": {
+                    "type": "integer"
+                },
+                "reserved": {
+                    "type": "integer"
+                }
+            }
+        },
         "http.SeatResponse": {
             "type": "object",
             "properties": {
@@ -520,6 +957,26 @@ const docTemplate = `{
                 },
                 "status": {
                     "type": "string"
+                }
+            }
+        },
+        "http.SeatTotalsResponse": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "integer"
+                },
+                "booked": {
+                    "type": "integer"
+                },
+                "booked_value_minor": {
+                    "type": "integer"
+                },
+                "capacity": {
+                    "type": "integer"
+                },
+                "reserved": {
+                    "type": "integer"
                 }
             }
         },
@@ -553,6 +1010,29 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "total_seats": {
+                    "type": "integer"
+                }
+            }
+        },
+        "http.SectionSeatsResponse": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "integer"
+                },
+                "booked": {
+                    "type": "integer"
+                },
+                "booked_value_minor": {
+                    "type": "integer"
+                },
+                "capacity": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "reserved": {
                     "type": "integer"
                 }
             }
