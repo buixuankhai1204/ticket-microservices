@@ -26,6 +26,10 @@ func (uc *ListEventSectionsUseCase) Execute(ctx context.Context, eventID uuid.UU
 	}
 	defer tx.Rollback(ctx)
 
+	if _, err := publiclyVisibleEvent(ctx, uc.repo, tx, eventID); err != nil {
+		return nil, 0, err
+	}
+
 	sections, total, err := uc.repo.ListSectionsForEvent(ctx, tx, eventID, p)
 	if err != nil {
 		return nil, 0, err

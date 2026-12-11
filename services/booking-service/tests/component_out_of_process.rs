@@ -27,6 +27,7 @@ fn service_env(
     brokers: &str,
     topic: &str,
     membership_topic: &str,
+    event_topic: &str,
 ) -> Vec<(String, String)> {
     [
         ("PORT", port.to_string()),
@@ -40,6 +41,7 @@ fn service_env(
             "KAFKA_MEMBERSHIP_EVENTS_TOPIC",
             membership_topic.to_string(),
         ),
+        ("KAFKA_EVENT_EVENTS_TOPIC", event_topic.to_string()),
         (
             "KAFKA_GROUP_SUFFIX",
             format!("-{}", &Uuid::new_v4().simple().to_string()[..8]),
@@ -70,6 +72,7 @@ impl Running {
         let brokers = kafka_brokers().await;
         let topic = unique("seat_reservation.events");
         let membership_topic = unique("membership.events");
+        let event_topic = unique("event.events");
         create_topics(
             &brokers,
             &[
@@ -77,12 +80,21 @@ impl Running {
                 &format!("{topic}.dlq"),
                 &membership_topic,
                 &format!("{membership_topic}.dlq"),
+                &event_topic,
+                &format!("{event_topic}.dlq"),
             ],
         )
         .await;
         let db = TestDb::empty().await;
         let port = free_port();
-        let mut env = service_env(port, &db.url, &brokers, &topic, &membership_topic);
+        let mut env = service_env(
+            port,
+            &db.url,
+            &brokers,
+            &topic,
+            &membership_topic,
+            &event_topic,
+        );
         env.extend(
             extra_env
                 .iter()
@@ -423,7 +435,7 @@ async fn the_binary_refuses_to_start_without_its_required_configuration() {
     let db = TestDb::empty().await;
 
     for missing in ["DATABASE_URL", "JWT_PUBLIC_KEY_FILE", "KAFKA_BROKERS"] {
-        let env: Vec<_> = service_env(free_port(), &db.url, &brokers, "unused", "unused")
+        let env: Vec<_> = service_env(free_port(), &db.url, &brokers, "unused", "unused", "unused")
             .into_iter()
             .filter(|(key, _)| key != missing)
             .collect();

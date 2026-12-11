@@ -40,7 +40,7 @@ func NewHandler(
 }
 
 // @Summary		List events
-// @Description	Browse events newest first. Optionally restrict to upcoming events. Paginated with limit/offset.
+// @Description	Browse events that are on sale or paused, newest first. Drafts and cancelled events are never listed. Optionally restrict to upcoming events. Paginated with limit/offset.
 // @Tags			events
 // @Produce		json
 // @Param			upcoming	query		bool	false	"only events that have not ended yet"
@@ -70,14 +70,14 @@ func (h *Handler) ListEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary		Create an event with its seat map
-// @Description	Creates a new event and expands the given seat layout (rectangular sections + per-seat exceptions) into its seat map, all in one transaction. A 100k-seat venue is a ~1KB body. The seat map is read back (paginated) via GET /api/v1/events/{eventID}/seats; this response carries only the seat count.
+// @Description	Creates a new event and expands the given seat layout (rectangular sections + per-seat exceptions) into its seat map, and records a created history entry with the admin's id, all in one transaction. status is draft or on_sale (the default); a draft is hidden from every public read. A 100k-seat venue is a ~1KB body. The seat map is read back (paginated) via GET /api/v1/events/{eventID}/seats; this response carries only the seat count.
 // @Tags			events
 // @Accept			json
 // @Produce		json
 // @Security		BearerAuth
 // @Param			request	body		CreateEventRequest	true	"event fields plus the seat layout to expand"
 // @Success		201		{object}	CreateEventResponse
-// @Failure		400		{object}	ErrorResponse	"malformed body, invalid event or over-long text, invalid or too-large layout, or no seats"
+// @Failure		400		{object}	ErrorResponse	"malformed body, invalid event or over-long text, status other than draft or on_sale, invalid or too-large layout, or no seats"
 // @Failure		401		{object}	ErrorResponse	"invalid or missing bearer token"
 // @Failure		403		{object}	ErrorResponse	"caller is not listed in EVENT_ADMIN_USER_IDS"
 // @Failure		413		{object}	ErrorResponse	"request body is larger than 1 MiB"
@@ -96,13 +96,21 @@ func (h *Handler) CreateEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	adminID, ok := AdminIDFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "invalid or missing bearer token")
+		return
+	}
+
 	event, seats, err := h.createNewEvent.Execute(r.Context(), usecase.CreateNewEventInput{
 		Name:        req.Name,
 		Description: req.Description,
 		Venue:       req.Venue,
 		StartsAt:    req.StartsAt,
 		EndsAt:      req.EndsAt,
+		Status:      domain.EventStatus(req.Status),
 		Layout:      req.ToLayoutSpec(),
+		ActorID:     adminID,
 	})
 	if err != nil {
 		writeDomainError(w, err)
@@ -113,13 +121,13 @@ func (h *Handler) CreateEvent(w http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary		Get one event
-// @Description	Fetch a single event by its UUID.
+// @Description	Fetch a single event by its UUID. A draft is not found; a cancelled event is returned with its cancel_reason.
 // @Tags			events
 // @Produce		json
 // @Param			eventID	path		string	true	"event UUID"
 // @Success		200		{object}	EventResponse
 // @Failure		400		{object}	ErrorResponse	"eventID is not a UUID"
-// @Failure		404		{object}	ErrorResponse	"no such event"
+// @Failure		404		{object}	ErrorResponse	"no such event, or the event is a draft"
 // @Failure		500		{object}	ErrorResponse	"internal server error"
 // @Router			/events/{eventID} [get]
 func (h *Handler) GetEvent(w http.ResponseWriter, r *http.Request) {
@@ -149,7 +157,7 @@ func (h *Handler) GetEvent(w http.ResponseWriter, r *http.Request) {
 // @Param			offset	query		int		false	"rows to skip (default 0)"
 // @Success		200		{object}	PaginatedSeatsResponse
 // @Failure		400		{object}	ErrorResponse	"eventID is not a UUID, invalid section or ids, or invalid limit/offset"
-// @Failure		404		{object}	ErrorResponse	"no such event"
+// @Failure		404		{object}	ErrorResponse	"no such event, or the event is a draft"
 // @Failure		500		{object}	ErrorResponse	"internal server error"
 // @Router			/events/{eventID}/seats [get]
 func (h *Handler) ListEventSeats(w http.ResponseWriter, r *http.Request) {
@@ -197,7 +205,7 @@ func (h *Handler) ListEventSeats(w http.ResponseWriter, r *http.Request) {
 // @Param			offset	query		int		false	"rows to skip (default 0)"
 // @Success		200		{object}	PaginatedSectionsResponse
 // @Failure		400		{object}	ErrorResponse	"eventID is not a UUID, or invalid limit/offset"
-// @Failure		404		{object}	ErrorResponse	"no such event"
+// @Failure		404		{object}	ErrorResponse	"no such event, or the event is a draft"
 // @Failure		500		{object}	ErrorResponse	"internal server error"
 // @Router			/events/{eventID}/sections [get]
 func (h *Handler) ListEventSections(w http.ResponseWriter, r *http.Request) {
@@ -281,6 +289,7 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrInvalidPagination),
 		errors.Is(err, domain.ErrInvalidSeatFilter),
 		errors.Is(err, domain.ErrInvalidEvent),
+		errors.Is(err, domain.ErrInvalidEventStatus),
 		errors.Is(err, domain.ErrInvalidSeat),
 		errors.Is(err, domain.ErrInvalidLayout),
 		errors.Is(err, domain.ErrLayoutTooLarge),
