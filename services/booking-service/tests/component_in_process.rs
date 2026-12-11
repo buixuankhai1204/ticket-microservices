@@ -718,7 +718,7 @@ async fn a_rejection_keeps_the_full_price_and_lets_the_owner_ask_again_but_an_an
     let withdrawn_view = svc.status_of(&token, &booking).await;
     let third = svc.ask_for_discount(&token, &booking, 10).await;
     svc.expire_hold(&booking).await;
-    let reaped = svc.app.reaper.reap_tick().await.unwrap();
+    let reaped = svc.app.reaper.reap_tick().await;
     let after_expiry = svc
         .deliver_json("StarsRedeemed", &stars_redeemed(id, user, third, 5))
         .await;
@@ -931,11 +931,11 @@ async fn an_expired_hold_cannot_be_confirmed_and_the_reaper_releases_it() {
         &seat_reserved(id_of(&booking), event_of(&booking)),
     )
     .await;
-    assert_eq!(svc.app.reaper.reap_tick().await.unwrap(), 0);
+    assert_eq!(svc.app.reaper.reap_tick().await, 0);
     svc.expire_hold(&booking).await;
 
     let (refused, _) = svc.confirm_as(Some(&token), &booking).await;
-    let reaped = svc.app.reaper.reap_tick().await.unwrap();
+    let reaped = svc.app.reaper.reap_tick().await;
 
     assert_eq!((refused, reaped), (409, 1));
     let cancelled = svc.status_of(&token, &booking).await;
@@ -1082,8 +1082,8 @@ async fn the_reaper_cancels_only_stale_pending_bookings_once_and_announces_the_t
     svc.backdate(&stale).await;
     svc.backdate(&confirmed).await;
 
-    let first_tick = svc.app.reaper.reap_tick().await.unwrap();
-    let second_tick = svc.app.reaper.reap_tick().await.unwrap();
+    let first_tick = svc.app.reaper.reap_tick().await;
+    let second_tick = svc.app.reaper.reap_tick().await;
 
     assert_eq!((first_tick, second_tick), (1, 0));
     let reaped = svc.status_of(&token, &stale).await;
@@ -1499,8 +1499,8 @@ async fn a_cancelled_events_open_bookings_end_cancelled_once_and_new_bookings_an
         .await;
     let confirmed = svc.confirm_as(Some(&token), &open[1]).await;
     let repeated = svc.confirm_as(Some(&token), &open[2]).await;
-    let first_tick = svc.app.reaper.reap_tick().await.unwrap();
-    let second_tick = svc.app.reaper.reap_tick().await.unwrap();
+    let first_tick = svc.app.reaper.reap_tick().await;
+    let second_tick = svc.app.reaper.reap_tick().await;
 
     let refused = json!({ "error": "event cancelled" });
     assert_eq!((created.0, &created.1), (409, &refused));
@@ -1569,7 +1569,7 @@ async fn a_stale_booking_that_cannot_be_updated_does_not_hold_back_a_cancelled_e
         Outcome::Applied
     );
 
-    let reaped = svc.app.reaper.reap_tick().await.unwrap();
+    let reaped = svc.app.reaper.reap_tick().await;
 
     assert_eq!(reaped, 2);
     for booking in &closed {

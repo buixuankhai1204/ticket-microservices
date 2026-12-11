@@ -186,9 +186,18 @@ async fn the_reaper_claims_only_stale_pending_bookings_oldest_first_and_skips_lo
     let mut first = fx.transactor.begin().await.unwrap();
     let mut second = fx.transactor.begin().await.unwrap();
     let mut third = fx.transactor.begin().await.unwrap();
-    let claimed_first = fx.repo.claim_oldest_stale_pending(&mut first, 3600).await;
-    let claimed_second = fx.repo.claim_oldest_stale_pending(&mut second, 3600).await;
-    let claimed_third = fx.repo.claim_oldest_stale_pending(&mut third, 3600).await;
+    let claimed_first = fx
+        .repo
+        .claim_oldest_stale_pending(&mut first, 3600, &[])
+        .await;
+    let claimed_second = fx
+        .repo
+        .claim_oldest_stale_pending(&mut second, 3600, &[])
+        .await;
+    let claimed_third = fx
+        .repo
+        .claim_oldest_stale_pending(&mut third, 3600, &[])
+        .await;
 
     assert_eq!(claimed_first.unwrap().unwrap().id, oldest.id);
     assert_eq!(claimed_second.unwrap().unwrap().id, older.id);
@@ -213,10 +222,10 @@ async fn a_hold_keeps_counting_toward_the_seat_limit_and_is_claimed_only_once_it
         .lock_held_seat_count(&mut tx, booking.user_id, booking.event_id)
         .await
         .unwrap();
-    let early = fx.repo.claim_oldest_expired_hold(&mut tx, now).await;
+    let early = fx.repo.claim_oldest_expired_hold(&mut tx, now, &[]).await;
     let due = fx
         .repo
-        .claim_oldest_expired_hold(&mut tx, now + ChronoDuration::minutes(11))
+        .claim_oldest_expired_hold(&mut tx, now + ChronoDuration::minutes(11), &[])
         .await
         .unwrap()
         .unwrap();
@@ -265,7 +274,7 @@ async fn pricing_writes_only_the_price_and_discount_columns_and_every_read_retur
     let (listed, _) = fx.repo.list_for_user(&mut tx, owner, page).await.unwrap();
     let expired = fx
         .repo
-        .claim_oldest_expired_hold(&mut tx, now + ChronoDuration::minutes(11))
+        .claim_oldest_expired_hold(&mut tx, now + ChronoDuration::minutes(11), &[])
         .await
         .unwrap()
         .unwrap();

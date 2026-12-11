@@ -258,12 +258,14 @@ impl BookingRepository for PostgresBookingRepository {
         &self,
         tx: &mut Tx,
         older_than_secs: i64,
+        excluded: &[Uuid],
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, BookingRow>(
-            select_bookings!("WHERE status = 'pending' AND created_at < now() - make_interval(secs => $1) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1"),
+            select_bookings!("WHERE status = 'pending' AND created_at < now() - make_interval(secs => $1) AND id <> ALL($2) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1"),
         )
         .bind(older_than_secs as f64)
+        .bind(excluded.to_vec())
         .fetch_optional(&mut *conn)
         .await
         .map_err(database_error)?;
@@ -275,12 +277,14 @@ impl BookingRepository for PostgresBookingRepository {
         &self,
         tx: &mut Tx,
         now: DateTime<Utc>,
+        excluded: &[Uuid],
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, BookingRow>(
-            select_bookings!("WHERE status = 'held' AND hold_expires_at <= $1 ORDER BY hold_expires_at FOR UPDATE SKIP LOCKED LIMIT 1"),
+            select_bookings!("WHERE status = 'held' AND hold_expires_at <= $1 AND id <> ALL($2) ORDER BY hold_expires_at FOR UPDATE SKIP LOCKED LIMIT 1"),
         )
         .bind(now)
+        .bind(excluded.to_vec())
         .fetch_optional(&mut *conn)
         .await
         .map_err(database_error)?;
@@ -574,14 +578,16 @@ impl BookingRepository for PostgresBookingRepository {
     async fn claim_open_booking_of_closed_event(
         &self,
         tx: &mut Tx,
+        excluded: &[Uuid],
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, BookingRow>(select_bookings!(
             "JOIN event_closures USING (event_id) \
-             WHERE status IN ('pending', 'held', 'confirmed') \
+             WHERE status IN ('pending', 'held', 'confirmed') AND bookings.id <> ALL($1) \
              ORDER BY created_at, id \
              FOR UPDATE OF bookings SKIP LOCKED LIMIT 1"
         ))
+        .bind(excluded.to_vec())
         .fetch_optional(&mut *conn)
         .await
         .map_err(database_error)?;

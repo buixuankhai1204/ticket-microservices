@@ -405,9 +405,12 @@ reaching closed events. A gauge that is falling, however slowly, does not page.
 1. Count them, the same query as the gauge, and see which events are closed:
    `SELECT count(*) FROM bookings JOIN event_closures USING (event_id) WHERE status IN ('pending', 'held', 'confirmed')`
    and `SELECT event_id, reason, closed_at FROM event_closures ORDER BY closed_at DESC LIMIT 5`.
-2. Is the reaper alive: `docker compose logs booking-service | grep -E 'booking reaper|reaper tick failed'`.
-   `booking reaper started` is logged once at startup; a `booking reaper tick failed` line names
-   the error, and the next tick retries the same booking.
+2. Is the reaper alive: `docker compose logs booking-service | grep 'booking reaper'`.
+   `booking reaper started` is logged once at startup. A `booking reaper phase error` line names
+   the phase (`stale` or `closed`), the error class (`transaction`, `claim` or `stuck booking`),
+   the booking id when one is known, and the error. A stuck booking is skipped for the rest of
+   that tick and retried on the next. The counter `booking_reaper_errors_total{phase,error_class}`
+   counts the same failures.
 3. If the reaper runs but the count stays flat, a transaction may be holding the rows:
    `docker compose exec -T postgres-booking psql -U booking_service -d booking_service -c "SELECT pid, now()-query_start AS age, state, wait_event_type, left(query,80) FROM pg_stat_activity WHERE datname=current_database() ORDER BY age DESC LIMIT 10"`.
    Look for an `idle in transaction` session or a long `UPDATE` on `bookings`.
@@ -501,10 +504,11 @@ What is accurate to say:
 
 - Every service exposes the same RED metrics with identical names and labels, scraped by
   Prometheus and shown on one provisioned Grafana dashboard.
-- There are ten alert rules. Four of them watch business invariants (no seat sold twice, no
-  booking stuck pending, no seat hold stuck, no booking of a cancelled event left open), not just
-  CPU or errors. Four watch the asynchronous path that HTTP
-  metrics cannot see: new dead letters, consumer lag, connector health and pool saturation.
+- There are ten alert rules, in four groups. Four watch business invariants (no seat sold twice,
+  no booking stuck pending, no seat hold stuck, no booking of a cancelled event left open), not
+  just CPU or errors. Three watch the asynchronous path that HTTP metrics cannot see (new dead
+  letters, consumer lag, Debezium connector health). Two watch the HTTP routes (5xx and p95
+  latency on the booking and login routes). One watches database pool saturation.
 - Every request has an id from the gateway through each service's JSON access log, and every
   consumed message is logged with its `event_id` and `aggregate_id`.
 - Delivery is at-least-once with an idempotent consumer, so a failure shows up as a retry, a
