@@ -34,6 +34,10 @@ macro_rules! select_bookings {
     };
 }
 
+fn event_closure_lock_key(event_id: Uuid) -> String {
+    format!("event-closure:{event_id}")
+}
+
 #[derive(sqlx::FromRow)]
 struct BookingRow {
     id: Uuid,
@@ -522,6 +526,11 @@ impl BookingRepository for PostgresBookingRepository {
         closed_at: DateTime<Utc>,
     ) -> Result<(), BookingError> {
         let conn = tx.conn();
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(event_closure_lock_key(event_id))
+            .execute(&mut *conn)
+            .await
+            .map_err(database_error)?;
         sqlx::query(
             "INSERT INTO event_closures (event_id, reason, closed_at) VALUES ($1, $2, $3) \
              ON CONFLICT (event_id) DO NOTHING",
@@ -532,6 +541,21 @@ impl BookingRepository for PostgresBookingRepository {
         .execute(&mut *conn)
         .await
         .map_err(database_error)?;
+
+        Ok(())
+    }
+
+    async fn lock_event_closures_shared(
+        &self,
+        tx: &mut Tx,
+        event_id: Uuid,
+    ) -> Result<(), BookingError> {
+        let conn = tx.conn();
+        sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))")
+            .bind(event_closure_lock_key(event_id))
+            .execute(&mut *conn)
+            .await
+            .map_err(database_error)?;
 
         Ok(())
     }
@@ -555,6 +579,7 @@ impl BookingRepository for PostgresBookingRepository {
         let row = sqlx::query_as::<_, BookingRow>(select_bookings!(
             "JOIN event_closures USING (event_id) \
              WHERE status IN ('pending', 'held', 'confirmed') \
+             ORDER BY created_at, id \
              FOR UPDATE OF bookings SKIP LOCKED LIMIT 1"
         ))
         .fetch_optional(&mut *conn)

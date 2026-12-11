@@ -152,6 +152,11 @@ pub trait BookingRepository: Send + Sync {
         reason: &str,
         closed_at: DateTime<Utc>,
     ) -> Result<(), BookingError>;
+    async fn lock_event_closures_shared(
+        &self,
+        tx: &mut Tx,
+        event_id: Uuid,
+    ) -> Result<(), BookingError>;
     async fn is_event_closed(&self, tx: &mut Tx, event_id: Uuid) -> Result<bool, BookingError>;
     async fn claim_open_booking_of_closed_event(
         &self,

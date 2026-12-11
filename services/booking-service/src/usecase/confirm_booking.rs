@@ -29,6 +29,9 @@ impl ConfirmBookingUseCase {
             .booking_repository
             .find_for_update_by_user(&mut tx, booking_id, user_id)
             .await?;
+        self.booking_repository
+            .lock_event_closures_shared(&mut tx, booking.event_id)
+            .await?;
         if self
             .booking_repository
             .is_event_closed(&mut tx, booking.event_id)
@@ -77,6 +80,12 @@ mod tests {
     ) -> (Result<Booking, BookingError>, Journal) {
         let journal = Journal::default();
         let mut repo = MockBookingRepository::new();
+        let j = journal.clone();
+        repo.expect_lock_event_closures_shared()
+            .returning(move |_, _| {
+                j.note("lock_event_closures_shared");
+                Ok(())
+            });
         let (j, event) = (journal.clone(), stored.event_id);
         repo.expect_is_event_closed()
             .withf(move |_, id| *id == event)
@@ -127,6 +136,7 @@ mod tests {
             [
                 "begin",
                 "find_for_update_by_user",
+                "lock_event_closures_shared",
                 "is_event_closed",
                 "update_status",
                 "write_outbox BookingConfirmed",
@@ -141,6 +151,7 @@ mod tests {
             [
                 "begin",
                 "find_for_update_by_user",
+                "lock_event_closures_shared",
                 "is_event_closed",
                 "commit"
             ]
@@ -155,7 +166,12 @@ mod tests {
         assert!(matches!(outcome, Err(BookingError::EventCancelled)));
         assert_eq!(
             journal.steps(),
-            ["begin", "find_for_update_by_user", "is_event_closed"]
+            [
+                "begin",
+                "find_for_update_by_user",
+                "lock_event_closures_shared",
+                "is_event_closed"
+            ]
         );
     }
 
@@ -166,7 +182,12 @@ mod tests {
         assert!(matches!(outcome, Err(BookingError::HoldExpired)));
         assert_eq!(
             journal.steps(),
-            ["begin", "find_for_update_by_user", "is_event_closed"]
+            [
+                "begin",
+                "find_for_update_by_user",
+                "lock_event_closures_shared",
+                "is_event_closed"
+            ]
         );
 
         let mut awaiting = held(TimeDelta::minutes(1));
@@ -180,7 +201,12 @@ mod tests {
         assert!(matches!(outcome, Err(BookingError::DiscountPending)));
         assert_eq!(
             journal.steps(),
-            ["begin", "find_for_update_by_user", "is_event_closed"]
+            [
+                "begin",
+                "find_for_update_by_user",
+                "lock_event_closures_shared",
+                "is_event_closed"
+            ]
         );
     }
 }

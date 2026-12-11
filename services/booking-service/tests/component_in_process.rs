@@ -1498,12 +1498,14 @@ async fn a_cancelled_events_open_bookings_end_cancelled_once_and_new_bookings_an
         .create_booking(&token, event, &[Uuid::new_v4()])
         .await;
     let confirmed = svc.confirm_as(Some(&token), &open[1]).await;
+    let repeated = svc.confirm_as(Some(&token), &open[2]).await;
     let first_tick = svc.app.reaper.reap_tick().await.unwrap();
     let second_tick = svc.app.reaper.reap_tick().await.unwrap();
 
     let refused = json!({ "error": "event cancelled" });
     assert_eq!((created.0, &created.1), (409, &refused));
     assert_eq!((confirmed.0, &confirmed.1), (409, &refused));
+    assert_eq!((repeated.0, &repeated.1), (409, &refused));
     assert_eq!((first_tick, second_tick), (3, 0));
     for booking in &open {
         let reaped = svc.status_of(&token, booking).await;

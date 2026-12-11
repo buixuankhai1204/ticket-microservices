@@ -168,10 +168,10 @@ pub async fn cancel_own_booking(
         ("id" = Uuid, Path, description = "Booking ID"),
     ),
     responses(
-        (status = 200, description = "The held booking is confirmed; repeating the call changes nothing", body = BookingResponse),
+        (status = 200, description = "The held booking is confirmed; repeating the call on an open event changes nothing", body = BookingResponse),
         (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
         (status = 404, description = "Booking not found", body = ErrorResponse),
-        (status = 409, description = "The seats are not reserved yet, the hold expired, a discount is pending, the booking is cancelled, or the event is cancelled (`event cancelled`)", body = ErrorResponse),
+        (status = 409, description = "The seats are not reserved yet, the hold expired, a discount is pending, the booking is cancelled, or the event is cancelled (`event cancelled`) whatever the booking's status", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse),
     ),
     security(("bearer_auth" = []))

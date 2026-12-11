@@ -38,6 +38,9 @@ impl CreateBookingUseCase {
         ));
 
         let mut tx = self.transactor.begin().await?;
+        self.booking_repository
+            .lock_event_closures_shared(&mut tx, booking.event_id)
+            .await?;
         if self
             .booking_repository
             .is_event_closed(&mut tx, booking.event_id)
@@ -78,6 +81,8 @@ mod tests {
 
     fn holding(journal: &Journal, held: i64) -> MockBookingRepository {
         let mut repo = MockBookingRepository::new();
+        repo.expect_lock_event_closures_shared()
+            .returning(|_, _| Ok(()));
         repo.expect_is_event_closed().returning(|_, _| Ok(false));
         let j = journal.clone();
         repo.expect_lock_held_seat_count()
@@ -230,6 +235,9 @@ mod tests {
 
         let journal = Journal::default();
         let mut closed = MockBookingRepository::new();
+        closed
+            .expect_lock_event_closures_shared()
+            .returning(|_, _| Ok(()));
         closed.expect_is_event_closed().returning(|_, _| Ok(true));
         let use_case = CreateBookingUseCase::new(Arc::new(transactor(&journal)), Arc::new(closed));
 

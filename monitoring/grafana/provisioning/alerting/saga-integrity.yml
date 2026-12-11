@@ -179,13 +179,14 @@ groups:
         labels:
           severity: page
         annotations:
-          summary: "{{ $values.B }} booking(s) of cancelled events still open, no fewer than 15 minutes ago"
+          summary: "{{ $values.B }} booking(s) of cancelled events still open and not draining for 15 minutes"
           description: >-
             Bookings of a closed event still pending, held or confirmed. The reaper
-            cancels them about 200 a minute, so the gauge should fall steadily. Alert
-            when it is above zero and has not dropped over the last 15 minutes: the
-            reaper is stopped, failing, or starved by the shared cap. Check the
-            booking-service reaper log and the lag of booking-service-EventCancelled.
+            cancels at least 40 a minute, so the gauge should fall steadily. Alert
+            when it has been above zero for the whole last 15 minutes and has not
+            dropped over them: the reaper is stopped or failing, or its drain is
+            not reaching closed events. Check the booking-service reaper log and the
+            lag of booking-service-EventCancelled.
         data:
           - refId: A
             relativeTimeRange:
@@ -197,7 +198,7 @@ groups:
               datasource:
                 type: prometheus
                 uid: prometheus
-              expr: "bookings_open_for_cancelled_events > 0 and bookings_open_for_cancelled_events >= bookings_open_for_cancelled_events offset 15m"
+              expr: "min_over_time(bookings_open_for_cancelled_events[15m]) > 0 and bookings_open_for_cancelled_events >= bookings_open_for_cancelled_events offset 15m"
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
