@@ -4,15 +4,16 @@ use std::sync::Arc;
 
 use booking_service::adapter::http::build_router;
 use booking_service::adapter::messaging::kafka::consumer::{
-    ApplyDiscountHandler, CancelBookingHandler, HandlerError, HoldBookingHandler,
-    RejectDiscountHandler, SagaHandler,
+    ApplyDiscountHandler, CancelBookingHandler, EventCancelledHandler, HandlerError,
+    HoldBookingHandler, RejectDiscountHandler, SagaHandler,
 };
 use booking_service::adapter::repository::postgres::PostgresBookingRepository;
 use booking_service::app::{App, AppConfig};
 use booking_service::domain::{Booking, Discount};
 use booking_service::platform::port::{BookingRepository, PgTransactor, Transactor};
 use booking_service::usecase::{
-    ApplyDiscountUseCase, CancelBookingUseCase, HoldBookingUseCase, RejectDiscountUseCase,
+    ApplyDiscountUseCase, CancelBookingUseCase, HoldBookingUseCase, RecordEventClosureUseCase,
+    RejectDiscountUseCase,
 };
 use common::{
     install_outbox_tap, jwt_keys, published, published_types, seat_reservation_failed,
@@ -41,6 +42,7 @@ struct Service {
     cancel: CancelBookingHandler,
     apply: ApplyDiscountHandler,
     reject: RejectDiscountHandler,
+    close: EventCancelledHandler,
     server: JoinHandle<()>,
 }
 
@@ -62,6 +64,7 @@ async fn service() -> Service {
             kafka_brokers: "unused:9092".to_string(),
             seat_reservation_topic: "unused".to_string(),
             membership_events_topic: "unused".to_string(),
+            event_events_topic: "unused".to_string(),
             consumer_group_suffix: String::new(),
             consumer_max_attempts: 3,
             pending_timeout_secs: 120,
@@ -101,7 +104,14 @@ async fn service() -> Service {
         "",
     );
     let reject = RejectDiscountHandler::new(
-        Arc::new(RejectDiscountUseCase::new(transactor, repository)),
+        Arc::new(RejectDiscountUseCase::new(
+            transactor.clone(),
+            repository.clone(),
+        )),
+        "",
+    );
+    let close = EventCancelledHandler::new(
+        Arc::new(RecordEventClosureUseCase::new(transactor, repository)),
         "",
     );
     Service {
@@ -112,6 +122,7 @@ async fn service() -> Service {
         cancel,
         apply,
         reject,
+        close,
         server,
     }
 }
@@ -135,6 +146,7 @@ impl Service {
             "SeatReservationFailed" => run(&self.cancel, payload).await,
             "StarsRedeemed" => run(&self.apply, payload).await,
             "StarRedemptionRejected" => run(&self.reject, payload).await,
+            "EventCancelled" => run(&self.close, payload).await,
             _ => Outcome::Ignored,
         }
     }
@@ -1096,4 +1108,51 @@ async fn only_the_owner_cancels_a_confirmed_booking_and_it_is_announced_once() {
             "BookingCancelled"
         ]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_cancelled_event_is_recorded_as_closed_once_however_often_and_by_however_many_events_it_arrives(
+) {
+    let svc = service().await;
+    let ticketed_event_id = Uuid::new_v4();
+    let cancelled = json!({
+        "event_id": Uuid::new_v4(),
+        "ticketed_event_id": ticketed_event_id,
+        "reason": "venue flooded",
+        "cancelled_at": "2030-05-01T12:00:00Z",
+    });
+    let mut another = cancelled.clone();
+    another["event_id"] = json!(Uuid::new_v4());
+    another["reason"] = json!("a later reason");
+    another["cancelled_at"] = json!("2030-05-02T12:00:00Z");
+
+    let first = svc.deliver_json("EventCancelled", &cancelled).await;
+    let redelivered = svc.deliver_json("EventCancelled", &cancelled).await;
+    let second_event = svc.deliver_json("EventCancelled", &another).await;
+    let rescheduled = svc.deliver_json("EventRescheduled", &cancelled).await;
+
+    assert_eq!(
+        (first, redelivered, second_event, rescheduled),
+        (
+            Outcome::Applied,
+            Outcome::Duplicate,
+            Outcome::Applied,
+            Outcome::Ignored
+        )
+    );
+    let closures: Vec<(Uuid, String, chrono::DateTime<chrono::Utc>)> =
+        sqlx::query_as("SELECT event_id, reason, closed_at FROM event_closures")
+            .fetch_all(&svc.db.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        closures,
+        [(
+            ticketed_event_id,
+            "venue flooded".to_string(),
+            "2030-05-01T12:00:00Z".parse().unwrap()
+        )]
+    );
+    assert!(published_types(&svc.db.pool).await.is_empty());
 }

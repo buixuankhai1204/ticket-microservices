@@ -1,14 +1,15 @@
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, TimeZone, Utc};
 use serde_json::{json, Value};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
-use user_service::adapter::email::HttpEmailGateway;
+use user_service::adapter::email::{HttpEmailGateway, SmtpMailer, SmtpSettings, SmtpTls};
 use user_service::adapter::payment::HttpPaymentGateway;
 use user_service::domain::{
-    ChargeOutcome, ChargeRequest, DunningEmail, EmailGateway, PaymentError, PaymentGateway,
-    PaymentMethodError,
+    ChargeOutcome, ChargeRequest, Delivery, DunningEmail, EmailGateway, EmailKind, MailError,
+    Mailer, OutgoingEmail, PaymentError, PaymentGateway, PaymentMethodError, RescheduleNotice,
 };
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
@@ -278,4 +279,153 @@ async fn an_email_carries_the_event_id_as_its_key_and_any_failure_or_timeout_is_
         assert!(result.is_err(), "{result:?}");
         assert!(started.elapsed() < Duration::from_secs(2));
     }
+}
+
+struct SmtpStub {
+    port: u16,
+    transcript: Arc<Mutex<Vec<String>>>,
+}
+
+async fn smtp_stub(mail_reply: &'static str, rcpt_reply: &'static str) -> SmtpStub {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let transcript = Arc::new(Mutex::new(Vec::new()));
+    let lines = transcript.clone();
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            let lines = lines.clone();
+            tokio::spawn(async move {
+                let (read, mut write) = socket.into_split();
+                let mut read = BufReader::new(read).lines();
+                write.write_all(b"220 stub ESMTP\r\n").await.unwrap();
+                let mut in_data = false;
+                while let Ok(Some(line)) = read.next_line().await {
+                    lines.lock().unwrap().push(line.clone());
+                    if in_data {
+                        if line == "." {
+                            in_data = false;
+                            write.write_all(b"250 queued\r\n").await.unwrap();
+                        }
+                        continue;
+                    }
+                    let command = line.to_ascii_uppercase();
+                    let reply = if command.starts_with("MAIL FROM") {
+                        mail_reply
+                    } else if command.starts_with("RCPT TO") {
+                        rcpt_reply
+                    } else if command == "DATA" {
+                        in_data = true;
+                        "354 go ahead"
+                    } else if command == "QUIT" {
+                        let _ = write.write_all(b"221 bye\r\n").await;
+                        break;
+                    } else {
+                        "250 stub"
+                    };
+                    write
+                        .write_all(format!("{reply}\r\n").as_bytes())
+                        .await
+                        .unwrap();
+                }
+            });
+        }
+    });
+    SmtpStub { port, transcript }
+}
+
+async fn silent_smtp_server() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((socket, _)) = listener.accept().await {
+            held.push(socket);
+        }
+    });
+    port
+}
+
+fn mailer(port: u16, timeout: Duration) -> SmtpMailer {
+    SmtpMailer::new(SmtpSettings {
+        host: "127.0.0.1".to_string(),
+        port,
+        tls: SmtpTls::None,
+        credentials: None,
+        from: "tickets@example.test".to_string(),
+        timeout,
+    })
+    .unwrap()
+}
+
+fn reschedule_email() -> OutgoingEmail {
+    let (subject, body) = RescheduleNotice {
+        name: "Gala Night".to_string(),
+        venue: "Main Hall".to_string(),
+        old_starts_at: Utc.with_ymd_and_hms(2031, 5, 1, 19, 0, 0).unwrap(),
+        old_ends_at: Utc.with_ymd_and_hms(2031, 5, 1, 22, 0, 0).unwrap(),
+        new_starts_at: Utc.with_ymd_and_hms(2031, 6, 2, 20, 15, 0).unwrap(),
+        new_ends_at: Utc.with_ymd_and_hms(2031, 6, 2, 23, 0, 0).unwrap(),
+    }
+    .render();
+    OutgoingEmail {
+        id: Uuid::new_v4(),
+        kind: EmailKind::EventRescheduled,
+        to: "fan@example.test".to_string(),
+        subject,
+        body,
+    }
+}
+
+#[tokio::test]
+async fn an_accepted_smtp_delivery_carries_the_envelope_subject_and_new_dates() {
+    let stub = smtp_stub("250 sender ok", "250 recipient ok").await;
+
+    let delivery = mailer(stub.port, Duration::from_secs(5))
+        .send(&reschedule_email())
+        .await;
+
+    assert_eq!(delivery, Ok(Delivery::Sent));
+    let transcript = stub.transcript.lock().unwrap().clone();
+    assert!(transcript.contains(&"MAIL FROM:<tickets@example.test>".to_string()));
+    assert!(transcript.contains(&"RCPT TO:<fan@example.test>".to_string()));
+    assert!(transcript.contains(&"Subject: New dates for Gala Night".to_string()));
+    assert!(transcript.contains(&"Content-Type: text/plain; charset=utf-8".to_string()));
+    assert!(
+        transcript.contains(&"New dates: 2031-06-02 20:15 UTC to 2031-06-02 23:00 UTC".to_string())
+    );
+}
+
+#[tokio::test]
+async fn smtp_busy_replies_timeouts_and_refused_connections_are_transient_and_a_rejection_is_permanent(
+) {
+    let busy = smtp_stub("421 try again later", "250 recipient ok").await;
+    let result = mailer(busy.port, Duration::from_secs(5))
+        .send(&reschedule_email())
+        .await;
+    assert_eq!(
+        result,
+        Err(MailError::Transient("smtp reply 421".to_string()))
+    );
+
+    let rejecting = smtp_stub("250 sender ok", "550 no such user").await;
+    let result = mailer(rejecting.port, Duration::from_secs(5))
+        .send(&reschedule_email())
+        .await;
+    assert_eq!(
+        result,
+        Err(MailError::Permanent("smtp reply 550".to_string()))
+    );
+
+    let silent = silent_smtp_server().await;
+    let started = Instant::now();
+    let result = mailer(silent, Duration::from_millis(300))
+        .send(&reschedule_email())
+        .await;
+    assert!(matches!(result, Err(MailError::Transient(_))), "{result:?}");
+    assert!(started.elapsed() < Duration::from_secs(2));
+
+    let result = mailer(1, Duration::from_secs(2))
+        .send(&reschedule_email())
+        .await;
+    assert!(matches!(result, Err(MailError::Transient(_))), "{result:?}");
 }
