@@ -10,7 +10,9 @@ use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 use uuid::Uuid;
 
-use user_service::adapter::email::{HttpEmailGateway, LogMailer, StubEmailGateway};
+use user_service::adapter::email::{
+    HttpEmailGateway, LogMailer, SmtpMailer, SmtpSettings, StubEmailGateway,
+};
 use user_service::adapter::http::{build_router, metrics, request_log, ApiDoc};
 use user_service::adapter::messaging::kafka::SagaConsumer;
 use user_service::adapter::payment::{HttpPaymentGateway, StubOutcome, StubPaymentGateway};
@@ -61,8 +63,28 @@ fn provider_base_url(key: &str) -> Option<String> {
 }
 
 fn mailer_from_env() -> Arc<dyn Mailer> {
-    tracing::warn!("SMTP is not wired yet, emails are logged and skipped");
-    Arc::new(LogMailer)
+    let settings = SmtpSettings::from_lookup(
+        |key| env::var(key).ok(),
+        |path| {
+            std::fs::read_to_string(path)
+                .map_err(|e| format!("SMTP_PASSWORD_FILE: cannot read {path}: {e}"))
+        },
+    )
+    .unwrap_or_else(|reason| panic!("{reason}"));
+    match settings {
+        Some(settings) => {
+            tracing::info!(
+                host = %settings.host,
+                port = settings.port,
+                "emails are sent over SMTP"
+            );
+            Arc::new(SmtpMailer::new(settings).unwrap_or_else(|reason| panic!("{reason}")))
+        }
+        None => {
+            tracing::warn!("SMTP_HOST is not set, emails are logged and skipped");
+            Arc::new(LogMailer)
+        }
+    }
 }
 
 fn renewal_policy_from_env() -> RenewalPolicy {
