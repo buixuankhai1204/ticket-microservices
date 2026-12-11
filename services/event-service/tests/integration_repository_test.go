@@ -321,6 +321,74 @@ func TestLockingSeatsReturnsOnlyThoseOfThatEventAndMakesRivalsWait(t *testing.T)
 	}
 }
 
+func beginWithLockTimeout(t *testing.T, pool *pgxpool.Pool) pgx.Tx {
+	t.Helper()
+	tx, err := pool.Begin(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(bg) })
+	if _, err := tx.Exec(bg, `SET LOCAL lock_timeout = '300ms'`); err != nil {
+		t.Fatal(err)
+	}
+	return tx
+}
+
+func TestAReservationAndAStatusChangeOnOneEventNeverOverlapWhileReservationsShareTheEvent(t *testing.T) {
+	t.Parallel()
+	pool := common.NewDatabase(t)
+	start, end := upcoming()
+	event, _ := seedEvent(t, pool, "Gala", start, end, 1, 1)
+
+	reservation := beginWithLockTimeout(t, pool)
+	if _, err := repo.GetEventForKeyShare(bg, reservation, event.ID); err != nil {
+		t.Fatalf("reservation read: %v", err)
+	}
+	other := beginWithLockTimeout(t, pool)
+	if _, err := repo.GetEventForKeyShare(bg, other, event.ID); err != nil {
+		t.Fatalf("a second reservation read = %v, want it to share the event with the first", err)
+	}
+	cancel := beginWithLockTimeout(t, pool)
+	if _, err := repo.LockEvent(bg, cancel, event.ID); pgCode(err) != "55P03" {
+		t.Fatalf("lock while a reservation reads the event: err = %v (sqlstate %q), want it to wait (55P03)", err, pgCode(err))
+	}
+	if err := reservation.Commit(bg); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Commit(bg); err != nil {
+		t.Fatal(err)
+	}
+
+	inTx(t, pool, func(tx pgx.Tx) {
+		locked, err := repo.LockEvent(bg, tx, event.ID)
+		if err != nil || locked.Status != domain.EventOnSale {
+			t.Fatalf("lock = (%v, %v), want the on-sale event", locked.Status, err)
+		}
+		if _, err := tx.Exec(bg, `UPDATE events SET status = 'cancelled', cancel_reason = 'venue closed', status_changed_at = now() WHERE id = $1`, event.ID); err != nil {
+			t.Fatal(err)
+		}
+		late := beginWithLockTimeout(t, pool)
+		if _, err := repo.GetEventForKeyShare(bg, late, event.ID); pgCode(err) != "55P03" {
+			t.Fatalf("reservation read while the cancel holds the event: err = %v (sqlstate %q), want it to wait (55P03)", err, pgCode(err))
+		}
+	})
+
+	inTx(t, pool, func(tx pgx.Tx) {
+		seen, err := repo.GetEventForKeyShare(bg, tx, event.ID)
+		if err != nil || seen.Status != domain.EventCancelled {
+			t.Fatalf("reservation read after the cancel = (%v, %v), want cancelled", seen.Status, err)
+		}
+	})
+	inTx(t, pool, func(tx pgx.Tx) {
+		if _, err := repo.LockEvent(bg, tx, uuid.New()); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("lock of an unknown event = %v, want ErrNotFound", err)
+		}
+		if _, err := repo.GetEventForKeyShare(bg, tx, uuid.New()); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("reservation read of an unknown event = %v, want ErrNotFound", err)
+		}
+	})
+}
+
 func TestOnlyHeldReservationsOlderThanTheTimeoutAreStaleEvenWhileAnotherTransactionHoldsThem(t *testing.T) {
 	t.Parallel()
 	pool := common.NewDatabase(t)

@@ -38,11 +38,11 @@ func (r reservation) seats(statuses ...string) []domain.Seat {
 }
 
 func upcomingEvent() domain.Event {
-	return domain.Event{EndsAt: time.Now().Add(time.Hour)}
+	return domain.Event{Status: domain.EventOnSale, EndsAt: time.Now().Add(time.Hour)}
 }
 
 func expectUpcomingEvent(repo *MockRepository) {
-	repo.EXPECT().GetEvent(gomock.Any(), gomock.Any(), gomock.Any()).Return(upcomingEvent(), nil)
+	repo.EXPECT().GetEventForKeyShare(gomock.Any(), gomock.Any(), gomock.Any()).Return(upcomingEvent(), nil)
 }
 
 func failureWith(reason string, bookingID uuid.UUID) gomock.Matcher {
@@ -68,7 +68,7 @@ func TestFreeSeatsAreHeldAndTheOutcomeIsPublishedInTheSameTransaction(t *testing
 	seats[0].PriceMinor, seats[1].PriceMinor = 5000, 12550
 	gomock.InOrder(
 		repo.EXPECT().MarkEventProcessed(ctx, inTx(db), r.request.ID).Return(false, nil),
-		repo.EXPECT().GetEvent(ctx, inTx(db), r.request.TicketedEventID).Return(upcomingEvent(), nil),
+		repo.EXPECT().GetEventForKeyShare(ctx, inTx(db), r.request.TicketedEventID).Return(upcomingEvent(), nil),
 		repo.EXPECT().LockSeatsForReservation(ctx, inTx(db), r.request.TicketedEventID, r.seatIDs).
 			Return(seats, nil),
 		repo.EXPECT().CreateSeatReservation(ctx, inTx(db), domain.SeatReservation{
@@ -129,7 +129,7 @@ func TestAReservationThatCannotBeHonouredIsAnsweredWithAFailureAndLeavesEverySea
 	}
 }
 
-func TestSeatsAreNeverReadForAnEventThatIsMissingOrOver(t *testing.T) {
+func TestSeatsAreNeverReadForAnEventThatIsMissingOverOrNotOnSale(t *testing.T) {
 	tests := []struct {
 		name       string
 		event      domain.Event
@@ -137,7 +137,10 @@ func TestSeatsAreNeverReadForAnEventThatIsMissingOrOver(t *testing.T) {
 		wantReason string
 	}{
 		{"the event does not exist", domain.Event{}, domain.ErrNotFound, domain.ReasonEventNotFound},
-		{"the event has ended", domain.Event{EndsAt: time.Now().Add(-time.Minute)}, nil, domain.ReasonEventEnded},
+		{"the event has ended", domain.Event{Status: domain.EventOnSale, EndsAt: time.Now().Add(-time.Minute)}, nil, domain.ReasonEventEnded},
+		{"the event is a draft", domain.Event{Status: domain.EventDraft, EndsAt: time.Now().Add(time.Hour)}, nil, domain.ReasonEventNotFound},
+		{"sales are paused", domain.Event{Status: domain.EventPaused, EndsAt: time.Now().Add(time.Hour)}, nil, domain.ReasonSalesPaused},
+		{"the event is cancelled", domain.Event{Status: domain.EventCancelled, EndsAt: time.Now().Add(time.Hour)}, nil, domain.ReasonEventCancelled},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -145,7 +148,7 @@ func TestSeatsAreNeverReadForAnEventThatIsMissingOrOver(t *testing.T) {
 			repo := NewMockRepository(gomock.NewController(t))
 			db := &FakeDB{}
 			repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), r.request.ID).Return(false, nil)
-			repo.EXPECT().GetEvent(gomock.Any(), inTx(db), r.request.TicketedEventID).Return(tc.event, tc.err)
+			repo.EXPECT().GetEventForKeyShare(gomock.Any(), inTx(db), r.request.TicketedEventID).Return(tc.event, tc.err)
 			repo.EXPECT().WriteOutbox(gomock.Any(), inTx(db), failureWith(tc.wantReason, r.request.BookingID)).Return(nil)
 
 			_, err := usecase.NewReserveSeatUseCase(db, repo).Execute(context.Background(), r.request)
@@ -181,7 +184,7 @@ func TestAnyFailureWhileHoldingSeatsRollsBackAndPublishesNothing(t *testing.T) {
 		},
 		"reading the event": func(r reservation, repo *MockRepository) {
 			repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
-			repo.EXPECT().GetEvent(gomock.Any(), gomock.Any(), gomock.Any()).Return(domain.Event{}, boom)
+			repo.EXPECT().GetEventForKeyShare(gomock.Any(), gomock.Any(), gomock.Any()).Return(domain.Event{}, boom)
 		},
 		"locking the seats": func(r reservation, repo *MockRepository) {
 			repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
@@ -248,7 +251,7 @@ func TestReservingFailsWithARepositoryErrorWhenNoTransactionCanBeOpenedOrCommitt
 	t.Run("commit", func(t *testing.T) {
 		repo := NewMockRepository(gomock.NewController(t))
 		repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
-		repo.EXPECT().GetEvent(gomock.Any(), gomock.Any(), gomock.Any()).Return(domain.Event{}, domain.ErrNotFound)
+		repo.EXPECT().GetEventForKeyShare(gomock.Any(), gomock.Any(), gomock.Any()).Return(domain.Event{}, domain.ErrNotFound)
 		repo.EXPECT().WriteOutbox(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 
 		_, err := usecase.NewReserveSeatUseCase(&FakeDB{CommitErr: errors.New("connection reset")}, repo).
