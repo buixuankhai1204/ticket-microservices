@@ -47,4 +47,6 @@ type Repository interface {
 	GetEventForKeyShare(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Event, error)
 
 	LockEvent(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Event, error)
+
+	UpdateEvent(ctx context.Context, tx pgx.Tx, e domain.Event) error
 }
