@@ -7,6 +7,8 @@ var (
 
 	ErrInvalidEvent = errors.New("invalid event")
 
+	ErrInvalidEventStatus = errors.New("status must be draft or on_sale")
+
 	ErrInvalidSeat = errors.New("invalid seat")
 
 	ErrSeatUnavailable = errors.New("seat unavailable")

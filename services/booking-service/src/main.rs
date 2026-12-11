@@ -68,6 +68,8 @@ async fn main() {
             .unwrap_or_else(|_| "seat_reservation.events".to_string()),
         membership_events_topic: env::var("KAFKA_MEMBERSHIP_EVENTS_TOPIC")
             .unwrap_or_else(|_| "membership.events".to_string()),
+        event_events_topic: env::var("KAFKA_EVENT_EVENTS_TOPIC")
+            .unwrap_or_else(|_| "event.events".to_string()),
         consumer_group_suffix: env::var("KAFKA_GROUP_SUFFIX").unwrap_or_default(),
         consumer_max_attempts: env_parse("KAFKA_CONSUMER_MAX_ATTEMPTS", 20),
         pending_timeout_secs: env_parse("BOOKING_PENDING_TIMEOUT", 120),
@@ -93,6 +95,9 @@ async fn main() {
     let reject_discount_consumer = application
         .reject_discount_consumer()
         .expect("failed to create StarRedemptionRejected consumer");
+    let event_cancelled_consumer = application
+        .event_cancelled_consumer()
+        .expect("failed to create EventCancelled consumer");
     let App {
         state,
         reaper,
@@ -108,6 +113,7 @@ async fn main() {
         tokio::spawn(cancel_consumer.run(shutdown.clone())),
         tokio::spawn(apply_discount_consumer.run(shutdown.clone())),
         tokio::spawn(reject_discount_consumer.run(shutdown.clone())),
+        tokio::spawn(event_cancelled_consumer.run(shutdown.clone())),
         tokio::spawn(reaper.run(shutdown.clone(), Duration::from_secs(reaper_interval_secs))),
         tokio::spawn(run_booking_health_reporter(
             health_reporter,

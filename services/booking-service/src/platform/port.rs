@@ -145,6 +145,13 @@ pub trait BookingRepository: Send + Sync {
         tx: &mut Tx,
         event_id: Uuid,
     ) -> Result<Vec<BookingTally>, BookingError>;
+    async fn record_event_closure(
+        &self,
+        tx: &mut Tx,
+        event_id: Uuid,
+        reason: &str,
+        closed_at: DateTime<Utc>,
+    ) -> Result<(), BookingError>;
 }
 
 #[cfg(test)]

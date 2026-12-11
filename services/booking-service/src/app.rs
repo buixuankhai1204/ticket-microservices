@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use crate::adapter::http::AppState;
 use crate::adapter::messaging::kafka::{
-    ApplyDiscountHandler, CancelBookingHandler, HoldBookingHandler, RejectDiscountHandler,
-    SagaConsumer,
+    ApplyDiscountHandler, CancelBookingHandler, EventCancelledHandler, HoldBookingHandler,
+    RejectDiscountHandler, SagaConsumer,
 };
 use crate::adapter::repository::postgres::PostgresBookingRepository;
 use crate::platform::db::DbPool;
@@ -20,9 +20,9 @@ use crate::platform::port::{BookingRepository, PgTransactor, Transactor};
 use crate::usecase::{
     AdminGetBookingUseCase, AdminListBookingsUseCase, ApplyDiscountUseCase, CancelBookingUseCase,
     CancelOwnBookingUseCase, ConfirmBookingUseCase, CreateBookingUseCase, GetBookingUseCase,
-    HoldBookingUseCase, ListBookingsUseCase, ReapPendingBookingsUseCase, RejectDiscountUseCase,
-    ReportBookingHealthUseCase, RequestDiscountUseCase, SummarizeEventBookingsUseCase,
-    WithdrawDiscountUseCase,
+    HoldBookingUseCase, ListBookingsUseCase, ReapPendingBookingsUseCase, RecordEventClosureUseCase,
+    RejectDiscountUseCase, ReportBookingHealthUseCase, RequestDiscountUseCase,
+    SummarizeEventBookingsUseCase, WithdrawDiscountUseCase,
 };
 
 pub struct AppConfig {
@@ -31,6 +31,7 @@ pub struct AppConfig {
     pub kafka_brokers: String,
     pub seat_reservation_topic: String,
     pub membership_events_topic: String,
+    pub event_events_topic: String,
     pub consumer_group_suffix: String,
     pub consumer_max_attempts: u32,
     pub pending_timeout_secs: i64,
@@ -47,6 +48,7 @@ pub struct App {
     cancel_booking: Arc<CancelBookingUseCase>,
     apply_discount: Arc<ApplyDiscountUseCase>,
     reject_discount: Arc<RejectDiscountUseCase>,
+    record_event_closure: Arc<RecordEventClosureUseCase>,
     config: AppConfig,
 }
 
@@ -142,6 +144,10 @@ impl App {
             Arc::clone(&transactor),
             Arc::clone(&booking_repository),
         ));
+        let record_event_closure = Arc::new(RecordEventClosureUseCase::new(
+            Arc::clone(&transactor),
+            Arc::clone(&booking_repository),
+        ));
         let reaper = ReapPendingBookingsUseCase::new(
             Arc::clone(&transactor),
             Arc::clone(&booking_repository),
@@ -210,6 +216,7 @@ impl App {
             cancel_booking,
             apply_discount,
             reject_discount,
+            record_event_closure,
             config,
         }
     }
@@ -261,6 +268,20 @@ impl App {
             self.config.consumer_max_attempts,
             RejectDiscountHandler::new(
                 Arc::clone(&self.reject_discount),
+                &self.config.consumer_group_suffix,
+            ),
+        )
+    }
+
+    pub fn event_cancelled_consumer(
+        &self,
+    ) -> Result<SagaConsumer<EventCancelledHandler>, KafkaError> {
+        SagaConsumer::new(
+            &self.config.kafka_brokers,
+            &self.config.event_events_topic,
+            self.config.consumer_max_attempts,
+            EventCancelledHandler::new(
+                Arc::clone(&self.record_event_closure),
                 &self.config.consumer_group_suffix,
             ),
         )

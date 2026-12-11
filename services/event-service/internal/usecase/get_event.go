@@ -26,13 +26,24 @@ func (uc *GetEventUseCase) Execute(ctx context.Context, id uuid.UUID) (domain.Ev
 	}
 	defer tx.Rollback(ctx)
 
-	event, err := uc.repo.GetEvent(ctx, tx, id)
+	event, err := publiclyVisibleEvent(ctx, uc.repo, tx, id)
 	if err != nil {
 		return domain.Event{}, err
 	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return domain.Event{}, &domain.RepositoryError{Err: err}
+	}
+	return event, nil
+}
+
+func publiclyVisibleEvent(ctx context.Context, repo port.Repository, tx pgx.Tx, id uuid.UUID) (domain.Event, error) {
+	event, err := repo.GetEvent(ctx, tx, id)
+	if err != nil {
+		return domain.Event{}, err
+	}
+	if !event.IsPubliclyVisible() {
+		return domain.Event{}, domain.ErrNotFound
 	}
 	return event, nil
 }
