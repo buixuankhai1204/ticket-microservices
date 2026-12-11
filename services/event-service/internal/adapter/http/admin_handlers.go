@@ -1,6 +1,8 @@
 package http
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -10,10 +12,12 @@ import (
 )
 
 type AdminEventsHandler struct {
-	listEvents  *usecase.ListAdminEventsUseCase
-	getEvent    *usecase.GetAdminEventUseCase
-	getSummary  *usecase.GetEventSummaryUseCase
-	listHistory *usecase.ListEventHistoryUseCase
+	listEvents   *usecase.ListAdminEventsUseCase
+	getEvent     *usecase.GetAdminEventUseCase
+	getSummary   *usecase.GetEventSummaryUseCase
+	listHistory  *usecase.ListEventHistoryUseCase
+	updateEvent  *usecase.UpdateEventDetailsUseCase
+	changeStatus *usecase.ChangeEventStatusUseCase
 }
 
 func NewAdminEventsHandler(
@@ -21,8 +25,13 @@ func NewAdminEventsHandler(
 	getEvent *usecase.GetAdminEventUseCase,
 	getSummary *usecase.GetEventSummaryUseCase,
 	listHistory *usecase.ListEventHistoryUseCase,
+	updateEvent *usecase.UpdateEventDetailsUseCase,
+	changeStatus *usecase.ChangeEventStatusUseCase,
 ) *AdminEventsHandler {
-	return &AdminEventsHandler{listEvents: listEvents, getEvent: getEvent, getSummary: getSummary, listHistory: listHistory}
+	return &AdminEventsHandler{
+		listEvents: listEvents, getEvent: getEvent, getSummary: getSummary, listHistory: listHistory,
+		updateEvent: updateEvent, changeStatus: changeStatus,
+	}
 }
 
 // @Summary		List events for admins
@@ -150,6 +159,143 @@ func (h *AdminEventsHandler) ListHistory(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeJSON(w, http.StatusOK, ToPaginatedEventChangesResponse(changes, p, total))
+}
+
+// @Summary		Edit an event's details
+// @Description	Replaces the name, description, venue and dates of an event that is not cancelled and has not ended. ends_at must be after now. Each save is recorded in the history with the fields it changed.
+// @Tags			admin-events
+// @Accept			json
+// @Produce		json
+// @Security		BearerAuth
+// @Param			eventID	path		string				true	"event UUID"
+// @Param			body	body		UpdateEventRequest	true	"the new details"
+// @Success		200		{object}	UpdatedEventResponse
+// @Failure		400		{object}	ErrorResponse	"eventID is not a UUID, malformed body, or invalid details or ends_at not after now"
+// @Failure		401		{object}	ErrorResponse	"invalid or missing bearer token"
+// @Failure		403		{object}	ErrorResponse	"caller is not listed in EVENT_ADMIN_USER_IDS"
+// @Failure		404		{object}	ErrorResponse	"no such event"
+// @Failure		409		{object}	ErrorResponse	"the event is cancelled or has ended"
+// @Failure		500		{object}	ErrorResponse	"internal server error"
+// @Router			/admin/events/{eventID} [put]
+func (h *AdminEventsHandler) UpdateEvent(w http.ResponseWriter, r *http.Request) {
+	eventID, ok := parseEventID(w, r)
+	if !ok {
+		return
+	}
+	var req UpdateEventRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxCreateEventBodyBytes)
+	decoder := json.NewDecoder(r.Body)
+	if err := decoder.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "request body must be valid JSON")
+		return
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		writeError(w, http.StatusBadRequest, "request body must be valid JSON")
+		return
+	}
+	adminID, ok := AdminIDFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "invalid or missing bearer token")
+		return
+	}
+
+	event, err := h.updateEvent.Execute(r.Context(), usecase.UpdateEventDetailsInput{
+		EventID:     eventID,
+		Name:        req.Name,
+		Description: req.Description,
+		Venue:       req.Venue,
+		StartsAt:    req.StartsAt,
+		EndsAt:      req.EndsAt,
+		ActorID:     adminID,
+	})
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, UpdatedEventResponse{Event: ToEventResponse(event)})
+}
+
+// @Summary		Publish a draft event
+// @Description	Moves a draft that has not ended on sale. Recorded in the history.
+// @Tags			admin-events
+// @Produce		json
+// @Security		BearerAuth
+// @Param			eventID	path		string	true	"event UUID"
+// @Success		200		{object}	PublishedEventResponse
+// @Failure		400		{object}	ErrorResponse	"eventID is not a UUID"
+// @Failure		401		{object}	ErrorResponse	"invalid or missing bearer token"
+// @Failure		403		{object}	ErrorResponse	"caller is not listed in EVENT_ADMIN_USER_IDS"
+// @Failure		404		{object}	ErrorResponse	"no such event"
+// @Failure		409		{object}	ErrorResponse	"the event is not a draft, or has ended"
+// @Failure		500		{object}	ErrorResponse	"internal server error"
+// @Router			/admin/events/{eventID}/publish [post]
+func (h *AdminEventsHandler) PublishEvent(w http.ResponseWriter, r *http.Request) {
+	h.changeEventStatus(w, r, domain.EventChangePublished)
+}
+
+// @Summary		Pause sales for an event
+// @Description	Moves an on-sale event that has not ended to paused. Reservations already holding the event's lock finish first; later ones are refused. Recorded in the history.
+// @Tags			admin-events
+// @Produce		json
+// @Security		BearerAuth
+// @Param			eventID	path		string	true	"event UUID"
+// @Success		200		{object}	EventStatusResponse
+// @Failure		400		{object}	ErrorResponse	"eventID is not a UUID"
+// @Failure		401		{object}	ErrorResponse	"invalid or missing bearer token"
+// @Failure		403		{object}	ErrorResponse	"caller is not listed in EVENT_ADMIN_USER_IDS"
+// @Failure		404		{object}	ErrorResponse	"no such event"
+// @Failure		409		{object}	ErrorResponse	"the event is not on sale, or has ended"
+// @Failure		500		{object}	ErrorResponse	"internal server error"
+// @Router			/admin/events/{eventID}/pause [post]
+func (h *AdminEventsHandler) PauseEvent(w http.ResponseWriter, r *http.Request) {
+	h.changeEventStatus(w, r, domain.EventChangePaused)
+}
+
+// @Summary		Resume sales for an event
+// @Description	Moves a paused event that has not ended back on sale. Recorded in the history.
+// @Tags			admin-events
+// @Produce		json
+// @Security		BearerAuth
+// @Param			eventID	path		string	true	"event UUID"
+// @Success		200		{object}	EventStatusResponse
+// @Failure		400		{object}	ErrorResponse	"eventID is not a UUID"
+// @Failure		401		{object}	ErrorResponse	"invalid or missing bearer token"
+// @Failure		403		{object}	ErrorResponse	"caller is not listed in EVENT_ADMIN_USER_IDS"
+// @Failure		404		{object}	ErrorResponse	"no such event"
+// @Failure		409		{object}	ErrorResponse	"the event is not paused, or has ended"
+// @Failure		500		{object}	ErrorResponse	"internal server error"
+// @Router			/admin/events/{eventID}/resume [post]
+func (h *AdminEventsHandler) ResumeEvent(w http.ResponseWriter, r *http.Request) {
+	h.changeEventStatus(w, r, domain.EventChangeResumed)
+}
+
+func (h *AdminEventsHandler) changeEventStatus(w http.ResponseWriter, r *http.Request, action domain.EventChangeAction) {
+	eventID, ok := parseEventID(w, r)
+	if !ok {
+		return
+	}
+	adminID, ok := AdminIDFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "invalid or missing bearer token")
+		return
+	}
+
+	event, err := h.changeStatus.Execute(r.Context(), usecase.ChangeEventStatusInput{
+		EventID: eventID,
+		Action:  action,
+		ActorID: adminID,
+	})
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+
+	if action == domain.EventChangePublished {
+		writeJSON(w, http.StatusOK, PublishedEventResponse{ID: event.ID, Status: string(event.Status)})
+		return
+	}
+	writeJSON(w, http.StatusOK, EventStatusResponse{Status: string(event.Status)})
 }
 
 func parseEventID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {

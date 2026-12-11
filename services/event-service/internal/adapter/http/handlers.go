@@ -286,6 +286,9 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, domain.ErrInvalidTransition),
+		errors.Is(err, domain.ErrEventNotEditable):
+		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrInvalidPagination),
 		errors.Is(err, domain.ErrInvalidSeatFilter),
 		errors.Is(err, domain.ErrInvalidEventFilter),

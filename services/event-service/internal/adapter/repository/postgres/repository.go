@@ -561,3 +561,15 @@ func (r *Repository) GetEventForKeyShare(ctx context.Context, tx pgx.Tx, id uuid
 func (r *Repository) LockEvent(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Event, error) {
 	return queryEvent(ctx, tx, id, "FOR UPDATE")
 }
+
+func (r *Repository) UpdateEvent(ctx context.Context, tx pgx.Tx, e domain.Event) error {
+	if _, err := tx.Exec(ctx,
+		`UPDATE events SET name = $2, description = $3, venue = $4, starts_at = $5, ends_at = $6,
+		        status = $7, cancel_reason = $8, status_changed_at = $9
+		 WHERE id = $1`,
+		e.ID, e.Name, e.Description, e.Venue, e.StartsAt, e.EndsAt, string(e.Status), e.CancelReason, e.StatusChangedAt,
+	); err != nil {
+		return &domain.RepositoryError{Err: fmt.Errorf("update event: %w", err)}
+	}
+	return nil
+}
