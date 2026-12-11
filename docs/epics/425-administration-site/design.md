@@ -58,7 +58,9 @@ sequenceDiagram
     ES-->>W: 201 Created {id, status: draft}
     A->>W: Publish, confirmed in a dialog
     W->>ES: POST /api/v1/admin/events/{eventID}/publish
+    Note over W,ES: eventID is not a UUID (and, for PUT, a malformed body): 400 Bad Request before any lock
     ES->>EDB: txn: SELECT events FOR UPDATE
+    Note over ES,EDB: no such event: 404 Not Found
     alt the event is a draft and has not ended
         ES->>EDB: txn: (same transaction) status on_sale, status_changed_at + event_changes(published)
         ES-->>W: 200 OK {id, status: on_sale}
@@ -104,8 +106,8 @@ sequenceDiagram
     participant ES as event-service
     participant EDB as event DB
 
-    C->>BS: POST /api/v1/bookings {ticketed_event_id, seat_ids}
-    BS->>BDB: txn: event_closures? → lock held seat count → insert bookings(pending) + outbox(BookingRequested)
+    C->>BS: POST /api/v1/bookings {event_id, seat_ids}
+    BS->>BDB: txn: shared event-closure lock → event_closures? → lock held seat count → insert bookings(pending) + outbox(BookingRequested)
     BS-->>C: 202 Accepted {id, status: pending}
     Note over BDB,K: Debezium tails the WAL
     BS->>K: BookingRequested (booking.events, key=booking_id)
@@ -134,7 +136,9 @@ sequenceDiagram
 
     A->>W: Pause sales
     W->>ES: POST /api/v1/admin/events/{eventID}/pause
+    Note over W,ES: eventID is not a UUID (and, for PUT, a malformed body): 400 Bad Request before any lock
     ES->>EDB: txn: SELECT events FOR UPDATE
+    Note over ES,EDB: no such event: 404 Not Found
     alt on sale and not ended
         ES->>EDB: txn: (same transaction) status paused + event_changes(paused)
         ES-->>W: 200 OK {status: paused}
@@ -144,7 +148,9 @@ sequenceDiagram
     Note over ES,EDB: reservations holding the key-share lock finish first, later ones see paused and fail with sales_paused
     A->>W: Resume sales
     W->>ES: POST /api/v1/admin/events/{eventID}/resume
+    Note over W,ES: eventID is not a UUID (and, for PUT, a malformed body): 400 Bad Request before any lock
     ES->>EDB: txn: SELECT events FOR UPDATE
+    Note over ES,EDB: no such event: 404 Not Found
     alt paused and not ended
         ES->>EDB: txn: (same transaction) status on_sale + event_changes(resumed)
         ES-->>W: 200 OK {status: on_sale}
@@ -165,15 +171,17 @@ sequenceDiagram
 
     A->>W: Save on the Details tab
     W->>ES: PUT /api/v1/admin/events/{eventID} {name, description, venue, starts_at, ends_at}
+    Note over W,ES: eventID is not a UUID (and, for PUT, a malformed body): 400 Bad Request before any lock
     ES->>ES: validate with the create rules and ends_at after now
     alt the values break a rule
         ES-->>W: 400 Bad Request {error}
     else the values are valid
         ES->>EDB: txn: SELECT events FOR UPDATE
+        Note over ES,EDB: no such event: 404 Not Found
         alt not cancelled and not ended
             ES->>EDB: txn: (same transaction) update details + event_changes(updated, changed fields)
             opt the dates of an on-sale or paused event changed (T18)
-                ES->>EDB: txn: (same transaction) outbox(EventRescheduled)
+                ES->>EDB: txn: (same transaction) outbox(EventRescheduled) (planned: T18)
             end
             ES-->>W: 200 OK {event}
         else cancelled or ended
@@ -202,13 +210,14 @@ sequenceDiagram
         ES-->>W: 400 Bad Request {error}
     else the reason is valid
         ES->>EDB: txn: SELECT events FOR UPDATE
+        Note over ES,EDB: no such event: 404 Not Found
         alt on sale or paused, not ended
             ES->>EDB: txn: (same transaction) status cancelled, cancel_reason + event_changes(cancelled) + outbox(EventCancelled)
             ES-->>W: 200 OK {status: cancelled}
             Note over EDB,K: Debezium tails the WAL, aggregate_type event routes to event.events
             ES->>K: EventCancelled (event.events, key=ticketed_event_id)
             K->>BS: EventCancelled
-            BS->>BDB: txn: processed_events? → insert event_closures ON CONFLICT DO NOTHING
+            BS->>BDB: txn: processed_events? → exclusive event-closure lock → insert event_closures ON CONFLICT DO NOTHING
         else a draft, already cancelled or ended
             ES-->>W: 409 Conflict {error}
         end
@@ -255,15 +264,15 @@ sequenceDiagram
 
     Note over ES,EDB: a reservation holds SELECT events FOR KEY SHARE and the cancel locks FOR UPDATE first, so a reservation either commits before the cancel or sees cancelled (planned: T6)
     Note over BS,BDB: a create or confirm and the closure write take a per-event advisory lock in turn, so each commits before the closure is recorded (the drain then cancels it, D7) or sees the closure and is refused
-    alt the booking was created before the closure was recorded
+    alt the booking was created or confirmed before the closure was recorded
         BS->>BDB: txn: the reaper claims it like any open booking of a closed event (D7)
     else the buyer creates a booking after the closure
-        C->>BS: POST /api/v1/bookings {ticketed_event_id, seat_ids}
-        BS->>BDB: txn: event_closures has the event
+        C->>BS: POST /api/v1/bookings {event_id, seat_ids}
+        BS->>BDB: txn: shared event-closure lock → event_closures has the event
         BS-->>C: 409 Conflict {error: event cancelled}
     else the buyer confirms a booking (held, confirmed or cancelled) after the closure
         C->>BS: POST /api/v1/bookings/{id}/confirm
-        BS->>BDB: txn: SELECT bookings FOR UPDATE by owner, event_closures has the event
+        BS->>BDB: txn: SELECT bookings FOR UPDATE by owner → shared event-closure lock → event_closures has the event
         BS-->>C: 409 Conflict {error: event cancelled}
     end
 ```

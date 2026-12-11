@@ -474,3 +474,7 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
   per-event advisory lock that the closure write also takes, so a confirm either commits before
   the closure (and is cancelled by the drain) or is refused; (4) a confirm of any booking of a
   closed event answers 409. D7, D8, A7 and the Done-when items above are updated to match.
+- 2026-12-11, T5 diagram review (PR #463, default recommendation): D1, D4 and D5 gain the 404
+  (unknown event after each lock) and 400 (eventID not a UUID; a malformed PUT body) failure
+  branches that the code and T5's Done-when already require; the D5.7 outbox step is marked
+  (planned: T18). Needs re-approval.
