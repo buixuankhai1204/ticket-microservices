@@ -133,6 +133,13 @@ pub trait BookingRepository: Send + Sync {
     async fn update_pricing(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError>;
     async fn mark_processed(&self, tx: &mut Tx, event_id: Uuid) -> Result<bool, BookingError>;
     async fn write_outbox(&self, tx: &mut Tx, event: &DomainEvent) -> Result<(), BookingError>;
+    async fn record_event_closure(
+        &self,
+        tx: &mut Tx,
+        event_id: Uuid,
+        reason: &str,
+        closed_at: DateTime<Utc>,
+    ) -> Result<(), BookingError>;
 }
 
 #[cfg(test)]

@@ -5,13 +5,17 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use booking_service::adapter::messaging::kafka::consumer::{
-    HandlerError, SagaConsumer, SagaHandler,
+    EventCancelledHandler, HandlerError, SagaConsumer, SagaHandler,
 };
+use booking_service::adapter::repository::postgres::PostgresBookingRepository;
+use booking_service::platform::port::PgTransactor;
+use booking_service::usecase::RecordEventClosureUseCase;
 use common::{
     committed_offset, create_topic_with_max_message_bytes, create_topics, eventually,
     kafka_brokers, produce, read_all, set_max_message_bytes, unique,
 };
 use serde::Deserialize;
+use sqlx::postgres::PgPoolOptions;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -277,4 +281,84 @@ async fn shutting_down_during_a_retry_backoff_stops_at_once_and_leaves_the_messa
 
     assert!(committed_offset(&brokers, &group, &topic).await <= 0);
     assert!(read_all(&brokers, &format!("{topic}.dlq")).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Docker (or TEST_KAFKA_BROKERS)"]
+async fn the_event_cancelled_consumer_skips_a_reschedule_and_dead_letters_poison_and_an_untyped_message(
+) {
+    let brokers = kafka_brokers().await;
+    let topic = unique("event.events");
+    let dlq = format!("{topic}.dlq");
+    create_topics(&brokers, &[&topic, &dlq]).await;
+    let unreachable = PgPoolOptions::new()
+        .connect_lazy("postgres://nobody@127.0.0.1:1/none")
+        .unwrap();
+    let handler = EventCancelledHandler::new(
+        Arc::new(RecordEventClosureUseCase::new(
+            Arc::new(PgTransactor::new(unreachable)),
+            Arc::new(PostgresBookingRepository::new()),
+        )),
+        &format!("-{}", unique("it")),
+    );
+    let group = handler.group_id().to_string();
+    assert!(group.starts_with("booking-service-EventCancelled-"));
+    let consumer = SagaConsumer::new(&brokers, &topic, 3, handler).expect("create consumer");
+    let shutdown = CancellationToken::new();
+    let join = tokio::spawn(consumer.run(shutdown.clone()));
+    let cancelled = serde_json::json!({
+        "event_id": uuid::Uuid::new_v4(),
+        "ticketed_event_id": uuid::Uuid::new_v4(),
+        "reason": "venue flooded",
+        "cancelled_at": "2030-05-01T12:00:00Z",
+    })
+    .to_string();
+
+    produce(
+        &brokers,
+        &topic,
+        "rescheduled",
+        Some(cancelled.as_bytes()),
+        Some("EventRescheduled"),
+    )
+    .await;
+    produce(
+        &brokers,
+        &topic,
+        "poison",
+        Some(br#"{"event_id":"#),
+        Some("EventCancelled"),
+    )
+    .await;
+    produce(
+        &brokers,
+        &topic,
+        "untyped",
+        Some(cancelled.as_bytes()),
+        None,
+    )
+    .await;
+
+    eventually(
+        Duration::from_secs(60),
+        "offset 3 to be committed",
+        || async { (committed_offset(&brokers, &group, &topic).await == 3).then_some(()) },
+    )
+    .await;
+    let dead = read_all(&brokers, &dlq).await;
+    let keys: Vec<&[u8]> = dead.iter().map(|record| record.key.as_slice()).collect();
+    assert_eq!(keys, [b"poison".as_slice(), b"untyped".as_slice()]);
+    assert_eq!(dead[0].header("event_type"), Some("EventCancelled"));
+    assert!(dead[0]
+        .header("x-dlq-reason")
+        .unwrap()
+        .starts_with("parse:"));
+    assert_eq!(
+        dead[1].header("x-dlq-reason"),
+        Some("parse: missing event_type header")
+    );
+    assert_eq!(dead[1].payload, cancelled.as_bytes());
+    assert_eq!(dead[0].header("x-dlq-source-topic"), Some(topic.as_str()));
+    shutdown.cancel();
+    let _ = join.await;
 }

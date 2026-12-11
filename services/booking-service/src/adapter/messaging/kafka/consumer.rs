@@ -11,10 +11,12 @@ use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 
 use crate::domain::{
-    BookingError, SeatReservationFailed, SeatReserved, StarRedemptionRejected, StarsRedeemed,
+    BookingError, EventCancelled, SeatReservationFailed, SeatReserved, StarRedemptionRejected,
+    StarsRedeemed,
 };
 use crate::usecase::{
-    ApplyDiscountUseCase, CancelBookingUseCase, HoldBookingUseCase, RejectDiscountUseCase,
+    ApplyDiscountUseCase, CancelBookingUseCase, HoldBookingUseCase, RecordEventClosureUseCase,
+    RejectDiscountUseCase,
 };
 
 pub enum HandlerError {
@@ -430,6 +432,37 @@ impl SagaHandler for RejectDiscountHandler {
     }
 
     async fn handle(&self, ev: &StarRedemptionRejected) -> Result<bool, HandlerError> {
+        self.use_case.execute(ev).await.map_err(classify)
+    }
+}
+
+pub struct EventCancelledHandler {
+    use_case: Arc<RecordEventClosureUseCase>,
+    group: String,
+}
+
+impl EventCancelledHandler {
+    pub fn new(use_case: Arc<RecordEventClosureUseCase>, group_suffix: &str) -> Self {
+        Self {
+            use_case,
+            group: format!("booking-service-EventCancelled{group_suffix}"),
+        }
+    }
+}
+
+#[async_trait]
+impl SagaHandler for EventCancelledHandler {
+    type Event = EventCancelled;
+
+    fn group_id(&self) -> &str {
+        &self.group
+    }
+
+    fn event_type(&self) -> &str {
+        "EventCancelled"
+    }
+
+    async fn handle(&self, ev: &EventCancelled) -> Result<bool, HandlerError> {
         self.use_case.execute(ev).await.map_err(classify)
     }
 }

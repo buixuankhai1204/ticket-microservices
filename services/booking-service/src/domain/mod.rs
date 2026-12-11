@@ -12,7 +12,7 @@ pub use discount::{
 pub use entities::{Booking, BookingStatus};
 pub use errors::BookingError;
 pub use events::{
-    BookingCancelled, BookingConfirmed, BookingHeld, BookingRequested, DomainEvent,
+    BookingCancelled, BookingConfirmed, BookingHeld, BookingRequested, DomainEvent, EventCancelled,
     SeatReservationFailed, SeatReserved, StarRedemptionRejected, StarRedemptionRequested,
     StarRedemptionWithdrawn, StarsRedeemed, REASON_HOLD_EXPIRED, REASON_RESERVATION_TIMEOUT,
     REASON_SEAT_UNAVAILABLE, REASON_USER_CANCELLED,
