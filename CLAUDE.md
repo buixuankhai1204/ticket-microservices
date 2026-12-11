@@ -472,6 +472,30 @@ Do not merge a draft epic PR by hand; if it happens, `/epic-run` fast-forwards `
 
 Labels come from `scripts/setup-labels.sh`. The building-block skills below still work directly.
 
+### Per-ticket environments (parallel tickets, isolated runtime)
+
+Every ticket (an epic task, an epic's integration, an issue) that needs a running stack gets its
+own environment from `scripts/ticket-env.py` (the `ticket-env` skill): a separate Compose project
+`tkt-<env>` generated from `docker-compose.yml` and built from the ticket's worktree, with its own
+Postgres per service, Kafka, JWT key pair, admin id (in every `*_ADMIN_USER_IDS`) and host ports
+(slot `n` adds `30000 + 100·n`). It holds only the dependency closure of the services the ticket
+names (`scripts/ticket-env.json`: `booking` brings `event`, `product` brings `booking`, `web`
+brings `user` and `event`; Kafka Connect only with an outbox publisher; Kong unless
+`--no-gateway`; monitoring and Redis only on request), and `add` / `remove` change that set later.
+Images are tagged by a hash of their build context, so a service the ticket did not change is
+built once and shared.
+
+- Ids: `<epic-id>-t<k>`, `<epic-id>-epic`, `issue-<n>`. The spec names the services: an
+  `Environment` line per task in `tasks.md`, and in the triage and plan comments of an issue.
+- Lifecycle: the implementer runs `up` when a runtime check needs it, the verifier reuses it,
+  the orchestrator runs `down` after the merge, `stop` (data kept) on `needs-human` or a hand-over,
+  and `gc` before each wave or run (branch deleted on origin, or idle past 24 h).
+- At most `TICKET_ENV_MAX` (default 3, the implementer cap) exist at once. An agent touches only
+  its own environment, never another ticket's or the user's default `docker compose` stack.
+- Unit, contract, integration and component tiers need no environment (Testcontainers already
+  isolates them); the e2e tier, sagas across services, requests through Kong and the web
+  Playwright flow do. `connect-init` reads its connector list from `CONNECTORS` (default: all four).
+
 ### Skills (`.claude/skills/`, invoked as `/name`)
 
 | Skill | Use for |
@@ -482,6 +506,7 @@ Labels come from `scripts/setup-labels.sh`. The building-block skills below stil
 | `pr-writeup` | A PR description built from the diff and check output: diagram, evidence, review, risk |
 | `sequence-diagrams` | Loaded by agents: diagram conventions the checker understands |
 | `testing` | Loaded by agents: which test tier a change needs, where it lives, the rules for each |
+| `ticket-env` | Loaded by agents: one isolated Compose stack per ticket with only the services it needs; up, env, add, remove, stop, down, gc |
 | `new-go-service` / `new-rust-service` | Scaffold a new service in Clean Architecture, with pooling, health, graceful shutdown, request-ID logging, OTel tracing, `/metrics`, and the migrations runner wired in |
 | `issue-triage` | Triage one issue or the backlog: type, duplicates, definition of ready, files, size, risk, status label, one triage comment |
 | `issue` | One issue to one reviewed PR: plan comment, reproduce-first fix by the implementer, verifier and reviewers, merge on green if low risk |

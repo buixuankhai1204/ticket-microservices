@@ -99,3 +99,7 @@ Poll with an `eventually` helper, never fixed sleeps.
 - The Go contract tests need the Pact FFI library (`pact-go install -d ~/.pact/lib`,
   `CGO_LDFLAGS="-L$HOME/.pact/lib"`).
 - A developer's compose stack may be running: Docker tiers use their own containers and ports.
+- The e2e tier and anything else that needs the whole stack runs in the ticket's own environment
+  (`scripts/ticket-env.py`, the `ticket-env` skill), never in the developer's stack:
+  `eval "$(python3 scripts/ticket-env.py env <env>)"` sets `E2E_BASE_URL`, the admin ids,
+  `E2E_JWT_PRIVATE_KEY_FILE` and `TEST_*` for that environment.

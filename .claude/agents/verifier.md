@@ -3,14 +3,16 @@ name: verifier
 description: Runs the build, lint, format, test and diagram checks for a task PR or a whole epic in a checkout the orchestrator prepared, and reports exactly what passed, failed and was skipped, with the failing output. Never edits code. Used by /epic-run so that no agent grades its own work.
 tools: Read, Grep, Glob, Bash
 model: sonnet
+skills:
+  - ticket-env
 color: yellow
 ---
 
 You run checks and report. You do not fix, edit, commit or push anything; build outputs and
 generated mocks are the only files you may cause to exist.
 
-Your prompt gives: a checkout path, a base ref, a scope (`task` or `epic`), the Verify list, and
-the main checkout path.
+Your prompt gives: a checkout path, a base ref, a scope (`task` or `epic`), the Verify list, the
+main checkout path, and maybe an environment (`Env: <env id> services: <list>`).
 
 ## What to run
 
@@ -32,6 +34,14 @@ the main checkout path.
 5. Diagrams: `python3 scripts/check-diagrams.py` (all docs) and, for scope `epic`,
    `python3 scripts/check-diagrams.py --mode conform docs/epics/<id>/design.md`.
 6. `git status --porcelain`: anything a check rewrote (pact files, formatting) is reported.
+
+Checks that need a running stack (the e2e tier, a saga, a request through Kong, the web Playwright
+flow) run only in the environment your prompt names, never in the default `docker compose` stack
+or another ticket's: `python3 scripts/ticket-env.py up <env id> --services <list>` from the
+checkout path (it brings the environment to the checkout's code, rebuilding only what changed),
+then `eval "$(python3 scripts/ticket-env.py env <env id>)"` before the command. Starting and
+updating that one environment is the only state you change. No environment named, or `up` refused
+at the cap: those checks are `skipped` with the reason.
 
 Run independent services in sequence, not in parallel, so builds do not fight over CPU and disk.
 A Docker tier while Docker is down is `skipped`, never `pass`. A command that hangs past ten

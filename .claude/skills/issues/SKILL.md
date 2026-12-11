@@ -34,6 +34,9 @@ does not fix them.
 
 For each picked issue, follow steps 2–7 of `.claude/skills/issue/SKILL.md` (read the file: that
 skill is user-only, so it cannot be invoked as a tool), with up to three implementers at once. Rust and Docker builds are heavy and the disk once filled up, so never more.
+Each issue gets its own environment, `issue-<n>`, with only the services its plan names; run
+`python3 scripts/ticket-env.py gc` before the first one starts so stale environments free room
+under the `TICKET_ENV_MAX` cap.
 Two issues whose triage names the same files run one after the other, not together: the second
 starts from `origin/main` after the first merges or is handed over.
 
