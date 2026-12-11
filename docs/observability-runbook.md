@@ -407,14 +407,21 @@ reaching closed events. A gauge that is falling, however slowly, does not page.
    and `SELECT event_id, reason, closed_at FROM event_closures ORDER BY closed_at DESC LIMIT 5`.
 2. Is the reaper alive: `docker compose logs booking-service | grep 'booking reaper'`.
    `booking reaper started` is logged once at startup. A `booking reaper phase error` line names
-   the phase (`stale` or `closed`), the error class (`transaction`, `claim` or `stuck booking`),
-   the booking id when one is known, and the error. A stuck booking is skipped for the rest of
-   that tick and retried on the next. The counter `booking_reaper_errors_total{phase,error_class}`
-   counts the same failures.
-3. If the reaper runs but the count stays flat, a transaction may be holding the rows:
+   the phase (`stale` or `closed`), the error class (`transaction`, `claim`, `stuck booking`,
+   `unreadable booking` or `quarantine`), the booking id when one is known, and the error. Each
+   tick's `booking reaper tick` line counts the cancelled and the quarantined bookings. The counter
+   `booking_reaper_errors_total{phase,error_class}` counts the same failures.
+3. Quarantined bookings are skipped by every later tick, so one row that cannot be cancelled or
+   read cannot hold back the drain. List them:
+   `docker compose exec -T postgres-booking psql -U booking_service -d booking_service -c "SELECT id, event_id, status, reap_quarantined_at FROM bookings WHERE reap_quarantined_at IS NOT NULL ORDER BY reap_quarantined_at"`.
+   Find the cause in the `booking reaper phase error` lines for that `booking_id`, and repair it
+   (a trigger, a bad row, a lock). Then clear the flag so the reaper takes the booking again:
+   `UPDATE bookings SET reap_quarantined_at = NULL WHERE id = '<id>'`. A row that still fails is
+   quarantined again on the next tick, with a new error line.
+4. If the reaper runs but the count stays flat, a transaction may be holding the rows:
    `docker compose exec -T postgres-booking psql -U booking_service -d booking_service -c "SELECT pid, now()-query_start AS age, state, wait_event_type, left(query,80) FROM pg_stat_activity WHERE datname=current_database() ORDER BY age DESC LIMIT 10"`.
    Look for an `idle in transaction` session or a long `UPDATE` on `bookings`.
-4. If the closure itself has not reached booking-service, no booking is claimed yet: check the lag
+5. If the closure itself has not reached booking-service, no booking is claimed yet: check the lag
    of `booking-service-EventCancelled` and `event.events.dlq` (section 5, the consumer groups).
 
 ### Seat holds stuck (page)
