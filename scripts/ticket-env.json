@@ -1,0 +1,87 @@
+{
+  "services": {
+    "user": {
+      "compose": "user-service",
+      "db": "postgres-user",
+      "connector": "/debezium/user-service-outbox.json",
+      "needs": []
+    },
+    "event": {
+      "compose": "event-service",
+      "db": "postgres-event",
+      "connector": "/debezium/event-service-outbox.json",
+      "needs": []
+    },
+    "booking": {
+      "compose": "booking-service",
+      "db": "postgres-booking",
+      "connector": "/debezium/booking-service-outbox.json",
+      "needs": ["event"]
+    },
+    "product": {
+      "compose": "product-service",
+      "db": "postgres-product",
+      "connector": "/debezium/product-service-outbox.json",
+      "needs": ["booking"]
+    },
+    "analytics": {
+      "compose": "analytics-service",
+      "db": "postgres-analytics",
+      "connector": null,
+      "needs": []
+    },
+    "web": {
+      "compose": "web",
+      "db": null,
+      "connector": null,
+      "needs": ["user", "event"]
+    }
+  },
+  "always": ["kafka", "kafka-init", "jwt-keys"],
+  "gateway": "kong",
+  "fan_in": ["kong", "prometheus"],
+  "cdc": ["kafka-connect", "outbox-ready", "connect-init"],
+  "extras": {
+    "monitoring": ["prometheus", "grafana", "kafka-exporter", "blackbox-exporter"],
+    "redis": ["redis"]
+  },
+  "ports": {
+    "USER_DB": 5433,
+    "ANALYTICS_DB": 5434,
+    "EVENT_DB": 5435,
+    "BOOKING_DB": 5436,
+    "PRODUCT_DB": 5437,
+    "KAFKA_EXTERNAL": 9094,
+    "KAFKA_CONNECT": 8083,
+    "USER_SERVICE": 8081,
+    "EVENT_SERVICE": 8082,
+    "ANALYTICS_SERVICE": 8084,
+    "BOOKING_SERVICE": 8085,
+    "PRODUCT_SERVICE": 8086,
+    "WEB": 8087,
+    "KONG_PROXY": 8000,
+    "PROMETHEUS": 9090,
+    "GRAFANA": 3000
+  },
+  "db_ports": {
+    "postgres-user": "USER_DB",
+    "postgres-analytics": "ANALYTICS_DB",
+    "postgres-event": "EVENT_DB",
+    "postgres-booking": "BOOKING_DB",
+    "postgres-product": "PRODUCT_DB"
+  },
+  "admin_vars": [
+    "USER_ADMIN_USER_IDS",
+    "EVENT_ADMIN_USER_IDS",
+    "PRODUCT_ADMIN_USER_IDS",
+    "ANALYTICS_ADMIN_USER_IDS",
+    "WEB_ADMIN_USER_IDS"
+  ],
+  "lean_env": {
+    "kafka": {"KAFKA_HEAP_OPTS": "-Xmx512m -Xms256m"},
+    "kafka-connect": {"HEAP_OPTS": "-Xms256M -Xmx768M"}
+  },
+  "port_base": 30000,
+  "port_step": 100,
+  "max_slots": 20
+}

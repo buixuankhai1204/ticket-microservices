@@ -33,3 +33,6 @@ tests/stress/.generated/
 
 # macOS
 .DS_Store
+
+# Per-ticket environments (scripts/ticket-env.py)
+.ticket-envs/

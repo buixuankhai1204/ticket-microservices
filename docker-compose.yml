@@ -177,6 +177,8 @@ services:
       outbox-ready:
         condition: service_completed_successfully
     restart: "no"
+    environment:
+      CONNECTORS: ${CONNECTORS:-}
     volumes:
       - ./debezium:/debezium:ro
     entrypoint:
@@ -184,7 +186,7 @@ services:
       - -c
       - |
         set -e
-        for f in /debezium/user-service-outbox.json /debezium/booking-service-outbox.json /debezium/event-service-outbox.json /debezium/product-service-outbox.json; do
+        for f in $${CONNECTORS:-/debezium/user-service-outbox.json /debezium/booking-service-outbox.json /debezium/event-service-outbox.json /debezium/product-service-outbox.json}; do
           code=$$(curl -s -o /tmp/resp -w '%{http_code}' -X POST \
             -H 'Content-Type: application/json' \
             --data @$$f \
