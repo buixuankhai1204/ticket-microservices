@@ -1077,3 +1077,103 @@ func TestAdminEventRoutesRefuseCallersWithoutAdminRightsAndRejectBadRequests(t *
 		}
 	}
 }
+
+func (s *service) adminWrite(method, path string, body any) (int, []byte) {
+	s.t.Helper()
+	code, _, raw := s.call(method, "/api/v1/admin/events"+path, body, "Authorization", common.AdminBearer())
+	return code, raw
+}
+
+func TestAnAdminPublishesPausesResumesAndEditsAnEventAndEachChangeIsRecorded(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	eventID := s.createNamedEvent("Gala", "draft", "2030-06-01T19:00:00Z", "2030-06-01T22:00:00Z", section("A", 2, 5000))
+	id := eventID.String()
+	details := func(name string) map[string]any {
+		return map[string]any{"name": name, "description": "", "venue": "Park",
+			"starts_at": "2030-06-01T19:00:00Z", "ends_at": "2030-06-01T22:00:00Z"}
+	}
+
+	steps := []struct {
+		method, path string
+		body         any
+		want         int
+		status       string
+	}{
+		{http.MethodPost, "/" + id + "/publish", nil, http.StatusOK, "on_sale"},
+		{http.MethodPost, "/" + id + "/publish", nil, http.StatusConflict, ""},
+		{http.MethodPost, "/" + id + "/pause", nil, http.StatusOK, "paused"},
+		{http.MethodPost, "/" + id + "/pause", nil, http.StatusConflict, ""},
+		{http.MethodPost, "/" + id + "/resume", nil, http.StatusOK, "on_sale"},
+		{http.MethodPut, "/" + id, details("Gala Night"), http.StatusOK, "on_sale"},
+		{http.MethodPut, "/" + id, map[string]any{"name": "Gala", "venue": "Park", "starts_at": "2019-06-01T19:00:00Z", "ends_at": "2019-06-01T22:00:00Z"}, http.StatusBadRequest, ""},
+		{http.MethodPost, "/" + uuid.NewString() + "/publish", nil, http.StatusNotFound, ""},
+	}
+	for _, step := range steps {
+		code, raw := s.adminWrite(step.method, step.path, step.body)
+		if code != step.want {
+			t.Fatalf("%s %s = %d %s, want %d", step.method, step.path, code, raw, step.want)
+		}
+		if step.status != "" && decode[adminEvent](t, raw).Status != step.status {
+			t.Fatalf("%s %s answered %s, want status %s", step.method, step.path, raw, step.status)
+		}
+	}
+
+	code, raw := s.adminGet("/" + id + "/history")
+	type entry struct {
+		Action        string    `json:"action"`
+		ActorID       uuid.UUID `json:"actor_id"`
+		FromStatus    *string   `json:"from_status"`
+		ToStatus      *string   `json:"to_status"`
+		ChangedFields []string  `json:"changed_fields"`
+	}
+	var got []string
+	for _, e := range decode[struct {
+		Data []entry `json:"data"`
+	}](t, raw).Data {
+		if e.ActorID != common.AdminID {
+			t.Fatalf("history entry %+v not by the admin", e)
+		}
+		got = append(got, strings.Join([]string{e.Action, ptrText(e.FromStatus), ptrText(e.ToStatus), strings.Join(e.ChangedFields, ",")}, "|"))
+	}
+	want := []string{"updated|||name", "resumed|paused|on_sale|", "paused|on_sale|paused|", "published|draft|on_sale|", "created||draft|"}
+	if code != http.StatusOK || !slices.Equal(got, want) {
+		t.Fatalf("history = %d %v, want %v", code, got, want)
+	}
+}
+
+func ptrText(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func TestAnEventThatIsCancelledOrHasEndedRefusesEveryLifecycleChangeAndKeepsItsState(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	cancelled := s.createNamedEvent("Fair", "", "2030-06-01T19:00:00Z", "2030-06-01T22:00:00Z", section("A", 1, 100))
+	s.exec(`UPDATE events SET status = 'cancelled', cancel_reason = 'Venue flooded', status_changed_at = now() WHERE id = $1`, cancelled)
+	id := cancelled.String()
+
+	for _, path := range []string{"/" + id + "/publish", "/" + id + "/pause", "/" + id + "/resume"} {
+		if code, raw := s.adminWrite(http.MethodPost, path, nil); code != http.StatusConflict {
+			t.Fatalf("POST %s on a cancelled event = %d %s, want 409", path, code, raw)
+		}
+	}
+	edit := map[string]any{"name": "Renamed", "venue": "Park", "starts_at": "2030-06-01T19:00:00Z", "ends_at": "2030-06-01T22:00:00Z"}
+	if code, raw := s.adminWrite(http.MethodPut, "/"+id, edit); code != http.StatusConflict {
+		t.Fatalf("PUT on a cancelled event = %d %s, want 409", code, raw)
+	}
+
+	var status, name string
+	var changes int
+	if err := s.pool.QueryRow(context.Background(),
+		`SELECT e.status, e.name, (SELECT count(*) FROM event_changes WHERE event_id = e.id) FROM events e WHERE e.id = $1`, cancelled,
+	).Scan(&status, &name, &changes); err != nil {
+		t.Fatal(err)
+	}
+	if status != "cancelled" || name != "Fair" || changes != 1 {
+		t.Fatalf("after the refusals the event is %s %q with %d history rows, want cancelled, Fair and only its creation", status, name, changes)
+	}
+}

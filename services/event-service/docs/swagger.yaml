@@ -282,6 +282,19 @@ definitions:
       reserved:
         type: integer
     type: object
+  http.UpdateEventRequest:
+    properties:
+      description:
+        type: string
+      ends_at:
+        type: string
+      name:
+        type: string
+      starts_at:
+        type: string
+      venue:
+        type: string
+    type: object
 info:
   contact: {}
   description: 'Event catalogue: browse events and their seat maps, and create new
@@ -397,6 +410,61 @@ paths:
       summary: Get one event for admins
       tags:
       - admin-events
+    put:
+      consumes:
+      - application/json
+      description: Replaces the name, description, venue and dates of an event that
+        is not cancelled and has not ended. ends_at must be after now. Each save is
+        recorded in the history with the fields it changed.
+      parameters:
+      - description: event UUID
+        in: path
+        name: eventID
+        required: true
+        type: string
+      - description: the new details
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/http.UpdateEventRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.AdminEventResponse'
+        "400":
+          description: eventID is not a UUID, malformed body, or invalid details or
+            ends_at not after now
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: invalid or missing bearer token
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: caller is not listed in EVENT_ADMIN_USER_IDS
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: no such event
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "409":
+          description: the event is cancelled or has ended
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: internal server error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Edit an event's details
+      tags:
+      - admin-events
   /admin/events/{eventID}/history:
     get:
       description: 'The event''s changes, newest first: action, admin id, from and
@@ -445,6 +513,144 @@ paths:
       security:
       - BearerAuth: []
       summary: List an event's history
+      tags:
+      - admin-events
+  /admin/events/{eventID}/pause:
+    post:
+      description: Moves an on-sale event that has not ended to paused. Reservations
+        already holding the event's lock finish first; later ones are refused. Recorded
+        in the history.
+      parameters:
+      - description: event UUID
+        in: path
+        name: eventID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.AdminEventResponse'
+        "400":
+          description: eventID is not a UUID
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: invalid or missing bearer token
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: caller is not listed in EVENT_ADMIN_USER_IDS
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: no such event
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "409":
+          description: the event is not on sale, or has ended
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: internal server error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Pause sales for an event
+      tags:
+      - admin-events
+  /admin/events/{eventID}/publish:
+    post:
+      description: Moves a draft that has not ended on sale. Recorded in the history.
+      parameters:
+      - description: event UUID
+        in: path
+        name: eventID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.AdminEventResponse'
+        "400":
+          description: eventID is not a UUID
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: invalid or missing bearer token
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: caller is not listed in EVENT_ADMIN_USER_IDS
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: no such event
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "409":
+          description: the event is not a draft, or has ended
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: internal server error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Publish a draft event
+      tags:
+      - admin-events
+  /admin/events/{eventID}/resume:
+    post:
+      description: Moves a paused event that has not ended back on sale. Recorded
+        in the history.
+      parameters:
+      - description: event UUID
+        in: path
+        name: eventID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.AdminEventResponse'
+        "400":
+          description: eventID is not a UUID
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: invalid or missing bearer token
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: caller is not listed in EVENT_ADMIN_USER_IDS
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: no such event
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "409":
+          description: the event is not paused, or has ended
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: internal server error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Resume sales for an event
       tags:
       - admin-events
   /admin/events/{eventID}/summary:

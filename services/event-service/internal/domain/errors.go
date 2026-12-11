@@ -9,6 +9,10 @@ var (
 
 	ErrInvalidEventStatus = errors.New("status must be draft or on_sale")
 
+	ErrInvalidTransition = errors.New("the event's status does not allow this action")
+
+	ErrEventNotEditable = errors.New("the event is cancelled or has ended")
+
 	ErrInvalidSeat = errors.New("invalid seat")
 
 	ErrSeatUnavailable = errors.New("seat unavailable")
