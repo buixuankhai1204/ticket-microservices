@@ -1,6 +1,10 @@
+use std::fmt;
+
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use super::mailer::OutgoingEmail;
 
 pub const MAX_EMAIL_ATTEMPTS: i32 = 10;
 
@@ -126,12 +130,58 @@ pub struct EmailNotification {
 
 impl EmailNotification {
     pub fn after_failure(&self, transient: bool, now: DateTime<Utc>) -> FailureOutcome {
-        if !transient || self.attempts >= MAX_EMAIL_ATTEMPTS {
-            return FailureOutcome::GiveUp;
-        }
-        let doublings = (self.attempts.max(1) - 1).min(16) as u32;
-        let delay = (FIRST_RETRY_DELAY_SECS << doublings).min(MAX_RETRY_DELAY_SECS);
-        FailureOutcome::RetryAt(now + Duration::seconds(delay))
+        failure_outcome(self.attempts, transient, now)
+    }
+}
+
+fn failure_outcome(attempts: i32, transient: bool, now: DateTime<Utc>) -> FailureOutcome {
+    if !transient || attempts >= MAX_EMAIL_ATTEMPTS {
+        return FailureOutcome::GiveUp;
+    }
+    let doublings = (attempts.max(1) - 1).min(16) as u32;
+    let delay = (FIRST_RETRY_DELAY_SECS << doublings).min(MAX_RETRY_DELAY_SECS);
+    FailureOutcome::RetryAt(now + Duration::seconds(delay))
+}
+
+#[derive(Clone, PartialEq)]
+pub struct ClaimedEmail {
+    pub id: Uuid,
+    pub kind: EmailKind,
+    pub attempts: i32,
+    pub to: String,
+    pub payload: serde_json::Value,
+}
+
+impl ClaimedEmail {
+    pub fn compose(&self) -> Option<OutgoingEmail> {
+        let (subject, body) = match self.kind {
+            EmailKind::EventRescheduled => {
+                serde_json::from_value::<RescheduleNotice>(self.payload.clone())
+                    .ok()?
+                    .render()
+            }
+        };
+        Some(OutgoingEmail {
+            id: self.id,
+            kind: self.kind,
+            to: self.to.clone(),
+            subject,
+            body,
+        })
+    }
+
+    pub fn after_failure(&self, transient: bool, now: DateTime<Utc>) -> FailureOutcome {
+        failure_outcome(self.attempts, transient, now)
+    }
+}
+
+impl fmt::Debug for ClaimedEmail {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ClaimedEmail")
+            .field("id", &self.id)
+            .field("kind", &self.kind)
+            .field("attempts", &self.attempts)
+            .finish_non_exhaustive()
     }
 }
 
