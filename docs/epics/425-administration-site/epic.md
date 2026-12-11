@@ -2,12 +2,12 @@
 id: 425-administration-site
 title: Administration site
 issue: 425
-status: running
+status: in-review
 merge_policy: auto
 services: [event-service, booking-service, user-service, web]
-approved_by: buixuankhai1204
-approved_at: 2026-12-10T14:34:51Z
-approved_spec_sha: f59cf001ce5c0e5455bc5e550824f7b94e499d33
+approved_by:
+approved_at:
+approved_spec_sha:
 ---
 
 # Administration site
@@ -124,7 +124,7 @@ refused with `409` and changes nothing.
 | R39 | WHEN event-service consumes `BookingCancelled` with reason `event_cancelled` or `admin_cancelled` for a finalized reservation THE event-service SHALL release its seats, as it does for `user_cancelled`. | unit: `SeatReservation.Release` per reason; component (in-process): a finalized reservation released by each reason |
 | R40 | WHEN an admin's edit of an on-sale or paused event changes `starts_at` or `ends_at` THE event-service SHALL write `EventRescheduled` with the event's name, venue and old and new dates in the same transaction as the update, and SHALL write none for a draft or an edit that leaves both dates as they were. | unit: `UpdateDetails` reports a reschedule only for a date change on an on-sale or paused event; component (in-process): one edit of each kind, `EventRescheduled` in `outbox_tap` only for the date change |
 | R41 | WHEN user-service consumes `EventRescheduled` THE user-service SHALL queue one `event_rescheduled` email for each user with a confirmed booking of that event in `membership_bookings`, in one transaction with the `processed_events` check, a redelivery queuing nothing more. | component (in-process): users A and B with three confirmed bookings between them and user C with only a cancelled booking give one email each to A and B and none to C; consuming twice still gives two |
-| R42 | WHILE a queued email is pending and due THE user-service dispatcher SHALL claim it with a lease longer than its batch can take to send, send it outside any transaction to the user's current address, mark it `sent`, and after a transient failure retry it with backoff doubling from 1 minute to a 1 hour cap, marking it `failed` after 10 attempts or on a permanent failure. | unit: the retry schedule and the attempt cap; component (in-process): a fake mailer failing once, then the email `sent` on the next due pass; a due row at 10 attempts is `failed` by the next claim, while a row at 10 attempts whose claim is still sending is left alone |
+| R42 | WHILE a queued email is pending and due THE user-service dispatcher SHALL claim it with a lease longer than its batch can take to send, send it outside any transaction to the user's current address, mark it `sent`, and after a transient failure retry it with backoff doubling from 1 minute to a 1 hour cap, marking it `failed` after 10 attempts, on a permanent failure, or at once without sending when its stored payload cannot be rendered. | unit: the retry schedule and the attempt cap; component (in-process): a fake mailer failing once, then the email `sent` on the next due pass; a due row at 10 attempts is `failed` by the next claim, while a row at 10 attempts whose claim is still sending is left alone |
 | R43 | WHERE `SMTP_HOST` is unset or empty THE user-service SHALL use a log-only mailer that logs the email's id and kind, never its address or body, and returns `Skipped`, so the email is marked `skipped`. | component (in-process): without `SMTP_HOST` a queued email ends `skipped` |
 | R44 | WHERE `SMTP_HOST` is set THE user-service SHALL send each email over SMTP with `SMTP_PORT`, `SMTP_TLS`, `SMTP_USERNAME`, the password read from `SMTP_PASSWORD_FILE` and `SMTP_FROM`, treating a connection failure, a timeout, a 4xx reply or the auth replies 530, 534 and 535 as transient and any other 5xx as permanent. | integration (`integration_gateways`, an in-process SMTP stub server): a 250 delivery carrying the subject and the new dates, a 421 as transient, a 550 as permanent; unit: reply-code classification |
 | R45 | WHEN an admin saves new dates for an on-sale or paused event THE web app SHALL say in the save confirmation that ticket holders with confirmed bookings will be emailed the new dates. | vitest: the notice appears for a date change on an on-sale event, not for a name change or a draft |
