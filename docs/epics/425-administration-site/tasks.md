@@ -14,15 +14,17 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 | T6 | Cancel an event and publish EventCancelled | event-service | saga-step | T3, T5, T9 | 5 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer | #433 |
 | T7 | Add event closures and the admin booking columns | booking-service | migration | — | 1 | S | migration-reviewer | #434 |
 | T8 | Record cancelled events from EventCancelled | booking-service | consumer | T7 | 2 | M | saga-consistency-reviewer, security-reviewer | #435 |
-| T9 | Cancel the open bookings of a cancelled event | booking-service | job | T8 | 3 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer, scalability-reviewer | #436 |
+| T9 | Cancel the open bookings of a cancelled event | booking-service | job | T8 | 3 | M | migration-reviewer, concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer, scalability-reviewer | #436 |
 | T10 | Add the admin booking read API | booking-service | endpoint | T7 | 2 | M | security-reviewer, api-contract-reviewer, scalability-reviewer | #437 |
 | T11 | Cancel bookings for customers and check them in | booking-service | endpoint | T9, T10 | 4 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer | #438 |
-| T12 | Build the admin console shell, overview and events list | web | web | T4 | 4 | M | security-reviewer | #439 |
-| T13 | Build the event page with edit, publish, pause and resume | web | web | T5, T10, T12 | 5 | M | security-reviewer | #440 |
-| T14 | Build the bookings screen and cancelling a booking | web | web | T11, T13 | 6 | M | security-reviewer | #441 |
-| T15 | Build door check-in | web | web | T11, T13 | 6 | M | security-reviewer | #442 |
-| T16 | Cancel events from the console and show event status to buyers | web | web | T6, T13 | 6 | M | security-reviewer | #443 |
-| T17 | Cover the admin workflow end to end | web | web | T14, T15, T16 | 7 | S | security-reviewer | #444 |
+| T12a | Build the admin console shell | web | web | T4 | 4 | M | security-reviewer | #439 |
+| T12b | Build the admin events list | web | web | T12a | 5 | M | security-reviewer | #464 |
+| T12c | Build the admin overview | web | web | T12b | 6 | S | security-reviewer | #465 |
+| T13 | Build the event page with edit, publish, pause and resume | web | web | T5, T10, T12b | 6 | M | security-reviewer | #440 |
+| T14 | Build the bookings screen and cancelling a booking | web | web | T11, T13 | 7 | M | security-reviewer | #441 |
+| T15 | Build door check-in | web | web | T11, T13 | 7 | M | security-reviewer | #442 |
+| T16 | Cancel events from the console and show event status to buyers | web | web | T6, T13 | 7 | M | security-reviewer | #443 |
+| T17 | Cover the admin workflow end to end | web | web | T14, T15, T16 | 8 | S | security-reviewer | #444 |
 | T18 | Publish EventRescheduled when an on-sale or paused event's dates change | event-service | saga-step | T5, T20b | 5 | S | saga-consistency-reviewer, concurrency-reviewer | #445 |
 | T19a | Add the email queue table, the email domain types and the log-only mailer | user-service | infra | — | 1 | S | migration-reviewer, security-reviewer | #446 |
 | T19b | Add the SMTP mailer | user-service | infra | T19a | 2 | M | security-reviewer | #451 |
@@ -58,10 +60,12 @@ flowchart LR
     T7 --> T10
     T9 --> T11
     T10 --> T11
-    T4 --> T12
+    T4 --> T12a
+    T12a --> T12b
+    T12b --> T12c
     T5 --> T13
     T10 --> T13
-    T12 --> T13
+    T12b --> T13
     T11 --> T14
     T13 --> T14
     T11 --> T15
@@ -220,10 +224,11 @@ flowchart LR
 - **Requirements:** R18, R19, R20
 - **Diagram steps:** D3.2, D7.1–D7.2, D8.1–D8.7
 - **Skill:** `/new-rust-api-endpoint` (`publish:BookingCancelled:booking`)
-- **Files:** `services/booking-service/src/domain/entities.rs`, `src/platform/port.rs`, `src/usecase/{reap_pending_bookings,create_booking,confirm_booking,report_booking_health}.rs`, `src/adapter/repository/postgres.rs`, `src/adapter/health_reporter.rs`, `src/adapter/http/handlers.rs`, `tests/component_in_process.rs`, `monitoring/grafana/provisioning/` (panel and alert), `docs/sagas/event-cancellation.md` (the drain), `CLAUDE.md` (gauge list, alert count)
+- **Files:** `services/booking-service/migrations/<timestamp>_add_booking_reap_quarantine.sql`, `services/booking-service/src/domain/entities.rs`, `src/platform/port.rs`, `src/usecase/{reap_pending_bookings,create_booking,confirm_booking,report_booking_health}.rs`, `src/adapter/repository/postgres.rs`, `src/adapter/health_reporter.rs`, `src/adapter/http/handlers.rs`, `tests/component_in_process.rs`, `monitoring/grafana/provisioning/` (panel and alert), `docs/sagas/event-cancellation.md` (the drain), `CLAUDE.md` (gauge list, alert count)
 - **Done when:**
   - [ ] `cancel_for_event(now)` cancels a pending, held or confirmed booking with `event_cancelled`
   - [ ] the reaper's third claim takes one open booking of a closed event `FOR UPDATE OF bookings SKIP LOCKED` in a slice of the per-tick cap of 100 reserved for closed events (20 per tick), so stale pending and expired holds cannot starve it, and writes `BookingCancelled` in the same transaction; the claim is ordered by `created_at`
+  - [ ] a booking the reaper cannot cancel or load is quarantined (`reap_quarantined_at`, a nullable column added by a migration in this task) in its own transaction, and every reaper claim skips quarantined rows, so no failing row can block the drain across ticks; a unit test with more failures than the phase budget shows healthy rows are still reached on the next tick
   - [ ] create and confirm answer `409 event cancelled` for a closed event (confirm refuses held, confirmed and cancelled bookings alike), checked inside their transaction under the per-event advisory lock that the closure write also takes
   - [ ] gauge `bookings_open_for_cancelled_events`, its panel, and an alert that fires when it has been above zero for the whole last 15 minutes and has not dropped over them (`min_over_time(…[15m]) > 0 and … >= … offset 15m`)
   - [ ] unit: reaper order and cap; component (in-process): three bookings in three states end cancelled with three events in `outbox_tap`, create and confirm `409` after a closure
@@ -478,3 +483,15 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
   (unknown event after each lock) and 400 (eventID not a UUID; a malformed PUT body) failure
   branches that the code and T5's Done-when already require; the D5.7 outbox step is marked
   (planned: T18). Needs re-approval.
+- 2026-12-11, decisions taken with the default recommendation:
+  - T9 (#462): a booking the reaper cannot cancel or load is quarantined in a new nullable column
+    `reap_quarantined_at` and skipped by every claim, so failures cannot stall the drain across
+    ticks (A18). D7 and the Data section are updated, migration-reviewer is added to T9, and A7 now
+    states the per-tick floor and its interval assumption.
+  - T12 (NEEDS_SPLIT, about 950 lines) splits into T12a (#439, console shell; R29, R38), T12b
+    (events list; R31, R38) and T12c (overview; R30), in that order because each adds to
+    `app/routes.tsx` and `sections.ts`. R29 now says Bookings and Check-in appear once T14 and T15
+    build their screens. T13 depends on T12b.
+  - T21 (#457): D14 now names the TLS and auth settings on the SMTP send, the
+    `attempts_exhausted` reason, the gauge timer, the stop paths (shutdown, claim error) and the
+    resend after a failed result write.

@@ -111,7 +111,7 @@ refused with `409` and changes nothing.
 | R26 | IF the booking is not confirmed, belongs to another event or is already checked in THEN THE booking-service SHALL answer `409` with a reason code (`not_confirmed`, `wrong_event`, `already_checked_in` with the earlier time) and change nothing. | unit: domain method, each refusal |
 | R27 | THE booking-service SHALL let exactly one of two concurrent check-ins of one booking succeed. | component (in-process): two concurrent check-ins of one booking answer one `200` and one `409 already_checked_in` |
 | R28 | IF a caller of an `/api/v1/admin/bookings` route has no valid token or is not in `BOOKING_ADMIN_USER_IDS` THEN THE booking-service SHALL answer `401` or `403` and change nothing. | component (in-process): no token, a buyer's token |
-| R29 | THE web app SHALL show admins a console with a sidebar grouping Overview, Events, Bookings, Check-in, Products, Stock, Users and Analytics, a breadcrumb trail and a link back to the site, collapsing to a menu below 768 px. | vitest: the sidebar links and the active item; the menu at a narrow width |
+| R29 | THE web app SHALL show admins a console with a sidebar grouping Overview, Events, Bookings, Check-in, Products, Stock, Users and Analytics (Bookings and Check-in appear once their screens are built, T14 and T15), a breadcrumb trail and a link back to the site, collapsing to a menu below 768 px. | vitest: the sidebar links and the active item; the menu at a narrow width |
 | R30 | WHEN an admin opens the overview THE web app SHALL show the number of events per status, the next seven days' events with their sell-through, and the drafts and paused events as needing attention. | vitest: overview with a fake admin events API |
 | R31 | WHEN an admin opens Events THE web app SHALL list events with status tabs, a search box, a sold-of-capacity bar per row and pagination, all kept in the URL. | vitest: changing a tab and the search updates the URL and the request |
 | R32 | WHEN an admin opens an event THE web app SHALL show its figures (sold of capacity, sell-through, ticket value, discounts, net value, checked in), its sections, its bookings, its details form and its history, and offer only the actions its status allows. | vitest: actions shown for each status |
@@ -182,9 +182,14 @@ Defaults taken without asking. The reviewer can overturn any of them.
 - A6: A cancelled event stays readable by its id so buyers holding a link see it is cancelled; it
   leaves the public list.
 - A7: Bookings of a cancelled event are cancelled by booking-service's existing reaper, one per
-  transaction, not all at once in the consumer. The reaper's cap of 100 per 30 s tick reserves 20 for
-  closed events, so the drain runs at least 40 bookings a minute whatever else is queued (3,000 in
-  about 75 minutes, 12,000 in about 5 hours), and up to 200 a minute when no other work competes.
+  transaction, not all at once in the consumer. In each tick of the reaper's cap of 100, stale pending
+  and expired holds take up to 80 first and closed events take the rest, so closed events always get at
+  least 20 slots per tick: at the default 30 s `BOOKING_REAPER_INTERVAL` that is at least 40 bookings a
+  minute (3,000 in about 75 minutes, 12,000 in about 5 hours), and up to 200 a minute when no other
+  work competes. The rate scales with the interval.
+- A18: A booking the reaper cannot cancel or load is quarantined (`reap_quarantined_at`) and skipped
+  by later ticks until an operator repairs and clears it; the reaper error counter and the drain gauge
+  show it.
 - A8: Check-in is per booking (every seat of the booking at once) and does not check the event's
   date: the door decides when to open.
 - A9: The admin bookings list shows the customer as a user id; the booking panel loads the email
