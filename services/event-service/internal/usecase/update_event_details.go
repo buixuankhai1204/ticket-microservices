@@ -30,8 +30,8 @@ func NewUpdateEventDetailsUseCase(db port.Transactor, repo port.Repository) *Upd
 }
 
 func (uc *UpdateEventDetailsUseCase) Execute(ctx context.Context, in UpdateEventDetailsInput) (domain.Event, error) {
-	now := time.Now().UTC()
-	if err := domain.ValidateEventDetails(in.Name, in.Description, in.Venue, in.StartsAt, in.EndsAt, now); err != nil {
+	validationNow := time.Now().UTC()
+	if err := domain.ValidateEventDetails(in.Name, in.Description, in.Venue, in.StartsAt, in.EndsAt, validationNow); err != nil {
 		return domain.Event{}, err
 	}
 
@@ -45,6 +45,7 @@ func (uc *UpdateEventDetailsUseCase) Execute(ctx context.Context, in UpdateEvent
 	if err != nil {
 		return domain.Event{}, err
 	}
+	now := time.Now().UTC()
 	changed, err := event.UpdateDetails(in.Name, in.Description, in.Venue, in.StartsAt, in.EndsAt, now)
 	if err != nil {
 		return domain.Event{}, err

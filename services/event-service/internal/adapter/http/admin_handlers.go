@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -183,7 +184,12 @@ func (h *AdminEventsHandler) UpdateEvent(w http.ResponseWriter, r *http.Request)
 	}
 	var req UpdateEventRequest
 	r.Body = http.MaxBytesReader(w, r.Body, maxCreateEventBodyBytes)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	decoder := json.NewDecoder(r.Body)
+	if err := decoder.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "request body must be valid JSON")
+		return
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
 		writeError(w, http.StatusBadRequest, "request body must be valid JSON")
 		return
 	}

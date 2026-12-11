@@ -26,8 +26,6 @@ func NewChangeEventStatusUseCase(db port.Transactor, repo port.Repository) *Chan
 }
 
 func (uc *ChangeEventStatusUseCase) Execute(ctx context.Context, in ChangeEventStatusInput) (domain.Event, error) {
-	now := time.Now().UTC()
-
 	tx, err := uc.db.Begin(ctx)
 	if err != nil {
 		return domain.Event{}, &domain.RepositoryError{Err: err}
@@ -38,6 +36,7 @@ func (uc *ChangeEventStatusUseCase) Execute(ctx context.Context, in ChangeEventS
 	if err != nil {
 		return domain.Event{}, err
 	}
+	now := time.Now().UTC()
 	from := event.Status
 	if err := applyStatusAction(&event, in.Action, now); err != nil {
 		return domain.Event{}, err
