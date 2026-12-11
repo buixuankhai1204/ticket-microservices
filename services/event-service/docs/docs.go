@@ -615,46 +615,11 @@ const docTemplate = `{
         "http.AdminEventListItem": {
             "type": "object",
             "properties": {
-                "cancel_reason": {
-                    "type": "string",
-                    "x-nullable": true
-                },
-                "created_at": {
-                    "type": "string"
-                },
-                "description": {
-                    "type": "string"
-                },
-                "ends_at": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
+                "event": {
+                    "$ref": "#/definitions/http.EventResponse"
                 },
                 "seats": {
                     "$ref": "#/definitions/http.SeatCountsResponse"
-                },
-                "starts_at": {
-                    "type": "string"
-                },
-                "status": {
-                    "type": "string",
-                    "enum": [
-                        "draft",
-                        "on_sale",
-                        "paused",
-                        "cancelled"
-                    ]
-                },
-                "status_changed_at": {
-                    "type": "string",
-                    "x-nullable": true
-                },
-                "venue": {
-                    "type": "string"
                 }
             }
         },
@@ -665,23 +630,8 @@ const docTemplate = `{
                     "type": "string",
                     "x-nullable": true
                 },
-                "created_at": {
-                    "type": "string"
-                },
-                "description": {
-                    "type": "string"
-                },
-                "ends_at": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "starts_at": {
-                    "type": "string"
+                "event": {
+                    "$ref": "#/definitions/http.EventResponse"
                 },
                 "status": {
                     "type": "string",
@@ -695,9 +645,6 @@ const docTemplate = `{
                 "status_changed_at": {
                     "type": "string",
                     "x-nullable": true
-                },
-                "venue": {
-                    "type": "string"
                 }
             }
         },
@@ -842,7 +789,7 @@ const docTemplate = `{
                     }
                 },
                 "totals": {
-                    "$ref": "#/definitions/http.SectionSeatsResponse"
+                    "$ref": "#/definitions/http.SeatTotalsResponse"
                 }
             }
         },
@@ -1010,6 +957,26 @@ const docTemplate = `{
                 },
                 "status": {
                     "type": "string"
+                }
+            }
+        },
+        "http.SeatTotalsResponse": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "integer"
+                },
+                "booked": {
+                    "type": "integer"
+                },
+                "booked_value_minor": {
+                    "type": "integer"
+                },
+                "capacity": {
+                    "type": "integer"
+                },
+                "reserved": {
+                    "type": "integer"
                 }
             }
         },

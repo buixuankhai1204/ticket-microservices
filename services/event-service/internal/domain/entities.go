@@ -56,6 +56,21 @@ func (e Event) IsPubliclyVisible() bool {
 	return e.Status != EventDraft
 }
 
+func (e Event) ReservationRefusal(now time.Time) (reason string, refused bool) {
+	switch {
+	case e.Status == EventCancelled:
+		return ReasonEventCancelled, true
+	case e.Status != EventOnSale && e.Status != EventPaused:
+		return ReasonEventNotFound, true
+	case e.HasEnded(now):
+		return ReasonEventEnded, true
+	case e.Status == EventPaused:
+		return ReasonSalesPaused, true
+	default:
+		return "", false
+	}
+}
+
 func initialStatus(requested EventStatus) (EventStatus, error) {
 	switch requested {
 	case "":
@@ -349,10 +364,19 @@ func (r *SeatReservation) Finalize() error {
 	}
 }
 
+func cancellationFreesConfirmedSeats(reason string) bool {
+	switch reason {
+	case ReasonUserCancelled, ReasonEventCancelled, ReasonAdminCancelled:
+		return true
+	default:
+		return false
+	}
+}
+
 func (r *SeatReservation) Release(reason string) error {
 	switch {
 	case r.Status == ReservationHeld,
-		r.Status == ReservationFinalized && reason == ReasonUserCancelled:
+		r.Status == ReservationFinalized && cancellationFreesConfirmedSeats(reason):
 		r.Status = ReservationReleased
 		return nil
 	case r.Status == ReservationReleased:

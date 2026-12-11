@@ -9,8 +9,10 @@ import (
 )
 
 type AdminEventResponse struct {
-	EventResponse
-	StatusChangedAt *time.Time `json:"status_changed_at" extensions:"x-nullable"`
+	Event           EventResponse `json:"event"`
+	Status          string        `json:"status" enums:"draft,on_sale,paused,cancelled"`
+	CancelReason    *string       `json:"cancel_reason" extensions:"x-nullable"`
+	StatusChangedAt *time.Time    `json:"status_changed_at" extensions:"x-nullable"`
 }
 
 type SeatCountsResponse struct {
@@ -21,7 +23,7 @@ type SeatCountsResponse struct {
 }
 
 type AdminEventListItem struct {
-	AdminEventResponse
+	Event EventResponse      `json:"event"`
 	Seats SeatCountsResponse `json:"seats"`
 }
 
@@ -31,14 +33,19 @@ type PaginatedAdminEventsResponse struct {
 }
 
 type SectionSeatsResponse struct {
-	Name string `json:"name,omitempty"`
+	Name string `json:"name"`
+	SeatCountsResponse
+	BookedValueMinor int64 `json:"booked_value_minor"`
+}
+
+type SeatTotalsResponse struct {
 	SeatCountsResponse
 	BookedValueMinor int64 `json:"booked_value_minor"`
 }
 
 type EventSummaryResponse struct {
 	Sections []SectionSeatsResponse `json:"sections"`
-	Totals   SectionSeatsResponse   `json:"totals"`
+	Totals   SeatTotalsResponse     `json:"totals"`
 }
 
 type EventChangeResponse struct {
@@ -58,7 +65,16 @@ type PaginatedEventChangesResponse struct {
 }
 
 func ToAdminEventResponse(e domain.Event) AdminEventResponse {
-	return AdminEventResponse{EventResponse: ToEventResponse(e), StatusChangedAt: e.StatusChangedAt}
+	return AdminEventResponse{
+		Event:           ToEventResponse(e),
+		Status:          string(e.Status),
+		CancelReason:    e.CancelReason,
+		StatusChangedAt: e.StatusChangedAt,
+	}
+}
+
+func ToAdminEventListItem(e domain.AdminEvent) AdminEventListItem {
+	return AdminEventListItem{Event: ToEventResponse(e.Event), Seats: toSeatCountsResponse(e.Seats)}
 }
 
 func toSeatCountsResponse(c domain.SeatCounts) SeatCountsResponse {
@@ -68,7 +84,7 @@ func toSeatCountsResponse(c domain.SeatCounts) SeatCountsResponse {
 func ToPaginatedAdminEventsResponse(events []domain.AdminEvent, p domain.Pagination, total int) PaginatedAdminEventsResponse {
 	data := make([]AdminEventListItem, 0, len(events))
 	for _, e := range events {
-		data = append(data, AdminEventListItem{AdminEventResponse: ToAdminEventResponse(e.Event), Seats: toSeatCountsResponse(e.Seats)})
+		data = append(data, ToAdminEventListItem(e))
 	}
 	return PaginatedAdminEventsResponse{Data: data, Pagination: toPaginationMeta(p, len(data), total)}
 }
@@ -77,12 +93,16 @@ func toSectionSeatsResponse(s domain.SectionSeats) SectionSeatsResponse {
 	return SectionSeatsResponse{Name: s.Name, SeatCountsResponse: toSeatCountsResponse(s.SeatCounts), BookedValueMinor: s.BookedValueMinor}
 }
 
+func toSeatTotalsResponse(s domain.SectionSeats) SeatTotalsResponse {
+	return SeatTotalsResponse{SeatCountsResponse: toSeatCountsResponse(s.SeatCounts), BookedValueMinor: s.BookedValueMinor}
+}
+
 func ToEventSummaryResponse(s domain.EventSummary) EventSummaryResponse {
 	sections := make([]SectionSeatsResponse, 0, len(s.Sections))
 	for _, section := range s.Sections {
 		sections = append(sections, toSectionSeatsResponse(section))
 	}
-	return EventSummaryResponse{Sections: sections, Totals: toSectionSeatsResponse(s.Totals)}
+	return EventSummaryResponse{Sections: sections, Totals: toSeatTotalsResponse(s.Totals)}
 }
 
 func ToEventChangeResponse(c domain.EventChange) EventChangeResponse {

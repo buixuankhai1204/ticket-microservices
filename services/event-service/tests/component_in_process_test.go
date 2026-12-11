@@ -675,6 +675,67 @@ func TestAnOwnersCancellationPutsAPaidSeatBackOnSaleEvenWhenItOvertakesTheConfir
 	}
 }
 
+func TestACancellationForTheEventOrByAnAdminPutsAPaidSeatBackOnSale(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{"event_cancelled", "admin_cancelled"} {
+		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
+			s := newService(t)
+			eventID := s.createEvent(1, 1)
+			seatID := s.seats(eventID)[0].ID
+			paid := newBooking(eventID, seatID)
+			s.mustDeliver("BookingRequested", paid.payload())
+			s.mustDeliver("BookingConfirmed", paid.withNewEventID().payload())
+
+			cancellation := paid.withNewEventID().payload()
+			cancellation["reason"] = reason
+			s.mustDeliver("BookingCancelled", cancellation)
+
+			var reservation string
+			if err := s.pool.QueryRow(context.Background(),
+				`SELECT status FROM seat_reservations WHERE booking_id = $1`, paid.bookingID).Scan(&reservation); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.statusOf(eventID, seatID); got != "available" || reservation != "released" {
+				t.Fatalf("seat = %s, reservation = %s, want the paid seat available and the reservation released", got, reservation)
+			}
+		})
+	}
+}
+
+func TestABookingRequestForAnEventThatIsNotOnSaleReservesNothingAndSaysWhy(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	wantReason := map[string]string{"draft": "event_not_found", "paused": "sales_paused", "cancelled": "event_cancelled"}
+	var seatIDs []uuid.UUID
+	for _, status := range []string{"draft", "paused", "cancelled"} {
+		eventID := s.createEvent(1, 1)
+		seatID := s.seats(eventID)[0].ID
+		seatIDs = append(seatIDs, seatID)
+		if _, err := s.pool.Exec(context.Background(), `UPDATE events SET status = $1 WHERE id = $2`, status, eventID); err != nil {
+			t.Fatal(err)
+		}
+
+		s.mustDeliver("BookingRequested", newBooking(eventID, seatID).payload())
+
+		published := s.tap.Events()
+		last := published[len(published)-1]
+		if last.EventType != "SeatReservationFailed" || last.Payload["reason"] != wantReason[status] {
+			t.Fatalf("%s: published %s with reason %v, want SeatReservationFailed(%s)", status, last.EventType, last.Payload["reason"], wantReason[status])
+		}
+	}
+
+	var touched int
+	if err := s.pool.QueryRow(context.Background(),
+		`SELECT (SELECT COUNT(*) FROM seats WHERE id = ANY($1) AND status <> 'available') + (SELECT COUNT(*) FROM seat_reservations)`,
+		seatIDs).Scan(&touched); err != nil {
+		t.Fatal(err)
+	}
+	if touched != 0 || len(s.tap.Events()) != 3 {
+		t.Fatalf("touched = %d, published = %v, want no seat or reservation changed and three failures", touched, s.tap.Types())
+	}
+}
+
 func TestAConfirmationThatArrivesBeforeItsReservationFailsCleanlyAndSucceedsWhenRedelivered(t *testing.T) {
 	t.Parallel()
 	s := newService(t)
@@ -806,7 +867,10 @@ func TestWhenTheDatabaseIsGoneRequestsFailWithA500EventsFailRetryablyAndReadines
 }
 
 type adminEvent struct {
-	ID              uuid.UUID  `json:"id"`
+	Event struct {
+		ID     uuid.UUID `json:"id"`
+		Status string    `json:"status"`
+	} `json:"event"`
 	Status          string     `json:"status"`
 	CancelReason    *string    `json:"cancel_reason"`
 	StatusChangedAt *time.Time `json:"status_changed_at"`
@@ -889,7 +953,7 @@ func TestAdminsListEventsOfEveryStatusWithSeatCountsFilteredByStatusNameAndTime(
 		page := decode[adminEventPage](t, raw)
 		var got []uuid.UUID
 		for _, e := range page.Data {
-			got = append(got, e.ID)
+			got = append(got, e.Event.ID)
 		}
 		if code != http.StatusOK || page.Pagination.Total != len(tc.want) || !slices.Equal(got, tc.want) {
 			t.Fatalf("list%s = %d %s, want %v newest first", tc.query, code, raw, tc.want)
@@ -898,11 +962,11 @@ func TestAdminsListEventsOfEveryStatusWithSeatCountsFilteredByStatusNameAndTime(
 
 	code, raw := s.adminGet("?limit=1&offset=2")
 	page := decode[adminEventPage](t, raw)
-	if code != http.StatusOK || len(page.Data) != 1 || page.Data[0].ID != jazz || page.Pagination.Total != 3 || page.Pagination.HasMore {
+	if code != http.StatusOK || len(page.Data) != 1 || page.Data[0].Event.ID != jazz || page.Pagination.Total != 3 || page.Pagination.HasMore {
 		t.Fatalf("last page = %d %s, want only the draft", code, raw)
 	}
 	counts := page.Data[0].Seats
-	if page.Data[0].Status != "draft" || counts.Capacity != 3 || counts.Available != 1 || counts.Reserved != 1 || counts.Booked != 1 {
+	if page.Data[0].Event.Status != "draft" || counts.Capacity != 3 || counts.Available != 1 || counts.Reserved != 1 || counts.Booked != 1 {
 		t.Fatalf("draft = %+v, want 3 seats: one available, one reserved, one booked", page.Data[0])
 	}
 }
@@ -920,13 +984,13 @@ func TestAnAdminReadsEventsInAnyStatusTheirSeatSummaryAndTheirHistoryNewestFirst
 
 	code, raw := s.adminGet("/" + draft.String())
 	got := decode[adminEvent](t, raw)
-	if code != http.StatusOK || got.Status != "draft" || got.CancelReason != nil || got.StatusChangedAt != nil ||
+	if code != http.StatusOK || got.Event.ID != draft || got.Status != "draft" || got.CancelReason != nil || got.StatusChangedAt != nil ||
 		!strings.Contains(string(raw), `"status_changed_at":null`) {
 		t.Fatalf("draft = %d %s, want it readable with no status change yet", code, raw)
 	}
 	code, raw = s.adminGet("/" + cancelled.String())
 	got = decode[adminEvent](t, raw)
-	if code != http.StatusOK || got.Status != "cancelled" || got.CancelReason == nil || *got.CancelReason != "Venue flooded" || got.StatusChangedAt == nil {
+	if code != http.StatusOK || got.Event.ID != cancelled || got.Status != "cancelled" || got.CancelReason == nil || *got.CancelReason != "Venue flooded" || got.StatusChangedAt == nil {
 		t.Fatalf("cancelled = %d %s, want its reason and the time of the change", code, raw)
 	}
 

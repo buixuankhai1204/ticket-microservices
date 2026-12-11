@@ -6,8 +6,8 @@ status: running
 merge_policy: auto
 services: [event-service, booking-service, user-service, web]
 approved_by: buixuankhai1204
-approved_at: 2026-12-11T00:07:10Z
-approved_spec_sha: 68cdeeb5239af09ea07570bc7ec7c397eebe337c
+approved_at: 2026-12-11T08:10:46Z
+approved_spec_sha: a46bd609035c9969c566c4c5d313da59d1c359f1
 ---
 
 # Administration site

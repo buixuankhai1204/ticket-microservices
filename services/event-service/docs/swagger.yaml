@@ -2,53 +2,18 @@ basePath: /api/v1
 definitions:
   http.AdminEventListItem:
     properties:
-      cancel_reason:
-        type: string
-        x-nullable: true
-      created_at:
-        type: string
-      description:
-        type: string
-      ends_at:
-        type: string
-      id:
-        type: string
-      name:
-        type: string
+      event:
+        $ref: '#/definitions/http.EventResponse'
       seats:
         $ref: '#/definitions/http.SeatCountsResponse'
-      starts_at:
-        type: string
-      status:
-        enum:
-        - draft
-        - on_sale
-        - paused
-        - cancelled
-        type: string
-      status_changed_at:
-        type: string
-        x-nullable: true
-      venue:
-        type: string
     type: object
   http.AdminEventResponse:
     properties:
       cancel_reason:
         type: string
         x-nullable: true
-      created_at:
-        type: string
-      description:
-        type: string
-      ends_at:
-        type: string
-      id:
-        type: string
-      name:
-        type: string
-      starts_at:
-        type: string
+      event:
+        $ref: '#/definitions/http.EventResponse'
       status:
         enum:
         - draft
@@ -59,8 +24,6 @@ definitions:
       status_changed_at:
         type: string
         x-nullable: true
-      venue:
-        type: string
     type: object
   http.CreateEventRequest:
     properties:
@@ -159,7 +122,7 @@ definitions:
           $ref: '#/definitions/http.SectionSeatsResponse'
         type: array
       totals:
-        $ref: '#/definitions/http.SectionSeatsResponse'
+        $ref: '#/definitions/http.SeatTotalsResponse'
     type: object
   http.ExceptionRequest:
     properties:
@@ -268,6 +231,19 @@ definitions:
         type: string
       status:
         type: string
+    type: object
+  http.SeatTotalsResponse:
+    properties:
+      available:
+        type: integer
+      booked:
+        type: integer
+      booked_value_minor:
+        type: integer
+      capacity:
+        type: integer
+      reserved:
+        type: integer
     type: object
   http.SectionRequest:
     properties:

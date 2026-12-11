@@ -43,4 +43,8 @@ type Repository interface {
 	SummarizeEvent(ctx context.Context, tx pgx.Tx, eventID uuid.UUID) (groups []domain.SeatGroup, err error)
 
 	ListEventChanges(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, p domain.Pagination) (changes []domain.EventChange, total int, err error)
+
+	GetEventForKeyShare(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Event, error)
+
+	LockEvent(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Event, error)
 }
