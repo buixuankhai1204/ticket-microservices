@@ -15,7 +15,8 @@ pub mod subscription;
 
 pub use credentials::{normalize_email, validate_email, validate_password, LoginThrottle};
 pub use email_notification::{
-    EmailKind, EmailNotification, EmailStatus, FailureOutcome, RescheduleNotice, MAX_EMAIL_ATTEMPTS,
+    ClaimedEmail, EmailKind, EmailNotification, EmailStatus, FailureOutcome, RescheduleNotice,
+    MAX_EMAIL_ATTEMPTS,
 };
 pub use entities::User;
 pub use errors::{EmailError, PaymentError, PaymentMethodError, UserError};

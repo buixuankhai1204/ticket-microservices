@@ -1,4 +1,5 @@
 pub mod create_subscription;
+pub mod dispatch_emails;
 pub mod earn_stars;
 pub mod enqueue_due_renewals;
 pub mod get_membership;
@@ -17,6 +18,7 @@ pub mod send_dunning_email;
 pub mod withdraw_redemption;
 
 pub use create_subscription::{CreateSubscriptionInput, CreateSubscriptionUseCase};
+pub use dispatch_emails::{DispatchEmailsUseCase, EmailDispatchSettings, EmailQueueHealth};
 pub use earn_stars::{BookingStarEvent, EarnStarsUseCase, StarOutcome};
 pub use enqueue_due_renewals::{EnqueueDueRenewalsUseCase, EnqueueOutcome};
 pub use get_membership::GetMembershipUseCase;

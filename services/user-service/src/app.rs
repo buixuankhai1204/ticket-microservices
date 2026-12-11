@@ -2,27 +2,31 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use chrono::Duration;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::adapter::http::AppState;
 use crate::adapter::messaging::kafka::BookingStarsHandler;
+use crate::adapter::repository::email_notification_postgres::PostgresEmailNotificationRepository;
 use crate::adapter::repository::membership_postgres::PostgresMembershipRepository;
 use crate::adapter::repository::postgres::PostgresUserRepository;
 use crate::adapter::repository::renewal_attempt_postgres::PostgresRenewalAttemptRepository;
 use crate::adapter::repository::subscription_postgres::PostgresSubscriptionRepository;
 use crate::adapter::security::{Argon2PasswordHasher, JwtKeys, JwtTokenIssuer};
-use crate::domain::{EmailGateway, PasswordHasher, PaymentGateway, RenewalPolicy, TokenIssuer};
+use crate::domain::{
+    EmailGateway, Mailer, PasswordHasher, PaymentGateway, RenewalPolicy, TokenIssuer,
+};
 use crate::platform::db::DbPool;
 use crate::platform::port::{
-    MembershipRepository, PgTransactor, RenewalAttemptRepository, SubscriptionRepository,
-    Transactor, UserRepository,
+    EmailNotificationRepository, MembershipRepository, PgTransactor, RenewalAttemptRepository,
+    SubscriptionRepository, Transactor, UserRepository,
 };
 use crate::usecase::{
-    CreateSubscriptionUseCase, EarnStarsUseCase, EnqueueDueRenewalsUseCase, GetMembershipUseCase,
-    GetSubscriptionUseCase, GetUserProfileUseCase, ListStarTransactionsUseCase,
-    ListSubscriptionsUseCase, ListUsersUseCase, LoginUserUseCase, ProcessOutcome,
-    ProcessRenewalAttemptUseCase, RedeemStarsUseCase, RegisterUserUseCase, RetryRenewalNowUseCase,
-    RevokeStarsUseCase, SendDunningEmailUseCase, WithdrawRedemptionUseCase,
+    CreateSubscriptionUseCase, DispatchEmailsUseCase, EarnStarsUseCase, EmailDispatchSettings,
+    EnqueueDueRenewalsUseCase, GetMembershipUseCase, GetSubscriptionUseCase, GetUserProfileUseCase,
+    ListStarTransactionsUseCase, ListSubscriptionsUseCase, ListUsersUseCase, LoginUserUseCase,
+    ProcessOutcome, ProcessRenewalAttemptUseCase, RedeemStarsUseCase, RegisterUserUseCase,
+    RetryRenewalNowUseCase, RevokeStarsUseCase, SendDunningEmailUseCase, WithdrawRedemptionUseCase,
 };
 
 pub struct AppConfig {
@@ -30,11 +34,13 @@ pub struct AppConfig {
     pub jwt_issuer: String,
     pub renewal_policy: RenewalPolicy,
     pub admin_user_ids: HashSet<Uuid>,
+    pub email_dispatch: EmailDispatchSettings,
 }
 
 pub struct Gateways {
     pub payment: Arc<dyn PaymentGateway>,
     pub email: Arc<dyn EmailGateway>,
+    pub mailer: Arc<dyn Mailer>,
 }
 
 pub struct App {
@@ -46,6 +52,7 @@ pub struct App {
     pub revoke_stars: Arc<RevokeStarsUseCase>,
     pub redeem_stars: Arc<RedeemStarsUseCase>,
     pub withdraw_redemption: Arc<WithdrawRedemptionUseCase>,
+    pub dispatch_emails: Arc<DispatchEmailsUseCase>,
 }
 
 pub async fn migrate(pool: &DbPool) -> Result<(), sqlx::migrate::MigrateError> {
@@ -61,6 +68,8 @@ impl App {
             Arc::new(PostgresRenewalAttemptRepository::new());
         let membership_repository: Arc<dyn MembershipRepository> =
             Arc::new(PostgresMembershipRepository::new());
+        let email_notification_repository: Arc<dyn EmailNotificationRepository> =
+            Arc::new(PostgresEmailNotificationRepository::new());
         let password_hasher: Arc<dyn PasswordHasher> = Arc::new(Argon2PasswordHasher::new());
         let token_issuer: Arc<dyn TokenIssuer> = Arc::new(JwtTokenIssuer::new(
             config.jwt_keys.signing,
@@ -108,6 +117,13 @@ impl App {
         let withdraw_redemption = Arc::new(WithdrawRedemptionUseCase::new(
             db.clone(),
             membership_repository.clone(),
+        ));
+
+        let dispatch_emails = Arc::new(DispatchEmailsUseCase::new(
+            db.clone(),
+            email_notification_repository,
+            gateways.mailer,
+            config.email_dispatch,
         ));
 
         let state = Arc::new(AppState {
@@ -159,6 +175,7 @@ impl App {
             revoke_stars,
             redeem_stars,
             withdraw_redemption,
+            dispatch_emails,
         }
     }
 
@@ -219,4 +236,41 @@ pub async fn run_renewal_batch(
             }
         }
     }
+}
+
+pub async fn run_email_dispatch_pass(
+    dispatch: &DispatchEmailsUseCase,
+    shutdown: &CancellationToken,
+) -> usize {
+    if shutdown.is_cancelled() {
+        return 0;
+    }
+    let claimed = match dispatch.claim().await {
+        Ok(claimed) => claimed,
+        Err(e) => {
+            tracing::error!(error = %e, "email claim failed");
+            return 0;
+        }
+    };
+    let mut handled = 0;
+    for email in &claimed {
+        if shutdown.is_cancelled() {
+            tracing::info!(
+                left = claimed.len() - handled,
+                "email dispatch stopped for shutdown, the rest are retried after their lease"
+            );
+            break;
+        }
+        if let Err(e) = dispatch.deliver(email).await {
+            tracing::error!(
+                email_id = %email.id,
+                kind = email.kind.as_str(),
+                attempt = email.attempts,
+                error = %e,
+                "email result write failed, the email is retried after its lease"
+            );
+        }
+        handled += 1;
+    }
+    handled
 }

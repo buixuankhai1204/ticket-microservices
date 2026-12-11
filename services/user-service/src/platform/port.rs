@@ -7,8 +7,9 @@ use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::domain::{
-    BillingInterval, DomainEvent, Membership, MembershipBooking, Pagination, Plan, RenewalAttempt,
-    StarRedemption, StarTransaction, Subscription, SubscriptionStatus, User, UserError,
+    BillingInterval, ClaimedEmail, DomainEvent, Membership, MembershipBooking, Pagination, Plan,
+    RenewalAttempt, StarRedemption, StarTransaction, Subscription, SubscriptionStatus, User,
+    UserError,
 };
 
 #[async_trait]
@@ -341,6 +342,37 @@ pub trait MembershipRepository: Send + Sync {
     ) -> Result<(), UserError>;
 
     async fn write_outbox(&self, tx: &mut Tx, event: &DomainEvent) -> Result<(), UserError>;
+}
+
+#[cfg_attr(test, mockall::automock)]
+#[async_trait]
+pub trait EmailNotificationRepository: Send + Sync {
+    async fn claim_due(
+        &self,
+        tx: &mut Tx,
+        max_attempts: i32,
+        batch: i64,
+        lease: Duration,
+    ) -> Result<Vec<ClaimedEmail>, UserError>;
+
+    async fn mark_sent(&self, tx: &mut Tx, id: Uuid) -> Result<bool, UserError>;
+
+    async fn mark_skipped(&self, tx: &mut Tx, id: Uuid) -> Result<bool, UserError>;
+
+    async fn reschedule(
+        &self,
+        tx: &mut Tx,
+        id: Uuid,
+        next_attempt_at: DateTime<Utc>,
+        last_error: &str,
+    ) -> Result<bool, UserError>;
+
+    async fn mark_failed(&self, tx: &mut Tx, id: Uuid, last_error: &str)
+        -> Result<bool, UserError>;
+
+    async fn count_overdue(&self, tx: &mut Tx, overdue_after: Duration) -> Result<i64, UserError>;
+
+    async fn count_failed(&self, tx: &mut Tx) -> Result<i64, UserError>;
 }
 
 #[cfg(test)]
