@@ -424,3 +424,6 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
     settings in Compose and `.env.example`. Requirement R44; steps D14.2–D14.3 and D14.6–D14.7.
     Reviewer: security-reviewer.
   - T20 and T21 depend on T19a only. The T19 section above lists the work of both parts.
+- 2026-12-11, D14.7 and R42 amended at the user's request (PR #457 review): an email whose stored
+  payload cannot be rendered is marked `failed` at once (`invalid_payload`) without calling the
+  mailer. Needs re-approval through `/epic-run`; T21 builds it.

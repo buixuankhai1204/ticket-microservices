@@ -443,7 +443,7 @@ sequenceDiagram
                 US->>UDB: txn: status skipped, where still pending
             else Transient (connection, timeout, 4xx, 530/534/535) and attempts below 10
                 US->>UDB: txn: next_attempt_at = now + backoff(attempts), last_error, where still pending
-            else Permanent (any other 5xx) or the 10th attempt failed
+            else Permanent (any other 5xx), an unrenderable payload (no send) or the 10th attempt failed
                 US->>UDB: txn: status failed, last_error, where still pending
             end
         end
@@ -696,6 +696,7 @@ Consumers of `EventCancelled`: `booking-service-EventCancelled` (closures and th
 | A newer reschedule or a cancel while notices are pending | the consumer | older pending notices `withdrawn` | D13.4, D13.10 |
 | SMTP down, timeout, 4xx or an auth reply | `MailError::Transient` | retry with backoff, `failed` after 10 attempts | D14.6 |
 | SMTP 5xx | `MailError::Permanent` | `failed` at once | D14.7 |
+| Stored payload cannot be rendered | `ClaimedEmail::compose` fails before any send | `failed` at once, `last_error = invalid_payload`, mailer not called | D14.7 |
 | Dispatcher crashes after sending | the claim's lease | sent again once the lease expires (A14) | D14.1 |
 | SMTP not configured | `SMTP_HOST` unset or empty | log-only, `skipped` | D14.2, D14.5 |
 
