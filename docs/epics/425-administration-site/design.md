@@ -106,8 +106,8 @@ sequenceDiagram
     participant ES as event-service
     participant EDB as event DB
 
-    C->>BS: POST /api/v1/bookings {ticketed_event_id, seat_ids}
-    BS->>BDB: txn: event_closures? → lock held seat count → insert bookings(pending) + outbox(BookingRequested)
+    C->>BS: POST /api/v1/bookings {event_id, seat_ids}
+    BS->>BDB: txn: shared event-closure lock → event_closures? → lock held seat count → insert bookings(pending) + outbox(BookingRequested)
     BS-->>C: 202 Accepted {id, status: pending}
     Note over BDB,K: Debezium tails the WAL
     BS->>K: BookingRequested (booking.events, key=booking_id)
@@ -217,7 +217,7 @@ sequenceDiagram
             Note over EDB,K: Debezium tails the WAL, aggregate_type event routes to event.events
             ES->>K: EventCancelled (event.events, key=ticketed_event_id)
             K->>BS: EventCancelled
-            BS->>BDB: txn: processed_events? → insert event_closures ON CONFLICT DO NOTHING
+            BS->>BDB: txn: processed_events? → exclusive event-closure lock → insert event_closures ON CONFLICT DO NOTHING
         else a draft, already cancelled or ended
             ES-->>W: 409 Conflict {error}
         end
@@ -264,15 +264,15 @@ sequenceDiagram
 
     Note over ES,EDB: a reservation holds SELECT events FOR KEY SHARE and the cancel locks FOR UPDATE first, so a reservation either commits before the cancel or sees cancelled (planned: T6)
     Note over BS,BDB: a create or confirm and the closure write take a per-event advisory lock in turn, so each commits before the closure is recorded (the drain then cancels it, D7) or sees the closure and is refused
-    alt the booking was created before the closure was recorded
+    alt the booking was created or confirmed before the closure was recorded
         BS->>BDB: txn: the reaper claims it like any open booking of a closed event (D7)
     else the buyer creates a booking after the closure
-        C->>BS: POST /api/v1/bookings {ticketed_event_id, seat_ids}
-        BS->>BDB: txn: event_closures has the event
+        C->>BS: POST /api/v1/bookings {event_id, seat_ids}
+        BS->>BDB: txn: shared event-closure lock → event_closures has the event
         BS-->>C: 409 Conflict {error: event cancelled}
     else the buyer confirms a booking (held, confirmed or cancelled) after the closure
         C->>BS: POST /api/v1/bookings/{id}/confirm
-        BS->>BDB: txn: SELECT bookings FOR UPDATE by owner, event_closures has the event
+        BS->>BDB: txn: SELECT bookings FOR UPDATE by owner → shared event-closure lock → event_closures has the event
         BS-->>C: 409 Conflict {error: event cancelled}
     end
 ```
