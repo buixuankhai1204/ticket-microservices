@@ -37,11 +37,17 @@ main checkout path, and maybe an environment (`Env: <env id> services: <list>`).
 
 Checks that need a running stack (the e2e tier, a saga, a request through Kong, the web Playwright
 flow) run only in the environment your prompt names, never in the default `docker compose` stack
-or another ticket's: `python3 scripts/ticket-env.py up <env id> --services <list>` from the
-checkout path (it brings the environment to the checkout's code, rebuilding only what changed),
-then `eval "$(python3 scripts/ticket-env.py env <env id>)"` before the command. Starting and
-updating that one environment is the only state you change. No environment named, or `up` refused
-at the cap: those checks are `skipped` with the reason.
+or another ticket's:
+
+```bash
+python3 scripts/ticket-env.py up <env id> --services <list> --fresh
+eval "$(python3 scripts/ticket-env.py env <env id>)"
+```
+
+Run `up` from the checkout path. `--fresh` wipes what the implementer left, so you prove the change
+on a clean database with every migration run from zero. Run `python3 scripts/ticket-env.py stop <env id>`
+when your checks are done. That one environment is the only state you change. No environment
+named, or `up` refused at the cap: those checks are `skipped` with the reason.
 
 Run independent services in sequence, not in parallel, so builds do not fight over CPU and disk.
 A Docker tier while Docker is down is `skipped`, never `pass`. A command that hangs past ten

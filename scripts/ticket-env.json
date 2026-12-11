@@ -70,18 +70,32 @@
     "postgres-booking": "BOOKING_DB",
     "postgres-product": "PRODUCT_DB"
   },
-  "admin_vars": [
-    "USER_ADMIN_USER_IDS",
-    "EVENT_ADMIN_USER_IDS",
-    "PRODUCT_ADMIN_USER_IDS",
-    "ANALYTICS_ADMIN_USER_IDS",
-    "WEB_ADMIN_USER_IDS"
-  ],
+  "admin_vars": ["USER_ADMIN_USER_IDS", "EVENT_ADMIN_USER_IDS", "PRODUCT_ADMIN_USER_IDS", "ANALYTICS_ADMIN_USER_IDS", "WEB_ADMIN_USER_IDS"],
   "lean_env": {
-    "kafka": {"KAFKA_HEAP_OPTS": "-Xmx512m -Xms256m"},
-    "kafka-connect": {"HEAP_OPTS": "-Xms256M -Xmx768M"}
+    "kafka": {
+      "KAFKA_HEAP_OPTS": "-Xmx512m -Xms256m"
+    },
+    "kafka-connect": {
+      "HEAP_OPTS": "-Xms256M -Xmx768M"
+    },
+    "kong": {
+      "KONG_NGINX_WORKER_PROCESSES": "1"
+    }
   },
   "port_base": 30000,
   "port_step": 100,
-  "max_slots": 20
+  "max_slots": 20,
+  "memory": {
+    "default": "512m",
+    "kafka": "1g",
+    "kafka-connect": "1g"
+  },
+  "ready": {
+    "user-service": ["USER_SERVICE", "/readyz"],
+    "event-service": ["EVENT_SERVICE", "/readyz"],
+    "booking-service": ["BOOKING_SERVICE", "/readyz"],
+    "product-service": ["PRODUCT_SERVICE", "/readyz"],
+    "analytics-service": ["ANALYTICS_SERVICE", "/readyz"],
+    "web": ["WEB", "/"]
+  }
 }

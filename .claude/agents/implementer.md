@@ -80,10 +80,11 @@ python3 scripts/ticket-env.py up <env id> --services <list>
 eval "$(python3 scripts/ticket-env.py env <env id>)"
 ```
 
-Run `up` again after each commit you want to check (it rebuilds only what changed). Add a service
-with `add` when a check shows you need it and say why in the PR. Leave the environment running when
-you return: the verifier reuses it and the orchestrator removes it after the merge. If `up` is
-refused at the cap, the runtime checks are `skipped` with that reason, never `pass`. Never touch
+Run `up` again after each change you want to check (it rebuilds only what changed), with `--fresh`
+after editing a migration that already ran there. Add a service with `add` when a check shows you
+need it and say why in the PR. `stop` the environment before you return: that frees its memory and
+its place under the cap, and a fix round resumes it with `up`. If `up` is refused at the cap, the
+runtime checks are `skipped` with that reason, never `pass`. Never touch
 another environment or the default `docker compose` stack.
 
 A Docker tier with Docker down is "skipped", never

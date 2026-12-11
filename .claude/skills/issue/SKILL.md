@@ -136,8 +136,8 @@ triage risk and this result. Put the result in the PR's Risk section and label t
   places most worth a look, and stop. The PR's `Closes #<n>` closes the issue when the user merges.
 
 Remove `.claude/worktrees/review-issue-<n>`. Then `python3 scripts/ticket-env.py down issue-<n>`
-once the PR is merged, or `stop issue-<n>` when it is handed to the user (the data stays for their
-review; `start` resumes it, and `gc` removes it after the branch is deleted).
+once the PR is merged, or `stop issue-<n>` when it is handed to the user: it needs no worktree, `start issue-<n>` resumes it
+with its data for their review, and `gc` removes it once the branch is gone from origin.
 
 ## 7. Escalate
 

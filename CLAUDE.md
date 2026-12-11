@@ -476,23 +476,25 @@ Labels come from `scripts/setup-labels.sh`. The building-block skills below stil
 
 Every ticket (an epic task, an epic's integration, an issue) that needs a running stack gets its
 own environment from `scripts/ticket-env.py` (the `ticket-env` skill): a separate Compose project
-`tkt-<env>` generated from `docker-compose.yml` and built from the ticket's worktree, with its own
-Postgres per service, Kafka, JWT key pair, admin id (in every `*_ADMIN_USER_IDS`) and host ports
-(slot `n` adds `30000 + 100·n`). It holds only the dependency closure of the services the ticket
-names (`scripts/ticket-env.json`: `booking` brings `event`, `product` brings `booking`, `web`
-brings `user` and `event`; Kafka Connect only with an outbox publisher; Kong unless
-`--no-gateway`; monitoring and Redis only on request), and `add` / `remove` change that set later.
-Images are tagged by a hash of their build context, so a service the ticket did not change is
-built once and shared.
+`tkt-<env>` rendered from `docker-compose.yml` and built from the ticket's worktree, with its own
+Postgres per service, Kafka, JWT key pair, admin id (in every `*_ADMIN_USER_IDS`), host ports
+(slot `n` adds `30000 + 100·n`), memory limits and a copy of the mounted config. It holds only the
+dependency closure of the services the ticket names (`scripts/ticket-env.json`: `booking` brings
+`event`, `product` brings `booking`, `web` brings `user` and `event`; Kafka Connect only with an
+outbox publisher; monitoring and Redis only on request); `add` / `remove` change that set later.
+State lives in the main checkout's git-ignored `.ticket-envs/`.
 
+- **A new service, port, connector or mount in `docker-compose.yml` goes into
+  `scripts/ticket-env.json` in the same PR.** The tool refuses to render anything that would be
+  shared with the host or another ticket, and `scripts/test_ticket_env.py` (CI: `ticket-env.yml`)
+  checks every selection.
 - Ids: `<epic-id>-t<k>`, `<epic-id>-epic`, `issue-<n>`. The spec names the services: an
   `Environment` line per task in `tasks.md`, and in the triage and plan comments of an issue.
-- Lifecycle: the implementer runs `up` when a runtime check needs it, the verifier reuses it,
-  the orchestrator runs `down` after the merge, `stop` (data kept) on `needs-human` or a hand-over,
-  and `gc` before each wave or run (upstream branch deleted, or idle past 24 h; it also removes
-  `ticket-env/*` images no environment uses). Compose's own `--wait` is not used: it fails on
-  one-shot containers nothing depends on, so the tool waits on health and exit codes itself.
-- At most `TICKET_ENV_MAX` (default 3, the implementer cap) exist at once. An agent touches only
+- Lifecycle: the implementer runs `up` when a runtime check needs it and `stop` when done; the
+  verifier runs `up --fresh`, so it proves the change on clean data; the orchestrator runs `down`
+  after the merge and leaves it stopped, data kept, on `needs-human` or a hand-over. `gc` before each
+  wave or run stops idle ones and removes those whose branch is gone from origin.
+- At most `TICKET_ENV_MAX` (default 3, the implementer cap) run at once. An agent touches only
   its own environment, never another ticket's or the user's default `docker compose` stack.
 - Unit, contract, integration and component tiers need no environment (Testcontainers already
   isolates them); the e2e tier, sagas across services, requests through Kong and the web

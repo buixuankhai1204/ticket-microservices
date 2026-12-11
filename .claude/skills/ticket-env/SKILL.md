@@ -11,9 +11,16 @@ worktree, so parallel tickets never share ports, data or images they changed.
 
 | Isolated per environment | Shared on purpose |
 |---|---|
-| Compose project `tkt-<env>`: containers, network, every named volume (one Postgres per service, Kafka log, JWT keys) | images of services the ticket did not change (tagged by a hash of the build context) |
-| host ports: slot `n` adds `30000 + 100·n` to every `*_HOST_PORT` | the Docker daemon, the build cache |
-| a fresh admin UUID in every `*_ADMIN_USER_IDS`, a private key copy for signing test tokens | |
+| Compose project `tkt-<env>`: containers, network, volumes (one Postgres per service, the JWT key pair); Kafka's log lives in its container | images, tagged by a hash of the build context, so a service no ticket changed is built once |
+| host ports, all on 127.0.0.1: slot `n` adds `30000 + 100·n` | the Docker daemon, its kernel and build cache |
+| a memory limit per container (`memory` in `scripts/ticket-env.json`) | CPU |
+| mounted config (`kong/`, `debezium/`, …), copied into the environment | |
+| a fresh admin UUID in every `*_ADMIN_USER_IDS`; the root `.env` and your shell's variables are not read | |
+
+The tool refuses to start an environment whose compose file would break this (a port missing from
+`scripts/ticket-env.json`, a `container_name`, an external volume or network, a host mount). If
+you add a service, port or mount to `docker-compose.yml`, add it to the manifest in the same PR;
+`python3 -B scripts/test_ticket_env.py` checks every selection, and CI runs it.
 
 ## Environment ids
 
@@ -30,15 +37,16 @@ Run from your worktree (the environment builds that checkout):
 
 ```bash
 python3 scripts/ticket-env.py plan --services booking            # what would start, starts nothing
-python3 scripts/ticket-env.py up <env> --services booking,user   # create, or update to the current code
-eval "$(python3 scripts/ticket-env.py env <env> --for booking)"  # ports, URLs, admin id, key, TEST_*
+python3 scripts/ticket-env.py up <env> --services booking,user   # create, or bring to the current code
+python3 scripts/ticket-env.py up <env> --fresh                   # the same, from empty databases
+eval "$(python3 scripts/ticket-env.py env <env>)"                # gateway URL, ports, admin id, key
 python3 scripts/ticket-env.py add <env> analytics                # start one more service and its database
-python3 scripts/ticket-env.py remove <env> analytics             # stop it, delete its database volume
-python3 scripts/ticket-env.py stop <env>                         # free CPU and memory, keep the data
-python3 scripts/ticket-env.py start <env>
+python3 scripts/ticket-env.py remove <env> analytics             # stop it and delete its data
+python3 scripts/ticket-env.py stop <env>                         # free CPU, memory and the cap; keep data
+python3 scripts/ticket-env.py start <env>                        # resume, even if the worktree is gone
 python3 scripts/ticket-env.py down <env>                         # delete it with its data
 python3 scripts/ticket-env.py ls
-python3 scripts/ticket-env.py gc [--ttl 24h] [--dry-run]         # drop envs whose upstream is gone or idle, and unused images
+python3 scripts/ticket-env.py gc [--dry-run]                     # see Lifecycle
 ```
 
 - Services: `user`, `event`, `booking`, `product`, `analytics`, `web`. Their flow dependencies are
@@ -47,22 +55,34 @@ python3 scripts/ticket-env.py gc [--ttl 24h] [--dry-run]         # drop envs who
   Connect and Debezium only when a selected service publishes through the outbox; Kong unless
   `--no-gateway` (a route to a service that is not running answers 503). `--with monitoring` adds
   Prometheus and Grafana, `--with redis` adds Redis.
-- `up` is idempotent: run it again after a new commit and only the images whose build context
-  changed are rebuilt and recreated. It waits until every container is healthy or finished.
+- `up` is idempotent and only ever adds services; `remove` is the one way to drop one. It returns
+  when every container is healthy, every service answers `/readyz` and every outbox connector is
+  `RUNNING`, and fails with the logs otherwise.
 - The data is created by the services' own migrations. Seed what a test needs through the API,
   as the env admin (`E2E_ADMIN_USER_ID`, tokens signed with `E2E_JWT_PRIVATE_KEY_FILE`).
-- `env` prints `E2E_BASE_URL` (Kong), every published `*_HOST_PORT`, `TEST_KAFKA_BROKERS`,
-  `TEST_DATABASE_URL_<SERVICE>`, the e2e admin ids and the key file. `--for <service>` also sets
-  `TEST_DATABASE_URL`, which `scripts/run-tests.sh` reuses.
-- At most `TICKET_ENV_MAX` environments exist at once (default 3, the same as the implementer
-  cap). If `up` refuses, report it; do not remove someone else's environment to make room.
+- After editing a migration that already ran in the environment, use `--fresh`: a changed file
+  no longer matches what the database recorded.
+- `docker compose -f "$TICKET_ENV_COMPOSE_FILE" logs <service>` reads its logs. Do not run plain
+  `docker compose` commands from a checkout: those are the user's stack.
+
+## Lifecycle
+
+| Who | Does |
+|---|---|
+| implementer | `up`, checks, `stop` before returning |
+| verifier | `up --fresh`, checks, `stop` |
+| orchestrator | `down` after the merge; leaves it stopped for a person on `needs-human` or a hand-over |
+| `gc`, before each wave or run | stops one idle for 24 h (`--stop-after`); removes one whose branch is gone from origin, or that sat stopped for 14 days (`--keep`), and images unused that long |
+
+At most `TICKET_ENV_MAX` environments run at once (default 3, the same as the implementer cap);
+stopped ones do not count. If `up` refuses, report it; do not stop someone else's to make room.
 
 ## Which checks need one
 
 | Check | Environment |
 |---|---|
 | unit, contract | none |
-| integration, component | none needed: they start their own Testcontainers; use the env's database with `env --for <svc>` only when Docker is short on memory |
+| integration, component | none needed: they start their own Testcontainers. `env <env> --for <service>` points them at the environment's Postgres and Kafka instead; use it only when Docker is short on memory |
 | e2e tier (`scripts/run-tests.sh e2e <svc>`) | yes, with `eval "$(… env <env>)"` |
 | a saga across services, a manual curl through Kong | yes |
 | web Playwright flow | yes, `web` selected; run `npx playwright test` with `E2E_BASE_URL` from `env` |

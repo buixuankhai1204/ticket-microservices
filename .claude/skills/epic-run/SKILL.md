@@ -98,12 +98,13 @@ Env: <id>-t<k>    services: <Environment line, or none>
 Return the JSON status block your instructions define.
 ```
 
-Each task runs in its own isolated environment (the `ticket-env` skill): its own Compose project,
+Each task has its own isolated environment (the `ticket-env` skill): its own Compose project,
 databases, Kafka, keys and ports, holding only the services its Environment line names. The
-implementer creates it from its worktree when a runtime check needs it; up to three run at once,
-the same cap as implementers (`TICKET_ENV_MAX`). Before starting a wave, and on every resume, run
-`python3 scripts/ticket-env.py gc` from the repository root so environments of merged or deleted
-branches free their resources.
+implementer starts it when a runtime check needs it and stops it before returning; the verifier
+restarts it from clean data. At most three run at once, the same cap as implementers
+(`TICKET_ENV_MAX`). Before starting a wave, and on every resume, run
+`python3 scripts/ticket-env.py gc` from the repository root: it stops idle environments and
+removes those whose branch is gone from origin.
 
 Label the task issue `status: in-progress`. Keep each implementer's agent id: fix rounds go back
 to the same agent with SendMessage.
@@ -163,7 +164,7 @@ git worktree remove --force .claude/worktrees/review-<id>-T<k>
 python3 scripts/ticket-env.py down <id>-t<k>
 ```
 
-(`down` is a no-op error when the task never created an environment; ignore it.)
+(`down` does nothing when the task never created an environment.)
 
 Then start whatever became ready (§3). Later branches catch up by merging `origin/epic/<id>`,
 never by rebasing.

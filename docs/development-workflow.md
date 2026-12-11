@@ -218,38 +218,46 @@ sequenceDiagram
     autonumber
     participant O as Claude, orchestrator
     participant I as implementer, own worktree
-    participant V as verifier
+    participant V as verifier, review worktree
     participant T as ticket-env.py
-    participant D as Docker, project tkt-env
+    participant D as Docker, project tkt-373-t4
 
-    O->>T: gc, free environments of deleted branches and idle ones
+    O->>T: gc, stop idle environments, remove those whose branch is gone
     O->>I: build T4, Env 373-t4, services booking
     I->>T: up 373-t4 with booking
-    T->>T: closure booking and event, slot 1, ports plus 30100, fresh admin id
-    T->>D: compose up only those containers, wait until healthy
-    I->>T: env 373-t4, URLs, ports, admin id, key file
-    I->>D: e2e and saga checks through this env's Kong
+    T->>T: add event, take slot 1, copy mounted config, check nothing is shared
+    T->>D: build missing images, start only those containers
+    T->>D: wait for health, readiness and running connectors
+    I->>D: runtime checks through this environment's Kong
     opt a check needs one more service
         I->>T: add 373-t4 user
-        T->>D: start user-service and its database only
+        T->>D: start user-service, its database and its connector
     end
+    I->>T: stop 373-t4, free memory and its place under the cap
     O->>V: check the PR head in Env 373-t4
-    V->>T: up 373-t4 from the review worktree, rebuild what changed
-    V->>D: runtime checks
+    V->>T: up 373-t4 fresh
+    T->>D: delete the data, start again from the PR head
+    V->>D: runtime checks on clean data
+    V->>T: stop 373-t4
     alt task merged
         O->>T: down 373-t4, containers and data removed
     else needs a person
-        O->>T: stop 373-t4, data kept for the person
+        O->>O: leave it stopped, start 373-t4 resumes it with its data
     end
 ```
 
 | Property | How |
 |---|---|
-| Parallel | one Compose project per ticket (`tkt-<env>`); host ports from a slot (`30000 + 100·n`, checked free before use); a lock file so two `up` calls never take the same slot |
-| Isolated, dedicated data | Compose scopes containers, the network and every named volume by project: each ticket has its own Postgres per service, Kafka log and JWT key pair, plus a fresh admin UUID in every `*_ADMIN_USER_IDS`; the root `.env` is not read |
-| Only what is needed | the services the ticket names plus the flow dependencies in `scripts/ticket-env.json`; Debezium only with an outbox publisher; monitoring and Redis only on request; `add` / `remove` change the set later and `remove` deletes the dropped database volume |
-| Cheap | images are tagged by a hash of their build context, so services a ticket did not change are built once and shared; Kafka and Connect run with smaller heaps; `stop` frees CPU and memory but keeps the data; `gc` removes environments whose upstream branch is gone or that sat idle past 24 h, then the images none of the rest use; after `add`/`remove` Kong is restarted so it does not cache a failed lookup |
-| Bounded | `TICKET_ENV_MAX` (default 3, the implementer cap) |
+| Parallel | one Compose project per ticket (`tkt-<env>`); host ports from a slot (`30000 + 100·n`, checked free before use); file locks so two commands never take one slot or change one environment together |
+| Isolated, dedicated data | own containers, network, Postgres per service, Kafka and JWT key pair, plus a fresh admin UUID in every `*_ADMIN_USER_IDS`. The root `.env` and the caller's shell variables are not read. A compose file that would share a port, volume, network or host path is refused |
+| Self-contained | mounted config is copied into the environment, so a config change is picked up by the next `up` and a stopped environment still starts after its worktree is removed |
+| Ready means ready | `up` returns when containers are healthy, services answer `/readyz` and every outbox connector is `RUNNING` |
+| Only what is needed | the services the ticket names plus the flow dependencies in `scripts/ticket-env.json`; Debezium only with an outbox publisher; monitoring and Redis only on request; `add` / `remove` change the set later, and `remove` deletes the dropped database and resets its connector |
+| Cheap | images are tagged by a hash of their build context, so services no ticket changed are built once and shared; one Kong worker and smaller Kafka heaps; a memory limit per container; `stop` frees everything but the disk |
+| Bounded | `TICKET_ENV_MAX` running at once (default 3, the implementer cap); `gc` stops an environment idle for 24 h and removes one whose branch is gone, or that sat stopped for 14 days |
+
+These are containers, not virtual machines: tickets share Docker's kernel and CPU. That is the right
+trade for our own code on one laptop; running untrusted code would need a VM per ticket.
 
 Where the services come from: each task in `tasks.md` has an `Environment:` line, and an issue's
 triage and plan comments have one. Unit, contract, integration and component tests need none
