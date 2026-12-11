@@ -6,6 +6,7 @@ use crate::platform::port::{BookingRepository, Transactor};
 pub struct BookingHealth {
     pub oversold_seats: i64,
     pub stuck_pending: i64,
+    pub open_for_cancelled_events: i64,
 }
 
 pub struct ReportBookingHealthUseCase {
@@ -40,11 +41,16 @@ impl ReportBookingHealthUseCase {
             .booking_repository
             .count_stuck(&mut tx, self.stuck_after_secs, self.hold_grace_secs)
             .await?;
+        let open_for_cancelled_events = self
+            .booking_repository
+            .count_open_bookings_of_closed_events(&mut tx)
+            .await?;
         tx.commit().await?;
 
         Ok(BookingHealth {
             oversold_seats,
             stuck_pending,
+            open_for_cancelled_events,
         })
     }
 }

@@ -34,6 +34,21 @@ macro_rules! select_bookings {
     };
 }
 
+fn decode_claimed(row: Option<BookingRow>) -> Result<Option<Booking>, BookingError> {
+    row.map(|row| {
+        let booking_id = row.id;
+        Booking::try_from(row).map_err(|err| BookingError::UnreadableBooking {
+            booking_id,
+            reason: err.to_string(),
+        })
+    })
+    .transpose()
+}
+
+fn event_closure_lock_key(event_id: Uuid) -> String {
+    format!("event-closure:{event_id}")
+}
+
 #[derive(sqlx::FromRow)]
 struct BookingRow {
     id: Uuid,
@@ -254,34 +269,38 @@ impl BookingRepository for PostgresBookingRepository {
         &self,
         tx: &mut Tx,
         older_than_secs: i64,
+        excluded: &[Uuid],
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, BookingRow>(
-            select_bookings!("WHERE status = 'pending' AND created_at < now() - make_interval(secs => $1) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1"),
+            select_bookings!("WHERE status = 'pending' AND created_at < now() - make_interval(secs => $1) AND reap_quarantined_at IS NULL AND id <> ALL($2) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1"),
         )
         .bind(older_than_secs as f64)
+        .bind(excluded.to_vec())
         .fetch_optional(&mut *conn)
         .await
         .map_err(database_error)?;
 
-        row.map(Booking::try_from).transpose()
+        decode_claimed(row)
     }
 
     async fn claim_oldest_expired_hold(
         &self,
         tx: &mut Tx,
         now: DateTime<Utc>,
+        excluded: &[Uuid],
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
         let row = sqlx::query_as::<_, BookingRow>(
-            select_bookings!("WHERE status = 'held' AND hold_expires_at <= $1 ORDER BY hold_expires_at FOR UPDATE SKIP LOCKED LIMIT 1"),
+            select_bookings!("WHERE status = 'held' AND reap_quarantined_at IS NULL AND hold_expires_at <= $1 AND id <> ALL($2) ORDER BY hold_expires_at FOR UPDATE SKIP LOCKED LIMIT 1"),
         )
         .bind(now)
+        .bind(excluded.to_vec())
         .fetch_optional(&mut *conn)
         .await
         .map_err(database_error)?;
 
-        row.map(Booking::try_from).transpose()
+        decode_claimed(row)
     }
 
     async fn count_oversold_seats(&self, tx: &mut Tx) -> Result<i64, BookingError> {
@@ -522,6 +541,11 @@ impl BookingRepository for PostgresBookingRepository {
         closed_at: DateTime<Utc>,
     ) -> Result<(), BookingError> {
         let conn = tx.conn();
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(event_closure_lock_key(event_id))
+            .execute(&mut *conn)
+            .await
+            .map_err(database_error)?;
         sqlx::query(
             "INSERT INTO event_closures (event_id, reason, closed_at) VALUES ($1, $2, $3) \
              ON CONFLICT (event_id) DO NOTHING",
@@ -534,5 +558,74 @@ impl BookingRepository for PostgresBookingRepository {
         .map_err(database_error)?;
 
         Ok(())
+    }
+
+    async fn lock_event_closures_shared(
+        &self,
+        tx: &mut Tx,
+        event_id: Uuid,
+    ) -> Result<(), BookingError> {
+        let conn = tx.conn();
+        sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))")
+            .bind(event_closure_lock_key(event_id))
+            .execute(&mut *conn)
+            .await
+            .map_err(database_error)?;
+
+        Ok(())
+    }
+
+    async fn is_event_closed(&self, tx: &mut Tx, event_id: Uuid) -> Result<bool, BookingError> {
+        let conn = tx.conn();
+        sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM event_closures WHERE event_id = $1)",
+        )
+        .bind(event_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(database_error)
+    }
+
+    async fn claim_open_booking_of_closed_event(
+        &self,
+        tx: &mut Tx,
+        excluded: &[Uuid],
+    ) -> Result<Option<Booking>, BookingError> {
+        let conn = tx.conn();
+        let row = sqlx::query_as::<_, BookingRow>(select_bookings!(
+            "JOIN event_closures USING (event_id) \
+             WHERE status IN ('pending', 'held', 'confirmed') AND reap_quarantined_at IS NULL \
+             AND bookings.id <> ALL($1) \
+             ORDER BY created_at, id \
+             FOR UPDATE OF bookings SKIP LOCKED LIMIT 1"
+        ))
+        .bind(excluded.to_vec())
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(database_error)?;
+
+        decode_claimed(row)
+    }
+
+    async fn quarantine_booking(&self, tx: &mut Tx, booking_id: Uuid) -> Result<(), BookingError> {
+        let conn = tx.conn();
+        sqlx::query("UPDATE bookings SET reap_quarantined_at = now() WHERE id = $1 AND reap_quarantined_at IS NULL")
+            .bind(booking_id)
+            .execute(&mut *conn)
+            .await
+            .map_err(database_error)?;
+
+        Ok(())
+    }
+
+    async fn count_open_bookings_of_closed_events(&self, tx: &mut Tx) -> Result<i64, BookingError> {
+        let conn = tx.conn();
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM bookings JOIN event_closures USING (event_id) \
+             WHERE status IN ('pending', 'held', 'confirmed')",
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(database_error)
     }
 }

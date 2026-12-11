@@ -1,3 +1,5 @@
+use uuid::Uuid;
+
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -18,6 +20,8 @@ pub enum BookingError {
     NotAwaitingConfirmation,
     #[error("the seat hold has expired")]
     HoldExpired,
+    #[error("event cancelled")]
+    EventCancelled,
     #[error("invalid stars")]
     InvalidStars,
     #[error("booking is not held")]
@@ -42,6 +46,8 @@ pub enum BookingError {
     InvalidDiscountStatus(String),
     #[error("a stored discount has no request id or stars")]
     IncompleteDiscount,
+    #[error("booking {booking_id} cannot be read: {reason}")]
+    UnreadableBooking { booking_id: Uuid, reason: String },
     /// `sqlstate` is the Postgres error code when the failure came from the
     /// database (`None` for a non-database repository failure, e.g. a
     /// pool-acquire timeout). Kept alongside the message so the Kafka consumer
