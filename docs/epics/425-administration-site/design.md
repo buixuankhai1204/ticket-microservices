@@ -228,12 +228,12 @@ sequenceDiagram
     participant PS as product-service
     participant AS as analytics-service
 
-    loop every BOOKING_REAPER_INTERVAL, within the shared per-tick cap, after stale pending and expired holds
+    loop every BOOKING_REAPER_INTERVAL, within the per-tick cap of 100 (20 are reserved for closed events, the rest go to stale pending and expired holds)
         BS->>BDB: txn: claim one pending, held or confirmed booking of a closed event FOR UPDATE OF bookings SKIP LOCKED → cancelled, reason event_cancelled + outbox(BookingCancelled)
         BS->>K: BookingCancelled (booking.events, key=booking_id)
     end
     K->>ES: BookingCancelled
-    ES->>ES: release the seats, a finalized reservation too for event_cancelled and admin_cancelled (new)
+    ES->>ES: release the seats, a finalized reservation too for event_cancelled and admin_cancelled
     K->>US: BookingCancelled
     US->>US: return redeemed stars, revoke earned stars (existing)
     K->>PS: BookingCancelled
@@ -253,14 +253,15 @@ sequenceDiagram
     participant ES as event-service
     participant EDB as event DB
 
-    Note over ES,EDB: a reservation holds SELECT events FOR KEY SHARE and the cancel locks FOR UPDATE first, so a reservation either commits before the cancel or sees cancelled
+    Note over ES,EDB: a reservation holds SELECT events FOR KEY SHARE and the cancel locks FOR UPDATE first, so a reservation either commits before the cancel or sees cancelled (planned: T6)
+    Note over BS,BDB: a create or confirm and the closure write take a per-event advisory lock in turn, so each commits before the closure is recorded (the drain then cancels it, D7) or sees the closure and is refused
     alt the booking was created before the closure was recorded
         BS->>BDB: txn: the reaper claims it like any open booking of a closed event (D7)
     else the buyer creates a booking after the closure
         C->>BS: POST /api/v1/bookings {ticketed_event_id, seat_ids}
         BS->>BDB: txn: event_closures has the event
         BS-->>C: 409 Conflict {error: event cancelled}
-    else the buyer confirms a held booking after the closure
+    else the buyer confirms a booking (held, confirmed or cancelled) after the closure
         C->>BS: POST /api/v1/bookings/{id}/confirm
         BS->>BDB: txn: SELECT bookings FOR UPDATE by owner, event_closures has the event
         BS-->>C: 409 Conflict {error: event cancelled}
@@ -606,9 +607,9 @@ Consumers of `EventCancelled`: `booking-service-EventCancelled` (closures and th
   booking is compensated by the existing `BookingCancelled` consumers: seats released, stars
   returned and revoked, add-on orders cancelled with stock returned.
 - **Stuck-saga policy:** the gauge `bookings_open_for_cancelled_events` counts open bookings of
-  closed events. The reaper drains about 200 a minute (A7). The alert fires when the gauge is above
-  zero and no lower than it was 15 minutes earlier, so a slow but healthy drain does not page. The
-  admin event page shows the count (`open_bookings`).
+  closed events. The reaper drains at least 40 a minute (A7). The alert fires when the gauge has been
+  above zero for the whole last 15 minutes and has not dropped over them, so a slow but healthy drain
+  does not page. The admin event page shows the count (`open_bookings`).
 - **Infra delta:** topic `event.events` (3 partitions) and `event.events.dlq` (1) in `kafka-init`,
   added by the consumer task (T8) so the topic exists before the publisher (T6) merges; no new
   connector (event-service's outbox connector routes by `aggregate_type`); no change to

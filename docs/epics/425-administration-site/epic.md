@@ -2,12 +2,12 @@
 id: 425-administration-site
 title: Administration site
 issue: 425
-status: running
+status: in-review
 merge_policy: auto
 services: [event-service, booking-service, user-service, web]
-approved_by: buixuankhai1204
-approved_at: 2026-12-11T08:10:46Z
-approved_spec_sha: a46bd609035c9969c566c4c5d313da59d1c359f1
+approved_by:
+approved_at:
+approved_spec_sha:
 ---
 
 # Administration site
@@ -182,9 +182,9 @@ Defaults taken without asking. The reviewer can overturn any of them.
 - A6: A cancelled event stays readable by its id so buyers holding a link see it is cancelled; it
   leaves the public list.
 - A7: Bookings of a cancelled event are cancelled by booking-service's existing reaper, one per
-  transaction, not all at once in the consumer. The reaper's cap of 100 per 30 s tick is shared with
-  stale pending bookings and expired holds, so it drains about 200 bookings a minute: 3,000 in about
-  15 minutes, 12,000 in an hour.
+  transaction, not all at once in the consumer. The reaper's cap of 100 per 30 s tick reserves 20 for
+  closed events, so the drain runs at least 40 bookings a minute whatever else is queued (3,000 in
+  about 75 minutes, 12,000 in about 5 hours), and up to 200 a minute when no other work competes.
 - A8: Check-in is per booking (every seat of the booking at once) and does not check the event's
   date: the door decides when to open.
 - A9: The admin bookings list shows the customer as a user id; the booking panel loads the email

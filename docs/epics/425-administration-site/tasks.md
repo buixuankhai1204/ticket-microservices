@@ -223,9 +223,9 @@ flowchart LR
 - **Files:** `services/booking-service/src/domain/entities.rs`, `src/platform/port.rs`, `src/usecase/{reap_pending_bookings,create_booking,confirm_booking,report_booking_health}.rs`, `src/adapter/repository/postgres.rs`, `src/adapter/health_reporter.rs`, `src/adapter/http/handlers.rs`, `tests/component_in_process.rs`, `monitoring/grafana/provisioning/` (panel and alert), `docs/sagas/event-cancellation.md` (the drain), `CLAUDE.md` (gauge list, alert count)
 - **Done when:**
   - [ ] `cancel_for_event(now)` cancels a pending, held or confirmed booking with `event_cancelled`
-  - [ ] the reaper's third claim takes one open booking of a closed event `FOR UPDATE OF bookings SKIP LOCKED`, after stale pending and expired holds, within the existing cap, and writes `BookingCancelled` in the same transaction
-  - [ ] create and confirm answer `409 event cancelled` for a closed event, checked inside their transaction
-  - [ ] gauge `bookings_open_for_cancelled_events`, its panel, and an alert when it is above zero and not lower than 15 minutes earlier
+  - [ ] the reaper's third claim takes one open booking of a closed event `FOR UPDATE OF bookings SKIP LOCKED` in a slice of the per-tick cap of 100 reserved for closed events (20 per tick), so stale pending and expired holds cannot starve it, and writes `BookingCancelled` in the same transaction; the claim is ordered by `created_at`
+  - [ ] create and confirm answer `409 event cancelled` for a closed event (confirm refuses held, confirmed and cancelled bookings alike), checked inside their transaction under the per-event advisory lock that the closure write also takes
+  - [ ] gauge `bookings_open_for_cancelled_events`, its panel, and an alert that fires when it has been above zero for the whole last 15 minutes and has not dropped over them (`min_over_time(…[15m]) > 0 and … >= … offset 15m`)
   - [ ] unit: reaper order and cap; component (in-process): three bookings in three states end cancelled with three events in `outbox_tap`, create and confirm `409` after a closure
 - **Verify:** `scripts/run-tests.sh unit booking`, `scripts/run-tests.sh component booking`, `cargo build && cargo clippy -- -D warnings && cargo fmt --check`
 - **Environment:** none
@@ -467,3 +467,10 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
 - 2026-12-11, spec revised at the user's request: D14 draws the drain loop and the claim fence on
   result writes; D10.6 answers 404, as user-service already does; every task gained an
   Environment line (the per-ticket environment workflow, PR #460). Needs re-approval.
+- 2026-12-11, T9 decisions (review of #462, taken at the user's request: the recommended option
+  each time): (1) the alert fires only when the gauge has been above zero over the whole last
+  15 minutes and has not dropped; (2) closed events get 20 of the 100 per-tick cap every tick,
+  ordered by `created_at`, so stale work cannot starve the drain; (3) create and confirm take a
+  per-event advisory lock that the closure write also takes, so a confirm either commits before
+  the closure (and is cancelled by the drain) or is refused; (4) a confirm of any booking of a
+  closed event answers 409. D7, D8, A7 and the Done-when items above are updated to match.
