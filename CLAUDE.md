@@ -489,7 +489,9 @@ built once and shared.
   `Environment` line per task in `tasks.md`, and in the triage and plan comments of an issue.
 - Lifecycle: the implementer runs `up` when a runtime check needs it, the verifier reuses it,
   the orchestrator runs `down` after the merge, `stop` (data kept) on `needs-human` or a hand-over,
-  and `gc` before each wave or run (branch deleted on origin, or idle past 24 h).
+  and `gc` before each wave or run (upstream branch deleted, or idle past 24 h; it also removes
+  `ticket-env/*` images no environment uses). Compose's own `--wait` is not used: it fails on
+  one-shot containers nothing depends on, so the tool waits on health and exit codes itself.
 - At most `TICKET_ENV_MAX` (default 3, the implementer cap) exist at once. An agent touches only
   its own environment, never another ticket's or the user's default `docker compose` stack.
 - Unit, contract, integration and component tiers need no environment (Testcontainers already

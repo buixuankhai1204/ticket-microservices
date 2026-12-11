@@ -248,7 +248,7 @@ sequenceDiagram
 | Parallel | one Compose project per ticket (`tkt-<env>`); host ports from a slot (`30000 + 100·n`, checked free before use); a lock file so two `up` calls never take the same slot |
 | Isolated, dedicated data | Compose scopes containers, the network and every named volume by project: each ticket has its own Postgres per service, Kafka log and JWT key pair, plus a fresh admin UUID in every `*_ADMIN_USER_IDS`; the root `.env` is not read |
 | Only what is needed | the services the ticket names plus the flow dependencies in `scripts/ticket-env.json`; Debezium only with an outbox publisher; monitoring and Redis only on request; `add` / `remove` change the set later and `remove` deletes the dropped database volume |
-| Cheap | images are tagged by a hash of their build context, so services a ticket did not change are built once and shared; Kafka and Connect run with smaller heaps; `stop` frees CPU and memory but keeps the data; `gc` removes environments whose branch is gone or that sat idle past 24 h |
+| Cheap | images are tagged by a hash of their build context, so services a ticket did not change are built once and shared; Kafka and Connect run with smaller heaps; `stop` frees CPU and memory but keeps the data; `gc` removes environments whose upstream branch is gone or that sat idle past 24 h, then the images none of the rest use; after `add`/`remove` Kong is restarted so it does not cache a failed lookup |
 | Bounded | `TICKET_ENV_MAX` (default 3, the implementer cap) |
 
 Where the services come from: each task in `tasks.md` has an `Environment:` line, and an issue's

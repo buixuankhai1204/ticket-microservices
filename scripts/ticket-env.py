@@ -251,8 +251,11 @@ def compose(state, *args, check=True, capture=False):
 def apply(root, state, old_cfg=None):
     cfg = render(state)
     compose_file(state).write_text(json.dumps(cfg, indent=2) + "\n")
-    timeout = os.environ.get("TICKET_ENV_WAIT", "900")
-    compose(state, "up", "-d", "--remove-orphans", "--wait", "--wait-timeout", timeout)
+    compose(state, "up", "-d", "--remove-orphans")
+    gateway = MANIFEST["gateway"]
+    if old_cfg and gateway in cfg["services"] and set(old_cfg["services"]) != set(cfg["services"]):
+        compose(state, "restart", gateway)
+    wait_ready(state, cfg)
     if old_cfg:
         gone = set(old_cfg.get("volumes", {})) - set(cfg["volumes"])
         for v in gone:
@@ -262,6 +265,46 @@ def apply(root, state, old_cfg=None):
     state["status"] = "running"
     save_state(root, state)
     print_summary(state, cfg)
+
+
+def container_states(state):
+    r = compose(state, "ps", "-a", "--format", "json", check=False, capture=True)
+    rows = []
+    for line in r.stdout.splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            rows.extend(json.loads(line))
+        elif line:
+            rows.append(json.loads(line))
+    return {row["Service"]: row for row in rows}
+
+
+def wait_ready(state, cfg):
+    deadline = time.time() + int(os.environ.get("TICKET_ENV_WAIT", "900"))
+    while True:
+        rows = container_states(state)
+        pending, failed = [], []
+        for name, svc in cfg["services"].items():
+            row = rows.get(name)
+            one_shot = svc.get("restart") == "no"
+            if row is None:
+                pending.append(name)
+            elif row["State"] == "exited":
+                if not (one_shot and row.get("ExitCode") == 0):
+                    failed.append(f"{name} exited with {row.get('ExitCode')}")
+            elif row.get("Health") == "unhealthy":
+                failed.append(f"{name} is unhealthy")
+            elif row["State"] != "running" or row.get("Health") not in ("", "healthy") or one_shot:
+                pending.append(name)
+        if failed:
+            for name in [f.split()[0] for f in failed]:
+                compose(state, "logs", "--no-color", "--tail", "30", name, check=False)
+            die(f"{state['id']}: {'; '.join(failed)}")
+        if not pending:
+            return
+        if time.time() > deadline:
+            die(f"{state['id']}: timed out waiting for {', '.join(sorted(pending))}")
+        time.sleep(3)
 
 
 def copy_private_key(state, cfg):
@@ -414,7 +457,7 @@ def cmd_start(a):
     root = state_root()
     state = load_state(root, a.id)
     compose(state, "start")
-    compose(state, "up", "-d", "--wait", "--wait-timeout", os.environ.get("TICKET_ENV_WAIT", "900"))
+    wait_ready(state, current_cfg(state))
     state["status"] = "running"
     save_state(root, state)
     print_summary(state, current_cfg(state))
@@ -472,12 +515,13 @@ def gone_reason(state, ttl):
         return "its checkout no longer exists"
     branch = state.get("branch", "")
     if branch and branch != "HEAD" and branch != "main":
-        r = subprocess.run(["git", "ls-remote", "--exit-code", "--heads", "origin", branch],
-                           cwd=checkout, capture_output=True)
-        tracked = subprocess.run(["git", "config", f"branch.{branch}.merge"],
-                                 cwd=checkout, capture_output=True).returncode == 0
-        if r.returncode == 2 and tracked:
-            return f"branch {branch} was deleted on origin"
+        remote = git(["config", f"branch.{branch}.remote"], checkout, check=False)
+        merge = git(["config", f"branch.{branch}.merge"], checkout, check=False)
+        if remote and merge:
+            r = subprocess.run(["git", "ls-remote", "--exit-code", remote, merge],
+                               cwd=checkout, capture_output=True)
+            if r.returncode == 2:
+                return f"its upstream {merge.removeprefix('refs/heads/')} is gone from {remote}"
     if age(state) > ttl:
         return f"idle for more than {ttl}"
     return None
@@ -493,6 +537,18 @@ def cmd_gc(a):
                 print(f"{s['id']}: {reason}")
                 if not a.dry_run:
                     down(root, s)
+        in_use = set()
+        for s in all_states(root):
+            cfg = current_cfg(s)
+            if cfg:
+                in_use.update(svc["image"] for svc in cfg["services"].values() if "image" in svc)
+        r = subprocess.run(["docker", "image", "ls", "--filter", "reference=ticket-env/*",
+                            "--format", "{{.Repository}}:{{.Tag}}"], capture_output=True, text=True)
+        stale = [i for i in r.stdout.split() if i not in in_use]
+        for image in stale:
+            print(f"image {image}: no environment uses it")
+        if stale and not a.dry_run:
+            subprocess.run(["docker", "image", "rm", *stale], capture_output=True)
 
 
 def main():

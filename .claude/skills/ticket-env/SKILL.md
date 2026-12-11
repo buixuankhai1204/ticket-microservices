@@ -38,7 +38,7 @@ python3 scripts/ticket-env.py stop <env>                         # free CPU and 
 python3 scripts/ticket-env.py start <env>
 python3 scripts/ticket-env.py down <env>                         # delete it with its data
 python3 scripts/ticket-env.py ls
-python3 scripts/ticket-env.py gc [--ttl 24h] [--dry-run]         # drop envs whose branch is gone or idle
+python3 scripts/ticket-env.py gc [--ttl 24h] [--dry-run]         # drop envs whose upstream is gone or idle, and unused images
 ```
 
 - Services: `user`, `event`, `booking`, `product`, `analytics`, `web`. Their flow dependencies are
