@@ -1,4 +1,5 @@
 use thiserror::Error;
+use uuid::Uuid;
 
 #[derive(Debug, Error)]
 pub enum BookingError {
@@ -44,6 +45,11 @@ pub enum BookingError {
     InvalidDiscountStatus(String),
     #[error("a stored discount has no request id or stars")]
     IncompleteDiscount,
+    #[error("reaper could not load booking {booking_id}: {source}")]
+    ReaperLoad {
+        booking_id: Uuid,
+        source: Box<BookingError>,
+    },
     /// `sqlstate` is the Postgres error code when the failure came from the
     /// database (`None` for a non-database repository failure, e.g. a
     /// pool-acquire timeout). Kept alongside the message so the Kafka consumer

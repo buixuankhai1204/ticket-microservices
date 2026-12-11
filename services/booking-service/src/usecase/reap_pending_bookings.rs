@@ -109,7 +109,18 @@ impl ReapPendingBookingsUseCase {
 
             let next = match self.claim_next(&mut tx, claim, &tick.failed).await {
                 Ok(next) => next,
-                Err(err) => return report_phase_error(claim, "claim", &err),
+                Err(err) => {
+                    if let BookingError::ReaperLoad { booking_id, .. } = &err {
+                        let booking_id = *booking_id;
+                        drop(tx);
+                        claimed += 1;
+                        tick.claimed += 1;
+                        self.quarantine_booking(claim, tick, booking_id, "load", &err)
+                            .await;
+                        continue;
+                    }
+                    return report_phase_error(claim, "claim", &err);
+                }
             };
 
             let Some((booking, reason)) = next else {
@@ -125,11 +136,15 @@ impl ReapPendingBookingsUseCase {
             match self.cancel(&mut tx, &booking, reason).await {
                 Ok(()) => match tx.commit().await {
                     Ok(()) => tick.reaped += 1,
-                    Err(err) => skip_booking(claim, tick, id, "transaction", &err),
+                    Err(err) => {
+                        self.quarantine_booking(claim, tick, id, "transaction", &err)
+                            .await;
+                    }
                 },
                 Err(err) => {
                     drop(tx);
-                    skip_booking(claim, tick, id, "stuck booking", &err);
+                    self.quarantine_booking(claim, tick, id, "stuck booking", &err)
+                        .await;
                 }
             }
         }
@@ -194,6 +209,31 @@ impl ReapPendingBookingsUseCase {
         }
     }
 
+    async fn quarantine_booking(
+        &self,
+        claim: Claim,
+        tick: &mut Tick,
+        booking_id: Uuid,
+        error_class: &'static str,
+        err: &BookingError,
+    ) {
+        report_failure(claim, error_class, Some(booking_id), err);
+        tick.failed.push(booking_id);
+
+        let result = async {
+            let mut tx = self.transactor.begin().await?;
+            self.booking_repository
+                .quarantine_for_reap(&mut tx, booking_id, Utc::now())
+                .await?;
+            tx.commit().await
+        }
+        .await;
+
+        if let Err(quarantine_error) = result {
+            report_failure(claim, "quarantine", Some(booking_id), &quarantine_error);
+        }
+    }
+
     pub async fn run(self, shutdown: CancellationToken, interval: Duration) {
         tracing::info!(
             interval_secs = interval.as_secs(),
@@ -218,17 +258,6 @@ impl ReapPendingBookingsUseCase {
             }
         }
     }
-}
-
-fn skip_booking(
-    claim: Claim,
-    tick: &mut Tick,
-    id: Uuid,
-    error_class: &'static str,
-    err: &BookingError,
-) {
-    report_failure(claim, error_class, Some(id), err);
-    tick.failed.push(id);
 }
 
 fn report_phase_error(claim: Claim, error_class: &'static str, err: &BookingError) {
@@ -624,6 +653,8 @@ mod tests {
         repo.expect_update_status()
             .withf(|_, b| b.failure_reason.as_deref() == Some(REASON_EVENT_CANCELLED))
             .returning(|_, _| Ok(()));
+        repo.expect_quarantine_for_reap()
+            .returning(|_, _, _| Ok(()));
         let j = journal.clone();
         repo.expect_write_outbox().returning(move |_, e| {
             let DomainEvent::BookingCancelled(c) = e else {
@@ -669,6 +700,8 @@ mod tests {
             rows.lock().unwrap().retain(|row| row.id != b.id);
             Ok(())
         });
+        repo.expect_quarantine_for_reap()
+            .returning(|_, _, _| Ok(()));
         repo.expect_write_outbox().returning(|_, _| Ok(()));
 
         let reaped = reaper(&Journal::default(), repo, 100, CLOSED_EVENT_SLOTS_PER_TICK)
@@ -732,6 +765,8 @@ mod tests {
             rows.lock().unwrap().retain(|row| row.id != b.id);
             Ok(())
         });
+        repo.expect_quarantine_for_reap()
+            .returning(|_, _, _| Ok(()));
         repo.expect_write_outbox().returning(|_, _| Ok(()));
 
         let reaped = reaper(&Journal::default(), repo, 100, CLOSED_EVENT_SLOTS_PER_TICK)
@@ -747,6 +782,161 @@ mod tests {
                 .map(|b| b.id)
                 .collect::<Vec<_>>(),
             vec![failing_id]
+        );
+    }
+
+    #[tokio::test]
+    async fn failures_beyond_the_closed_event_budget_do_not_hide_healthy_rows_on_the_next_tick() {
+        let failing_count = CLOSED_EVENT_SLOTS_PER_TICK + 2;
+        let failing = (0..failing_count)
+            .map(|_| booking_for(Uuid::new_v4()))
+            .collect::<Vec<_>>();
+        let failing_ids = failing.iter().map(|booking| booking.id).collect::<Vec<_>>();
+        let healthy = booking_for(Uuid::new_v4());
+        let healthy_id = healthy.id;
+        let rows = Arc::new(Mutex::new(
+            failing
+                .into_iter()
+                .chain(std::iter::once(healthy))
+                .collect::<Vec<_>>(),
+        ));
+        let quarantined = Arc::new(Mutex::new(std::collections::HashSet::new()));
+        let mut repo = MockBookingRepository::new();
+        let rows_for_claim = Arc::clone(&rows);
+        let quarantined_for_claim = Arc::clone(&quarantined);
+        repo.expect_claim_oldest_stale_pending()
+            .returning(|_, _, _| Ok(None));
+        repo.expect_claim_oldest_expired_hold()
+            .returning(|_, _, _| Ok(None));
+        repo.expect_claim_open_booking_of_closed_event()
+            .returning(move |_, excluded| {
+                Ok(rows_for_claim
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find(|booking| {
+                        !excluded.contains(&booking.id)
+                            && !quarantined_for_claim.lock().unwrap().contains(&booking.id)
+                    })
+                    .cloned())
+            });
+        let healthy_reached = Arc::new(AtomicBool::new(false));
+        let reached = Arc::clone(&healthy_reached);
+        let rows_after_update = Arc::clone(&rows);
+        repo.expect_update_status().returning(move |_, booking| {
+            if booking.id == healthy_id {
+                reached.store(true, Ordering::SeqCst);
+                rows_after_update
+                    .lock()
+                    .unwrap()
+                    .retain(|row| row.id != healthy_id);
+                Ok(())
+            } else {
+                Err(stuck_row())
+            }
+        });
+        repo.expect_write_outbox().returning(|_, _| Ok(()));
+        let quarantined_for_mark = Arc::clone(&quarantined);
+        repo.expect_quarantine_for_reap()
+            .returning(move |_, booking_id, _| {
+                quarantined_for_mark.lock().unwrap().insert(booking_id);
+                Ok(())
+            });
+
+        let reaper = reaper(
+            &Journal::default(),
+            repo,
+            CLOSED_EVENT_SLOTS_PER_TICK,
+            CLOSED_EVENT_SLOTS_PER_TICK,
+        );
+        let first = reaper.reap_tick().await;
+        let second = reaper.reap_tick().await;
+        let expected_quarantined = failing_ids
+            .iter()
+            .copied()
+            .collect::<std::collections::HashSet<_>>();
+        let quarantined = quarantined
+            .lock()
+            .unwrap()
+            .iter()
+            .copied()
+            .collect::<std::collections::HashSet<_>>();
+
+        assert_eq!((first, second), (0, 1));
+        assert!(healthy_reached.load(Ordering::SeqCst));
+        assert_eq!(quarantined, expected_quarantined);
+    }
+
+    #[tokio::test]
+    async fn a_booking_that_cannot_be_loaded_is_quarantined_in_a_new_transaction_and_skipped() {
+        let journal = Journal::default();
+        let failed_id = Uuid::new_v4();
+        let healthy = booking_for(Uuid::new_v4());
+        assert_eq!(healthy.status, BookingStatus::Pending);
+        let healthy_id = healthy.id;
+        let j = journal.clone();
+        let mut results = std::collections::VecDeque::from([
+            Err(BookingError::ReaperLoad {
+                booking_id: failed_id,
+                source: Box::new(BookingError::InvalidStatus("poisoned".to_string())),
+            }),
+            Ok(Some(healthy)),
+            Ok(None),
+        ]);
+        let mut repo = MockBookingRepository::new();
+        repo.expect_claim_oldest_stale_pending()
+            .returning(move |_, _, _| {
+                let result = results.pop_front().unwrap_or(Ok(None));
+                j.note(match &result {
+                    Err(_) => "claim load error",
+                    Ok(Some(_)) => "claim booking",
+                    Ok(None) => "claim empty",
+                });
+                result
+            });
+        repo.expect_claim_oldest_expired_hold()
+            .returning(|_, _, _| Ok(None));
+        repo.expect_claim_open_booking_of_closed_event()
+            .returning(|_, _| Ok(None));
+        repo.expect_quarantine_for_reap()
+            .withf(move |_, booking_id, _| *booking_id == failed_id)
+            .returning({
+                let j = journal.clone();
+                move |_, _, _| {
+                    j.note("quarantine");
+                    Ok(())
+                }
+            });
+        let j = journal.clone();
+        repo.expect_update_status()
+            .withf(move |_, booking| booking.id == healthy_id)
+            .returning(move |_, _| {
+                j.note("update_status");
+                Ok(())
+            });
+        let j = journal.clone();
+        repo.expect_write_outbox().returning(move |_, _| {
+            j.note("write_outbox");
+            Ok(())
+        });
+
+        let reaped = reaper(&journal, repo, 20, 0).reap_tick().await;
+
+        assert_eq!(reaped, 1);
+        assert_eq!(
+            &journal.steps()[..10],
+            [
+                "begin",
+                "claim load error",
+                "begin",
+                "quarantine",
+                "commit",
+                "begin",
+                "claim booking",
+                "update_status",
+                "write_outbox",
+                "commit",
+            ]
         );
     }
 }

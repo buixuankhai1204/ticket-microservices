@@ -13,8 +13,8 @@ use booking_service::app::{App, AppConfig};
 use booking_service::domain::{Booking, Discount};
 use booking_service::platform::port::{BookingRepository, PgTransactor, Transactor};
 use booking_service::usecase::{
-    ApplyDiscountUseCase, CancelBookingUseCase, HoldBookingUseCase, RecordEventClosureUseCase,
-    RejectDiscountUseCase,
+    ApplyDiscountUseCase, CancelBookingUseCase, HoldBookingUseCase, ReapPendingBookingsUseCase,
+    RecordEventClosureUseCase, RejectDiscountUseCase,
 };
 use common::{
     install_outbox_tap, jwt_keys, published, published_types, seat_reservation_failed,
@@ -1582,4 +1582,87 @@ async fn a_stale_booking_that_cannot_be_updated_does_not_hold_back_a_cancelled_e
         );
     }
     assert_eq!(svc.status_of(&token, &poison).await["status"], "pending");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn quarantined_failures_beyond_the_closed_event_budget_allow_a_healthy_booking_next_tick() {
+    let svc = service().await;
+    let event = Uuid::new_v4();
+    let failing_count = 22;
+    let mut failing = Vec::new();
+    for _ in 0..failing_count {
+        let token = token_for(Uuid::new_v4());
+        let (status, booking) = svc
+            .api
+            .create_booking(&token, event, &[Uuid::new_v4()])
+            .await;
+        assert_eq!(status, 202);
+        failing.push(booking);
+    }
+    let healthy_token = token_for(Uuid::new_v4());
+    let (healthy_status, healthy) = svc
+        .api
+        .create_booking(&healthy_token, event, &[Uuid::new_v4()])
+        .await;
+    assert_eq!(healthy_status, 202);
+
+    for (index, booking) in failing.iter().enumerate() {
+        sqlx::query("UPDATE bookings SET created_at = $2 WHERE id = $1")
+            .bind(id_of(booking))
+            .bind(chrono::Utc::now() - chrono::Duration::seconds((failing_count - index) as i64))
+            .execute(&svc.db.pool)
+            .await
+            .unwrap();
+    }
+    let failing_ids = failing
+        .iter()
+        .map(|booking| format!("'{}'::uuid", id_of(booking)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    sqlx::raw_sql(&format!(
+        "CREATE FUNCTION refuse_status_update() RETURNS trigger LANGUAGE plpgsql AS $$ \
+         BEGIN \
+             IF OLD.id = ANY(ARRAY[{failing_ids}]) AND NEW.status <> OLD.status THEN \
+                 RAISE EXCEPTION 'poisoned booking'; \
+             END IF; \
+             RETURN NEW; \
+         END $$; \
+         CREATE TRIGGER refuse_poisoned_status_update BEFORE UPDATE ON bookings \
+         FOR EACH ROW EXECUTE FUNCTION refuse_status_update();"
+    ))
+    .execute(&svc.db.pool)
+    .await
+    .unwrap();
+
+    let closure = json!({
+        "event_id": Uuid::new_v4(),
+        "ticketed_event_id": event,
+        "reason": "venue flooded",
+        "cancelled_at": chrono::Utc::now(),
+    });
+    assert_eq!(
+        svc.deliver_json("EventCancelled", &closure).await,
+        Outcome::Applied
+    );
+    let transactor: Arc<dyn Transactor> = Arc::new(PgTransactor::new(svc.db.pool.clone()));
+    let repository: Arc<dyn BookingRepository> = Arc::new(PostgresBookingRepository::new());
+    let reaper = ReapPendingBookingsUseCase::new(transactor, repository, 120, 20, 20);
+
+    let first = reaper.reap_tick().await;
+    let second = reaper.reap_tick().await;
+
+    assert_eq!((first, second), (0, 1));
+    assert_eq!(
+        svc.status_of(&healthy_token, &healthy).await["status"],
+        "cancelled"
+    );
+    let quarantined = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM bookings WHERE id = ANY($1) AND reap_quarantined_at IS NOT NULL",
+    )
+    .bind(failing.iter().map(id_of).collect::<Vec<_>>())
+    .fetch_one(&svc.db.pool)
+    .await
+    .unwrap();
+    assert_eq!(quarantined, failing_count as i64);
 }
