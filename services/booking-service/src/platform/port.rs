@@ -109,11 +109,13 @@ pub trait BookingRepository: Send + Sync {
         &self,
         tx: &mut Tx,
         older_than_secs: i64,
+        excluded: &[Uuid],
     ) -> Result<Option<Booking>, BookingError>;
     async fn claim_oldest_expired_hold(
         &self,
         tx: &mut Tx,
         now: DateTime<Utc>,
+        excluded: &[Uuid],
     ) -> Result<Option<Booking>, BookingError>;
     async fn count_oversold_seats(&self, tx: &mut Tx) -> Result<i64, BookingError>;
     async fn count_stuck(
@@ -152,6 +154,18 @@ pub trait BookingRepository: Send + Sync {
         reason: &str,
         closed_at: DateTime<Utc>,
     ) -> Result<(), BookingError>;
+    async fn lock_event_closures_shared(
+        &self,
+        tx: &mut Tx,
+        event_id: Uuid,
+    ) -> Result<(), BookingError>;
+    async fn is_event_closed(&self, tx: &mut Tx, event_id: Uuid) -> Result<bool, BookingError>;
+    async fn claim_open_booking_of_closed_event(
+        &self,
+        tx: &mut Tx,
+        excluded: &[Uuid],
+    ) -> Result<Option<Booking>, BookingError>;
+    async fn count_open_bookings_of_closed_events(&self, tx: &mut Tx) -> Result<i64, BookingError>;
 }
 
 #[cfg(test)]

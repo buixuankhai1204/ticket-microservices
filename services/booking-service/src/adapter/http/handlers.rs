@@ -54,6 +54,7 @@ fn map_error(err: BookingError) -> (StatusCode, Json<ErrorResponse>) {
         BookingError::AlreadyTerminal
         | BookingError::NotAwaitingConfirmation
         | BookingError::HoldExpired
+        | BookingError::EventCancelled
         | BookingError::NotHeld
         | BookingError::NoPrice
         | BookingError::DiscountPending
@@ -83,7 +84,7 @@ fn map_error(err: BookingError) -> (StatusCode, Json<ErrorResponse>) {
         (status = 202, description = "Booking accepted, pending seat reservation", body = BookingResponse),
         (status = 400, description = "Invalid request", body = ErrorResponse),
         (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
-        (status = 409, description = "The caller would hold more than 10 seats for this event", body = ErrorResponse),
+        (status = 409, description = "The caller would hold more than 10 seats for this event, or the event is cancelled (`event cancelled`)", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse),
     ),
     security(("bearer_auth" = []))
@@ -167,10 +168,10 @@ pub async fn cancel_own_booking(
         ("id" = Uuid, Path, description = "Booking ID"),
     ),
     responses(
-        (status = 200, description = "The held booking is confirmed; repeating the call changes nothing", body = BookingResponse),
+        (status = 200, description = "The held booking is confirmed; repeating the call on an open event changes nothing", body = BookingResponse),
         (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
         (status = 404, description = "Booking not found", body = ErrorResponse),
-        (status = 409, description = "The seats are not reserved yet, the hold expired, a discount is pending, or the booking is cancelled", body = ErrorResponse),
+        (status = 409, description = "The seats are not reserved yet, the hold expired, a discount is pending, the booking is cancelled, or the event is cancelled (`event cancelled`) whatever the booking's status", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse),
     ),
     security(("bearer_auth" = []))

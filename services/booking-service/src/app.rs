@@ -17,6 +17,7 @@ use crate::adapter::messaging::kafka::{
 use crate::adapter::repository::postgres::PostgresBookingRepository;
 use crate::platform::db::DbPool;
 use crate::platform::port::{BookingRepository, PgTransactor, Transactor};
+use crate::usecase::reap_pending_bookings::CLOSED_EVENT_SLOTS_PER_TICK;
 use crate::usecase::{
     AdminGetBookingUseCase, AdminListBookingsUseCase, ApplyDiscountUseCase, CancelBookingUseCase,
     CancelOwnBookingUseCase, ConfirmBookingUseCase, CreateBookingUseCase, GetBookingUseCase,
@@ -153,6 +154,7 @@ impl App {
             Arc::clone(&booking_repository),
             config.pending_timeout_secs,
             100,
+            CLOSED_EVENT_SLOTS_PER_TICK,
         );
         let health_reporter = ReportBookingHealthUseCase::new(
             Arc::clone(&transactor),
