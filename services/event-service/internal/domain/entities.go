@@ -22,21 +22,67 @@ const (
 	MaxSectionNameLength      = 50
 )
 
+type EventStatus string
+
+const (
+	EventDraft     EventStatus = "draft"
+	EventOnSale    EventStatus = "on_sale"
+	EventPaused    EventStatus = "paused"
+	EventCancelled EventStatus = "cancelled"
+)
+
+func PubliclyListedStatuses() []EventStatus {
+	return []EventStatus{EventOnSale, EventPaused}
+}
+
 type Event struct {
-	ID          uuid.UUID
-	Name        string
-	Description string
-	Venue       string
-	StartsAt    time.Time
-	EndsAt      time.Time
-	CreatedAt   time.Time
+	ID              uuid.UUID
+	Name            string
+	Description     string
+	Venue           string
+	StartsAt        time.Time
+	EndsAt          time.Time
+	CreatedAt       time.Time
+	Status          EventStatus
+	CancelReason    *string
+	StatusChangedAt *time.Time
 }
 
 func (e Event) HasEnded(now time.Time) bool {
 	return !e.EndsAt.After(now)
 }
 
-func NewEvent(name, description, venue string, startsAt, endsAt time.Time) (*Event, error) {
+func (e Event) IsPubliclyVisible() bool {
+	return e.Status != EventDraft
+}
+
+func (e Event) ReservationRefusal(now time.Time) (reason string, refused bool) {
+	switch {
+	case e.Status == EventCancelled:
+		return ReasonEventCancelled, true
+	case e.Status != EventOnSale && e.Status != EventPaused:
+		return ReasonEventNotFound, true
+	case e.HasEnded(now):
+		return ReasonEventEnded, true
+	case e.Status == EventPaused:
+		return ReasonSalesPaused, true
+	default:
+		return "", false
+	}
+}
+
+func initialStatus(requested EventStatus) (EventStatus, error) {
+	switch requested {
+	case "":
+		return EventOnSale, nil
+	case EventDraft, EventOnSale:
+		return requested, nil
+	default:
+		return "", ErrInvalidEventStatus
+	}
+}
+
+func NewEvent(name, description, venue string, startsAt, endsAt time.Time, status EventStatus) (*Event, error) {
 	if strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > MaxEventNameLength {
 		return nil, ErrInvalidEvent
 	}
@@ -49,6 +95,10 @@ func NewEvent(name, description, venue string, startsAt, endsAt time.Time) (*Eve
 	if !endsAt.After(startsAt) {
 		return nil, ErrInvalidEvent
 	}
+	initial, err := initialStatus(status)
+	if err != nil {
+		return nil, err
+	}
 	return &Event{
 		ID:          uuid.New(),
 		Name:        name,
@@ -57,7 +107,37 @@ func NewEvent(name, description, venue string, startsAt, endsAt time.Time) (*Eve
 		StartsAt:    startsAt,
 		EndsAt:      endsAt,
 		CreatedAt:   time.Now().UTC(),
+		Status:      initial,
 	}, nil
+}
+
+type EventChangeAction string
+
+const EventChangeCreated EventChangeAction = "created"
+
+type EventChange struct {
+	ID            uuid.UUID
+	EventID       uuid.UUID
+	ActorID       uuid.UUID
+	Action        EventChangeAction
+	FromStatus    *EventStatus
+	ToStatus      *EventStatus
+	Reason        *string
+	ChangedFields []string
+	OccurredAt    time.Time
+}
+
+func NewEventCreatedChange(e Event, actorID uuid.UUID) EventChange {
+	to := e.Status
+	return EventChange{
+		ID:            uuid.New(),
+		EventID:       e.ID,
+		ActorID:       actorID,
+		Action:        EventChangeCreated,
+		ToStatus:      &to,
+		ChangedFields: []string{},
+		OccurredAt:    e.CreatedAt,
+	}
 }
 
 const MaxSeatsPerEvent = 200_000
@@ -91,8 +171,8 @@ func seatKey(section, row, number string) string {
 	return section + "\x00" + row + "\x00" + number
 }
 
-func NewEventWithSeats(name, description, venue string, startsAt, endsAt time.Time, layout LayoutSpec) (*Event, []Seat, error) {
-	event, err := NewEvent(name, description, venue, startsAt, endsAt)
+func NewEventWithSeats(name, description, venue string, startsAt, endsAt time.Time, status EventStatus, layout LayoutSpec) (*Event, []Seat, error) {
+	event, err := NewEvent(name, description, venue, startsAt, endsAt, status)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -284,10 +364,19 @@ func (r *SeatReservation) Finalize() error {
 	}
 }
 
+func cancellationFreesConfirmedSeats(reason string) bool {
+	switch reason {
+	case ReasonUserCancelled, ReasonEventCancelled, ReasonAdminCancelled:
+		return true
+	default:
+		return false
+	}
+}
+
 func (r *SeatReservation) Release(reason string) error {
 	switch {
 	case r.Status == ReservationHeld,
-		r.Status == ReservationFinalized && reason == ReasonUserCancelled:
+		r.Status == ReservationFinalized && cancellationFreesConfirmedSeats(reason):
 		r.Status = ReservationReleased
 		return nil
 	case r.Status == ReservationReleased:

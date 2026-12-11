@@ -93,6 +93,10 @@ services:
           --topic ${KAFKA_PRODUCT_ORDER_EVENTS_TOPIC:-product_order.events} --partitions 3 --replication-factor 1
         kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
           --topic ${KAFKA_PRODUCT_ORDER_EVENTS_TOPIC:-product_order.events}.dlq --partitions 1 --replication-factor 1
+        kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+          --topic ${KAFKA_EVENT_EVENTS_TOPIC:-event.events} --partitions 3 --replication-factor 1
+        kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+          --topic ${KAFKA_EVENT_EVENTS_TOPIC:-event.events}.dlq --partitions 1 --replication-factor 1
         echo "saga topics ready:"
         kafka-topics.sh --bootstrap-server kafka:9092 --list
     networks:
@@ -226,6 +230,13 @@ services:
       KAFKA_BROKERS: kafka:9092
       KAFKA_BOOKING_EVENTS_TOPIC: ${KAFKA_BOOKING_EVENTS_TOPIC:-booking.events}
       KAFKA_CONSUMER_MAX_ATTEMPTS: ${KAFKA_CONSUMER_MAX_ATTEMPTS:-20}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_TLS: ${SMTP_TLS:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD_FILE: ${SMTP_PASSWORD_FILE:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_TIMEOUT_SECS: ${SMTP_TIMEOUT_SECS:-}
     volumes:
       - jwt_private_key:/run/jwt-private:ro
       - jwt_public_key:/run/jwt-public:ro
@@ -417,6 +428,7 @@ services:
       KAFKA_BROKERS: kafka:9092
       KAFKA_SEAT_RESERVATION_EVENTS_TOPIC: ${KAFKA_SEAT_RESERVATION_EVENTS_TOPIC:-seat_reservation.events}
       KAFKA_MEMBERSHIP_EVENTS_TOPIC: ${KAFKA_MEMBERSHIP_EVENTS_TOPIC:-membership.events}
+      KAFKA_EVENT_EVENTS_TOPIC: ${KAFKA_EVENT_EVENTS_TOPIC:-event.events}
       KAFKA_CONSUMER_MAX_ATTEMPTS: ${KAFKA_CONSUMER_MAX_ATTEMPTS:-20}
       BOOKING_PENDING_TIMEOUT: ${BOOKING_PENDING_TIMEOUT:-120}
       BOOKING_REAPER_INTERVAL: ${BOOKING_REAPER_INTERVAL:-30}

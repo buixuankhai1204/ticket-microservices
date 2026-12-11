@@ -35,7 +35,7 @@ func TestAnEventNeedsANameAVenueAndAPositiveDuration(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			event, err := domain.NewEvent(tc.evName, "", tc.venue, tc.start, tc.end)
+			event, err := domain.NewEvent(tc.evName, "", tc.venue, tc.start, tc.end, "")
 
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("err = %v, want %v", err, tc.wantErr)
@@ -45,6 +45,34 @@ func TestAnEventNeedsANameAVenueAndAPositiveDuration(t *testing.T) {
 			}
 			if tc.wantErr != nil && event != nil {
 				t.Fatalf("event = %+v, want nil on error", event)
+			}
+		})
+	}
+}
+
+func TestANewEventStartsOnSaleUnlessItIsADraftAndCanStartInNoOtherStatus(t *testing.T) {
+	start, end := window()
+	tests := []struct {
+		requested domain.EventStatus
+		want      domain.EventStatus
+		wantErr   error
+	}{
+		{"", domain.EventOnSale, nil},
+		{domain.EventOnSale, domain.EventOnSale, nil},
+		{domain.EventDraft, domain.EventDraft, nil},
+		{domain.EventPaused, "", domain.ErrInvalidEventStatus},
+		{domain.EventCancelled, "", domain.ErrInvalidEventStatus},
+		{"live", "", domain.ErrInvalidEventStatus},
+	}
+	for _, tc := range tests {
+		t.Run(string(tc.requested), func(t *testing.T) {
+			event, err := domain.NewEvent("Gala", "", "Hall", start, end, tc.requested)
+
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tc.wantErr)
+			}
+			if tc.wantErr == nil && (event.Status != tc.want || !event.IsPubliclyVisible() == (tc.want != domain.EventDraft)) {
+				t.Fatalf("status = %q, publicly visible %v, want %q", event.Status, event.IsPubliclyVisible(), tc.want)
 			}
 		})
 	}
@@ -63,7 +91,7 @@ func TestALayoutExpandsIntoOneSeatPerPositionMinusRemovalsWithPriceOverrides(t *
 		},
 	}
 
-	event, seats, err := domain.NewEventWithSeats("Gala", "", "Grand Hall", start, end, layout)
+	event, seats, err := domain.NewEventWithSeats("Gala", "", "Grand Hall", start, end, "", layout)
 
 	if err != nil {
 		t.Fatalf("NewEventWithSeats: %v", err)
@@ -129,7 +157,7 @@ func TestLayoutsThatCannotBeBuiltAreRejectedWithTheReasonTheClientNeeds(t *testi
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			event, seats, err := domain.NewEventWithSeats("Gala", "", "Hall", start, end, tc.layout)
+			event, seats, err := domain.NewEventWithSeats("Gala", "", "Hall", start, end, "", tc.layout)
 
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("err = %v, want %v", err, tc.wantErr)
@@ -155,7 +183,7 @@ func TestTheSeatCapIsEnforcedEvenWhenRowsTimesSeatsOverflowAnInteger(t *testing.
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := domain.NewEventWithSeats("Gala", "", "Hall", start, end, domain.LayoutSpec{Sections: tc.sections})
+			_, _, err := domain.NewEventWithSeats("Gala", "", "Hall", start, end, "", domain.LayoutSpec{Sections: tc.sections})
 
 			if !errors.Is(err, domain.ErrLayoutTooLarge) {
 				t.Fatalf("err = %v, want ErrLayoutTooLarge", err)
@@ -219,6 +247,65 @@ func TestAReservationMovesForwardOnceAndRepeatsAreHarmless(t *testing.T) {
 
 			if !errors.Is(err, tc.wantErr) || r.Status != tc.wantStatus {
 				t.Fatalf("got (%v, %s), want (%v, %s)", err, r.Status, tc.wantErr, tc.wantStatus)
+			}
+		})
+	}
+}
+
+func TestAConfirmedReservationIsReleasedOnlyWhenAPersonOrTheEventEndsTheBooking(t *testing.T) {
+	tests := []struct {
+		reason     string
+		wantStatus string
+		wantErr    error
+	}{
+		{domain.ReasonUserCancelled, domain.ReservationReleased, nil},
+		{domain.ReasonEventCancelled, domain.ReservationReleased, nil},
+		{domain.ReasonAdminCancelled, domain.ReservationReleased, nil},
+		{"reservation_timeout", domain.ReservationFinalized, domain.ErrReservationNotHeld},
+		{"hold_expired", domain.ReservationFinalized, domain.ErrReservationNotHeld},
+		{domain.ReasonSeatUnavailable, domain.ReservationFinalized, domain.ErrReservationNotHeld},
+		{domain.ReasonSalesPaused, domain.ReservationFinalized, domain.ErrReservationNotHeld},
+	}
+	for _, tc := range tests {
+		t.Run(tc.reason, func(t *testing.T) {
+			r := &domain.SeatReservation{Status: domain.ReservationFinalized}
+
+			err := r.Release(tc.reason)
+
+			if !errors.Is(err, tc.wantErr) || r.Status != tc.wantStatus {
+				t.Fatalf("got (%v, %s), want (%v, %s)", err, r.Status, tc.wantErr, tc.wantStatus)
+			}
+		})
+	}
+}
+
+func TestOnlyAnOnSaleEventThatHasNotEndedTakesReservationsAndTheRefusalNamesTheStrongestReason(t *testing.T) {
+	now := time.Date(2030, 6, 1, 12, 0, 0, 0, time.UTC)
+	future, past := now.Add(time.Hour), now.Add(-time.Hour)
+	tests := []struct {
+		name       string
+		status     domain.EventStatus
+		endsAt     time.Time
+		wantReason string
+		wantRefuse bool
+	}{
+		{"on sale", domain.EventOnSale, future, "", false},
+		{"on sale and ending exactly now", domain.EventOnSale, now, domain.ReasonEventEnded, true},
+		{"draft", domain.EventDraft, future, domain.ReasonEventNotFound, true},
+		{"draft that has ended", domain.EventDraft, past, domain.ReasonEventNotFound, true},
+		{"paused", domain.EventPaused, future, domain.ReasonSalesPaused, true},
+		{"paused that has ended", domain.EventPaused, past, domain.ReasonEventEnded, true},
+		{"cancelled", domain.EventCancelled, future, domain.ReasonEventCancelled, true},
+		{"cancelled that has ended", domain.EventCancelled, past, domain.ReasonEventCancelled, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			e := domain.Event{Status: tc.status, EndsAt: tc.endsAt}
+
+			reason, refused := e.ReservationRefusal(now)
+
+			if reason != tc.wantReason || refused != tc.wantRefuse {
+				t.Fatalf("got (%q, %v), want (%q, %v)", reason, refused, tc.wantReason, tc.wantRefuse)
 			}
 		})
 	}
