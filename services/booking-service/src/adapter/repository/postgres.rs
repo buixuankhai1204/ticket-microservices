@@ -379,4 +379,26 @@ impl BookingRepository for PostgresBookingRepository {
 
         Ok(())
     }
+
+    async fn record_event_closure(
+        &self,
+        tx: &mut Tx,
+        event_id: Uuid,
+        reason: &str,
+        closed_at: DateTime<Utc>,
+    ) -> Result<(), BookingError> {
+        let conn = tx.conn();
+        sqlx::query(
+            "INSERT INTO event_closures (event_id, reason, closed_at) VALUES ($1, $2, $3) \
+             ON CONFLICT (event_id) DO NOTHING",
+        )
+        .bind(event_id)
+        .bind(reason)
+        .bind(closed_at)
+        .execute(&mut *conn)
+        .await
+        .map_err(database_error)?;
+
+        Ok(())
+    }
 }
