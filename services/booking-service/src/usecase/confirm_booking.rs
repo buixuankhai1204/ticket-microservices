@@ -29,6 +29,13 @@ impl ConfirmBookingUseCase {
             .booking_repository
             .find_for_update_by_user(&mut tx, booking_id, user_id)
             .await?;
+        if self
+            .booking_repository
+            .is_event_closed(&mut tx, booking.event_id)
+            .await?
+        {
+            return Err(BookingError::EventCancelled);
+        }
 
         if booking.confirm(Utc::now())? {
             self.booking_repository
@@ -61,8 +68,22 @@ mod tests {
     use crate::platform::port::MockBookingRepository;
 
     async fn confirm(stored: Booking) -> (Result<Booking, BookingError>, Journal) {
+        confirm_on(stored, false).await
+    }
+
+    async fn confirm_on(
+        stored: Booking,
+        event_closed: bool,
+    ) -> (Result<Booking, BookingError>, Journal) {
         let journal = Journal::default();
         let mut repo = MockBookingRepository::new();
+        let (j, event) = (journal.clone(), stored.event_id);
+        repo.expect_is_event_closed()
+            .withf(move |_, id| *id == event)
+            .returning(move |_, _| {
+                j.note("is_event_closed");
+                Ok(event_closed)
+            });
         let j = journal.clone();
         let (owner, id) = (stored.user_id, stored.id);
         repo.expect_find_for_update_by_user()
@@ -106,6 +127,7 @@ mod tests {
             [
                 "begin",
                 "find_for_update_by_user",
+                "is_event_closed",
                 "update_status",
                 "write_outbox BookingConfirmed",
                 "commit"
@@ -116,7 +138,24 @@ mod tests {
         assert_eq!(again.unwrap().status, BookingStatus::Confirmed);
         assert_eq!(
             journal.steps(),
-            ["begin", "find_for_update_by_user", "commit"]
+            [
+                "begin",
+                "find_for_update_by_user",
+                "is_event_closed",
+                "commit"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_held_booking_of_a_closed_event_is_refused_under_its_row_lock_and_nothing_is_written()
+    {
+        let (outcome, journal) = confirm_on(held(TimeDelta::minutes(1)), true).await;
+
+        assert!(matches!(outcome, Err(BookingError::EventCancelled)));
+        assert_eq!(
+            journal.steps(),
+            ["begin", "find_for_update_by_user", "is_event_closed"]
         );
     }
 
@@ -125,7 +164,10 @@ mod tests {
         let (outcome, journal) = confirm(held(TimeDelta::minutes(11))).await;
 
         assert!(matches!(outcome, Err(BookingError::HoldExpired)));
-        assert_eq!(journal.steps(), ["begin", "find_for_update_by_user"]);
+        assert_eq!(
+            journal.steps(),
+            ["begin", "find_for_update_by_user", "is_event_closed"]
+        );
 
         let mut awaiting = held(TimeDelta::minutes(1));
         awaiting.subtotal_minor = Some(1_000);
@@ -136,6 +178,9 @@ mod tests {
         let (outcome, journal) = confirm(awaiting).await;
 
         assert!(matches!(outcome, Err(BookingError::DiscountPending)));
-        assert_eq!(journal.steps(), ["begin", "find_for_update_by_user"]);
+        assert_eq!(
+            journal.steps(),
+            ["begin", "find_for_update_by_user", "is_event_closed"]
+        );
     }
 }

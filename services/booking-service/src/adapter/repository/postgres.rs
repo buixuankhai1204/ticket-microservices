@@ -401,4 +401,43 @@ impl BookingRepository for PostgresBookingRepository {
 
         Ok(())
     }
+
+    async fn is_event_closed(&self, tx: &mut Tx, event_id: Uuid) -> Result<bool, BookingError> {
+        let conn = tx.conn();
+        sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM event_closures WHERE event_id = $1)",
+        )
+        .bind(event_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(database_error)
+    }
+
+    async fn claim_open_booking_of_closed_event(
+        &self,
+        tx: &mut Tx,
+    ) -> Result<Option<Booking>, BookingError> {
+        let conn = tx.conn();
+        let row = sqlx::query_as::<_, BookingRow>(select_bookings!(
+            "JOIN event_closures USING (event_id) \
+             WHERE status IN ('pending', 'held', 'confirmed') \
+             FOR UPDATE OF bookings SKIP LOCKED LIMIT 1"
+        ))
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(database_error)?;
+
+        row.map(Booking::try_from).transpose()
+    }
+
+    async fn count_open_bookings_of_closed_events(&self, tx: &mut Tx) -> Result<i64, BookingError> {
+        let conn = tx.conn();
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM bookings JOIN event_closures USING (event_id) \
+             WHERE status IN ('pending', 'held', 'confirmed')",
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(database_error)
+    }
 }

@@ -1156,3 +1156,72 @@ async fn a_cancelled_event_is_recorded_as_closed_once_however_often_and_by_howev
     );
     assert!(published_types(&svc.db.pool).await.is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_cancelled_events_open_bookings_end_cancelled_once_and_new_bookings_and_confirmations_are_refused(
+) {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let event = Uuid::new_v4();
+    let mut open = Vec::new();
+    for _ in 0..3 {
+        let (status, booking) = svc
+            .api
+            .create_booking(&token, event, &[Uuid::new_v4()])
+            .await;
+        assert_eq!(status, 202);
+        open.push(booking);
+    }
+    let reserved = seat_reserved(id_of(&open[1]), event);
+    assert_eq!(
+        svc.deliver_json("SeatReserved", &reserved).await,
+        Outcome::Applied
+    );
+    svc.reserve_and_confirm(&token, &open[2]).await;
+    let elsewhere = svc.api.create_booking_with_seats(&token, 1).await;
+    let closure = json!({
+        "event_id": Uuid::new_v4(),
+        "ticketed_event_id": event,
+        "reason": "venue flooded",
+        "cancelled_at": chrono::Utc::now(),
+    });
+    assert_eq!(
+        svc.deliver_json("EventCancelled", &closure).await,
+        Outcome::Applied
+    );
+
+    let created = svc
+        .api
+        .create_booking(&token, event, &[Uuid::new_v4()])
+        .await;
+    let confirmed = svc.confirm_as(Some(&token), &open[1]).await;
+    let first_tick = svc.app.reaper.reap_tick().await.unwrap();
+    let second_tick = svc.app.reaper.reap_tick().await.unwrap();
+
+    let refused = json!({ "error": "event cancelled" });
+    assert_eq!((created.0, &created.1), (409, &refused));
+    assert_eq!((confirmed.0, &confirmed.1), (409, &refused));
+    assert_eq!((first_tick, second_tick), (3, 0));
+    for booking in &open {
+        let reaped = svc.status_of(&token, booking).await;
+        assert_eq!(
+            (&reaped["status"], &reaped["failure_reason"]),
+            (&json!("cancelled"), &json!("event_cancelled"))
+        );
+    }
+    assert_eq!(svc.status_of(&token, &elsewhere).await["status"], "pending");
+    let mut cancelled: Vec<String> = published(&svc.db.pool)
+        .await
+        .into_iter()
+        .filter(|event| event.event_type == "BookingCancelled")
+        .map(|event| {
+            assert_eq!(event.payload["reason"], "event_cancelled");
+            event.payload["booking_id"].as_str().unwrap().to_string()
+        })
+        .collect();
+    let mut expected: Vec<String> = open.iter().map(|b| id_of(b).to_string()).collect();
+    cancelled.sort();
+    expected.sort();
+    assert_eq!(cancelled, expected);
+}

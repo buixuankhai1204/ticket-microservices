@@ -18,6 +18,8 @@ pub enum BookingError {
     NotAwaitingConfirmation,
     #[error("the seat hold has expired")]
     HoldExpired,
+    #[error("event cancelled")]
+    EventCancelled,
     #[error("invalid stars")]
     InvalidStars,
     #[error("booking is not held")]

@@ -481,7 +481,7 @@ What is accurate to say:
 
 - Every service exposes the same RED metrics with identical names and labels, scraped by
   Prometheus and shown on one provisioned Grafana dashboard.
-- There are nine alert rules. Three of them watch business invariants (no seat sold twice, no
+- There are ten alert rules. Three of them watch business invariants (no seat sold twice, no
   booking stuck pending, no seat hold stuck), not just CPU or errors. Four watch the asynchronous path that HTTP
   metrics cannot see: new dead letters, consumer lag, connector health and pool saturation.
 - Every request has an id from the gateway through each service's JSON access log, and every

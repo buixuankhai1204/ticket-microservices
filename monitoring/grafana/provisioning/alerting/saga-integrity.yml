@@ -169,6 +169,62 @@ groups:
                 type: __expr__
                 uid: __expr__
 
+      - uid: cancelled-event-drain-stalled
+        title: Bookings of a cancelled event not draining
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $values.B }} booking(s) of cancelled events still open, no fewer than 15 minutes ago"
+          description: >-
+            Bookings of a closed event still pending, held or confirmed. The reaper
+            cancels them about 200 a minute, so the gauge should fall steadily. Alert
+            when it is above zero and has not dropped over the last 15 minutes: the
+            reaper is stopped, failing, or starved by the shared cap. Check the
+            booking-service reaper log and the lag of booking-service-EventCancelled.
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              datasource:
+                type: prometheus
+                uid: prometheus
+              expr: "bookings_open_for_cancelled_events > 0 and bookings_open_for_cancelled_events >= bookings_open_for_cancelled_events offset 15m"
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              datasource:
+                type: __expr__
+                uid: __expr__
+
   - orgId: 1
     name: kafka-connect
     folder: Saga integrity

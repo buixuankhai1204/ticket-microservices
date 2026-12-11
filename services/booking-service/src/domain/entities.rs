@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use super::discount::{Discount, DiscountStatus};
 use super::errors::BookingError;
-use super::events::{REASON_HOLD_EXPIRED, REASON_USER_CANCELLED};
+use super::events::{REASON_EVENT_CANCELLED, REASON_HOLD_EXPIRED, REASON_USER_CANCELLED};
 
 pub const MAX_SEATS_PER_USER_PER_EVENT: usize = 10;
 pub const MAX_SEATS_PER_BOOKING: usize = MAX_SEATS_PER_USER_PER_EVENT;
@@ -184,11 +184,19 @@ impl Booking {
     }
 
     pub fn cancel_by_owner(&mut self, now: DateTime<Utc>) -> bool {
+        self.end_open(REASON_USER_CANCELLED, now)
+    }
+
+    pub fn cancel_for_event(&mut self, now: DateTime<Utc>) -> bool {
+        self.end_open(REASON_EVENT_CANCELLED, now)
+    }
+
+    fn end_open(&mut self, reason: &str, now: DateTime<Utc>) -> bool {
         if self.status == BookingStatus::Cancelled {
             return false;
         }
         self.status = BookingStatus::Cancelled;
-        self.failure_reason = Some(REASON_USER_CANCELLED.to_string());
+        self.failure_reason = Some(reason.to_string());
         self.hold_expires_at = None;
         self.updated_at = now;
         true
@@ -313,22 +321,27 @@ mod tests {
     }
 
     #[test]
-    fn an_owner_can_cancel_a_pending_or_confirmed_booking_but_a_cancelled_one_keeps_its_reason() {
-        for confirmed in [false, true] {
-            let mut booking = if confirmed {
-                confirmed_booking()
-            } else {
-                pending()
-            };
+    fn an_owner_or_a_cancelled_event_ends_any_open_booking_but_a_cancelled_one_keeps_its_reason() {
+        let now = Utc::now();
+        let mut held = pending();
+        held.hold(now, TimeDelta::minutes(10)).unwrap();
+        type End = fn(&mut Booking, DateTime<Utc>) -> bool;
+        let ends: [(End, &str); 2] = [
+            (Booking::cancel_by_owner, "user_cancelled"),
+            (Booking::cancel_for_event, "event_cancelled"),
+        ];
+        for (end, reason) in ends {
+            for mut booking in [pending(), held.clone(), confirmed_booking()] {
+                assert!(end(&mut booking, now));
+                assert_eq!(booking.status, BookingStatus::Cancelled);
+                assert_eq!(booking.failure_reason.as_deref(), Some(reason));
+                assert_eq!(booking.hold_expires_at, None);
+            }
 
-            assert!(booking.cancel_by_owner(Utc::now()));
-            assert_eq!(booking.status, BookingStatus::Cancelled);
-            assert_eq!(booking.failure_reason.as_deref(), Some("user_cancelled"));
+            let mut failed = pending();
+            failed.cancel("seat_unavailable").unwrap();
+            assert!(!end(&mut failed, now));
+            assert_eq!(failed.failure_reason.as_deref(), Some("seat_unavailable"));
         }
-
-        let mut failed = pending();
-        failed.cancel("seat_unavailable").unwrap();
-        assert!(!failed.cancel_by_owner(Utc::now()));
-        assert_eq!(failed.failure_reason.as_deref(), Some("seat_unavailable"));
     }
 }

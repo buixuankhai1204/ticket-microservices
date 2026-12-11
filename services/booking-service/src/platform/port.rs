@@ -140,6 +140,12 @@ pub trait BookingRepository: Send + Sync {
         reason: &str,
         closed_at: DateTime<Utc>,
     ) -> Result<(), BookingError>;
+    async fn is_event_closed(&self, tx: &mut Tx, event_id: Uuid) -> Result<bool, BookingError>;
+    async fn claim_open_booking_of_closed_event(
+        &self,
+        tx: &mut Tx,
+    ) -> Result<Option<Booking>, BookingError>;
+    async fn count_open_bookings_of_closed_events(&self, tx: &mut Tx) -> Result<i64, BookingError>;
 }
 
 #[cfg(test)]
