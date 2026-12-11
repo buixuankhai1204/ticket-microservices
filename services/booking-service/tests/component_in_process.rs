@@ -1529,3 +1529,55 @@ async fn a_cancelled_events_open_bookings_end_cancelled_once_and_new_bookings_an
     expected.sort();
     assert_eq!(cancelled, expected);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_stale_booking_that_cannot_be_updated_does_not_hold_back_a_cancelled_events_bookings() {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let poison = svc.api.create_booking_with_seats(&token, 1).await;
+    svc.backdate(&poison).await;
+    sqlx::raw_sql(&format!(
+        "CREATE FUNCTION refuse_update() RETURNS trigger LANGUAGE plpgsql AS $$ \
+         BEGIN RAISE EXCEPTION 'poisoned booking'; END $$; \
+         CREATE TRIGGER refuse_poisoned_update BEFORE UPDATE ON bookings FOR EACH ROW \
+         WHEN (OLD.id = '{}'::uuid) EXECUTE FUNCTION refuse_update();",
+        id_of(&poison)
+    ))
+    .execute(&svc.db.pool)
+    .await
+    .unwrap();
+
+    let event = Uuid::new_v4();
+    let mut closed = Vec::new();
+    for _ in 0..2 {
+        let (status, booking) = svc
+            .api
+            .create_booking(&token, event, &[Uuid::new_v4()])
+            .await;
+        assert_eq!(status, 202);
+        closed.push(booking);
+    }
+    let closure = json!({
+        "event_id": Uuid::new_v4(),
+        "ticketed_event_id": event,
+        "reason": "venue flooded",
+        "cancelled_at": chrono::Utc::now(),
+    });
+    assert_eq!(
+        svc.deliver_json("EventCancelled", &closure).await,
+        Outcome::Applied
+    );
+
+    let reaped = svc.app.reaper.reap_tick().await.unwrap();
+
+    assert_eq!(reaped, 2);
+    for booking in &closed {
+        let status = svc.status_of(&token, booking).await;
+        assert_eq!(
+            (&status["status"], &status["failure_reason"]),
+            (&json!("cancelled"), &json!("event_cancelled"))
+        );
+    }
+    assert_eq!(svc.status_of(&token, &poison).await["status"], "pending");
+}
