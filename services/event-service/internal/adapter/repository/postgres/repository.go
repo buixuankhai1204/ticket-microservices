@@ -105,7 +105,11 @@ func (r *Repository) ListEvents(ctx context.Context, tx pgx.Tx, f domain.EventFi
 }
 
 func (r *Repository) GetEvent(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Event, error) {
-	e, err := scanEvent(tx.QueryRow(ctx, `SELECT `+eventColumns+` FROM events WHERE id = $1`, id))
+	return queryEvent(ctx, tx, id, "")
+}
+
+func queryEvent(ctx context.Context, tx pgx.Tx, id uuid.UUID, lockClause string) (domain.Event, error) {
+	e, err := scanEvent(tx.QueryRow(ctx, `SELECT `+eventColumns+` FROM events WHERE id = $1 `+lockClause, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Event{}, domain.ErrNotFound
 	}
@@ -419,4 +423,12 @@ func (r *Repository) MarkEventProcessed(ctx context.Context, tx pgx.Tx, eventID 
 		return false, &domain.RepositoryError{Err: fmt.Errorf("mark processed_events: %w", err)}
 	}
 	return tag.RowsAffected() == 0, nil
+}
+
+func (r *Repository) GetEventForKeyShare(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Event, error) {
+	return queryEvent(ctx, tx, id, "FOR KEY SHARE")
+}
+
+func (r *Repository) LockEvent(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Event, error) {
+	return queryEvent(ctx, tx, id, "FOR UPDATE")
 }

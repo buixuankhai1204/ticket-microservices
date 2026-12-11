@@ -37,4 +37,8 @@ type Repository interface {
 	WriteOutbox(ctx context.Context, tx pgx.Tx, ev domain.OutboxEvent) error
 
 	MarkEventProcessed(ctx context.Context, tx pgx.Tx, eventID uuid.UUID) (alreadyProcessed bool, err error)
+
+	GetEventForKeyShare(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Event, error)
+
+	LockEvent(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Event, error)
 }

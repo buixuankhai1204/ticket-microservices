@@ -36,12 +36,12 @@ partition preserves per-booking ordering across every hop.
 |---|---|---|---|---|
 | 1 | **booking-service** | **initiator** (`http:POST /api/v1/bookings`) | advisory lock on (user, event) → `409` if the user's `pending`, `held` and `confirmed` bookings for the event plus this one exceed 10 seats → insert `bookings` (`status='pending'`, `seat_ids`, `failure_reason=NULL`) + write/delete `outbox_events` | `BookingRequested` |
 | 1b | **booking-service** | **initiator** (`http:POST /api/v1/bookings/{id}/cancel`) — owner cancellation | `SELECT … FROM bookings WHERE id=$id AND user_id=$sub FOR UPDATE` → if `pending`, `held` or `confirmed`: `UPDATE bookings SET status='cancelled', failure_reason='user_cancelled'` + write/delete `outbox_events`; if already `cancelled`: no change | `BookingCancelled` |
-| 2 | **event-service** | reactor (`consume:BookingRequested`) | `processed_events` check → read the event (missing or ended: refuse) → `SELECT … FROM seats WHERE id = ANY($seat_ids) FOR UPDATE` → if all `available`: `UPDATE seats SET status='reserved'` + insert `seat_reservations` (`status='held'`) + write/delete `outbox_events`; else: write/delete `outbox_events` only | `SeatReserved` **or** `SeatReservationFailed` |
+| 2 | **event-service** | reactor (`consume:BookingRequested`) | `processed_events` check → `SELECT … FROM events WHERE id=$ticketed_event_id FOR KEY SHARE` (missing, draft, cancelled, ended or paused: refuse) → `SELECT … FROM seats WHERE id = ANY($seat_ids) FOR UPDATE` → if all `available`: `UPDATE seats SET status='reserved'` + insert `seat_reservations` (`status='held'`) + write/delete `outbox_events`; else: write/delete `outbox_events` only | `SeatReserved` **or** `SeatReservationFailed` |
 | 3a | **booking-service** | reactor (`consume:SeatReserved`) — hold | `processed_events` check → `SELECT … FROM bookings WHERE id=$booking_id FOR UPDATE` → if `status='pending'`: `UPDATE bookings SET status='held', hold_expires_at=now+HOLD_PERIOD, subtotal_minor=total_price_minor` (null when the event carries no total) + write/delete `outbox_events`; else: no change | `BookingHeld` (then waits for the owner) |
 | 3c | **booking-service** | **initiator** (`http:POST /api/v1/bookings/{id}/confirm`) — owner confirmation | `SELECT … FROM bookings WHERE id=$id AND user_id=$sub FOR UPDATE` → if `held` and `now < hold_expires_at`: `UPDATE bookings SET status='confirmed', hold_expires_at=NULL` + write/delete `outbox_events`; already `confirmed`: no change; `pending`, `cancelled`, expired, or `held` with a `pending` discount: `409` | `BookingConfirmed` |
 | 3b | **booking-service** | reactor (`consume:SeatReservationFailed`) — **compensation** | `processed_events` check → `SELECT … bookings … FOR UPDATE` → if `status='pending'`: `UPDATE bookings SET status='cancelled', failure_reason=$reason` + write/delete `outbox_events` | `BookingCancelled` |
 | 4a | **event-service** | reactor (`consume:BookingConfirmed`) — finalize | `processed_events` check → `SELECT … FROM seat_reservations WHERE booking_id=$booking_id FOR UPDATE` → if `status='held'`: `UPDATE seats SET status='booked' WHERE id = ANY($seat_ids)` + `UPDATE seat_reservations SET status='finalized'`; if `released` (the owner's cancellation overtook this event): no change | — (terminal) |
-| 4b | **event-service** | reactor (`consume:BookingCancelled`) — **compensation** | `processed_events` check → `SELECT … seat_reservations … FOR UPDATE` → if `status='held'`, or `'finalized'` and `reason='user_cancelled'`: `UPDATE seats SET status='available'` + `UPDATE seat_reservations SET status='released'`; if no row: `INSERT` it as `released` so a later `BookingRequested` is refused | — (terminal) |
+| 4b | **event-service** | reactor (`consume:BookingCancelled`) — **compensation** | `processed_events` check → `SELECT … seat_reservations … FOR UPDATE` → if `status='held'`, or `'finalized'` and `reason` ∈ {`user_cancelled`, `event_cancelled`, `admin_cancelled`}: `UPDATE seats SET status='available'` + `UPDATE seat_reservations SET status='released'`; if no row: `INSERT` it as `released` so a later `BookingRequested` is refused | — (terminal) |
 | 4c | **analytics-service** | reactor (`consume:BookingConfirmed` / `consume:BookingCancelled`) — read model | `processed_events` check → `INSERT INTO booking_outcomes (…, status)` (`status` = `confirmed`/`cancelled`); a `cancelled` outcome replaces a `confirmed` one, never the reverse | — (terminal) |
 
 Steps 3a/3b are the two arms of one decision (3c is the owner's follow-up to 3a); steps 4a/4b/4c are fan-out on the
@@ -61,10 +61,10 @@ event being booked (named distinctly so it never collides with the saga
 |---|---|---|---|---|---|---|---|
 | `BookingRequested` | `booking` | `booking.events` | `booking_id` | booking-service (outbox/CDC) | `event-service-BookingRequested` | **effectively-once** — the consumer performs a seat state transition (`available→reserved`) that is harmful if replayed, and a lost event strands the booking in `pending` until the reaper; at-least-once + `processed_events` dedupe on `event_id` = exactly-once processing. | `event_id` uuid, `booking_id` uuid, `user_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `requested_at` string(RFC3339) |
 | `SeatReserved` | `seat_reservation` | `seat_reservation.events` | `booking_id` | event-service (outbox/CDC) | `booking-service-SeatReserved` | **effectively-once** — drives `booking pending→held`; a duplicate would restart the hold period, a loss strands `pending`. Dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `total_price_minor` int (sum of the reserved seats' prices in minor units, capped at the int64 maximum; optional for the consumer), `reserved_at` string(RFC3339) |
-| `SeatReservationFailed` | `seat_reservation` | `seat_reservation.events` | `booking_id` | event-service (outbox/CDC) | `booking-service-SeatReservationFailed` | **effectively-once** — drives the `pending→cancelled` compensation; a duplicate would double-cancel / double-emit, a loss strands `pending`. Dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `reason` string (`seat_unavailable`\|`seat_not_found`\|`event_not_found`\|`event_ended`), `failed_at` string(RFC3339) |
+| `SeatReservationFailed` | `seat_reservation` | `seat_reservation.events` | `booking_id` | event-service (outbox/CDC) | `booking-service-SeatReservationFailed` | **effectively-once** — drives the `pending→cancelled` compensation; a duplicate would double-cancel / double-emit, a loss strands `pending`. Dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `reason` string (`seat_unavailable`\|`seat_not_found`\|`event_not_found`\|`event_ended`\|`sales_paused`\|`event_cancelled`), `failed_at` string(RFC3339) |
 | `BookingHeld` | `booking` | `booking.events` | `booking_id` | booking-service (outbox/CDC) | `product-service-booking-events` (event-service and analytics-service skip it) | **effectively-once** — tells product-service the hold exists and when it ends; a duplicate is deduped on `event_id`, a loss only means no food or drink order can be placed for that booking until it is confirmed. | `event_id` uuid, `booking_id` uuid, `user_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `hold_expires_at` string(RFC3339), `occurred_at` string(RFC3339) |
 | `BookingConfirmed` | `booking` | `booking.events` | `booking_id` | booking-service (outbox/CDC) | `event-service-BookingConfirmed`, `analytics-service-BookingConfirmed`, `product-service-booking-events`, `user-service-booking-events` | **effectively-once** — event-service does `reserved→booked` (harmful if replayed); analytics inserts a `booking_outcomes` row under a `UNIQUE(booking_id)`; product-service records the booking as `confirmed` in `booking_refs`. All dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `user_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `occurred_at` string(RFC3339) |
-| `BookingCancelled` | `booking` | `booking.events` | `booking_id` | booking-service (outbox/CDC) | `event-service-BookingCancelled`, `analytics-service-BookingCancelled`, `product-service-booking-events`, `user-service-booking-events` | **effectively-once** — event-service releases the held seats (`reserved→available`); analytics inserts a `booking_outcomes` row under `UNIQUE(booking_id)`; product-service records the booking as `cancelled` and cancels its placed orders, restoring stock. All dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `user_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `reason` string (`seat_unavailable`\|`reservation_timeout`\|`hold_expired`\|`user_cancelled`), `occurred_at` string(RFC3339) |
+| `BookingCancelled` | `booking` | `booking.events` | `booking_id` | booking-service (outbox/CDC) | `event-service-BookingCancelled`, `analytics-service-BookingCancelled`, `product-service-booking-events`, `user-service-booking-events` | **effectively-once** — event-service releases the held seats (`reserved→available`); analytics inserts a `booking_outcomes` row under `UNIQUE(booking_id)`; product-service records the booking as `cancelled` and cancels its placed orders, restoring stock. All dedupe on `event_id`. | `event_id` uuid, `booking_id` uuid, `user_id` uuid, `ticketed_event_id` uuid, `seat_ids` uuid[], `reason` string (`seat_unavailable`\|`reservation_timeout`\|`hold_expired`\|`user_cancelled`\|`event_cancelled`\|`admin_cancelled`), `occurred_at` string(RFC3339) |
 
 No event in this saga is at-most-once: every one carries state and travels
 through the transactional outbox. If a best-effort "seats-selling-fast"
@@ -106,7 +106,7 @@ sequenceDiagram
     Note over BDB,K: Debezium tails WAL → booking.events (key=booking_id)
 
     K->>E: BookingRequested  (booking.events)
-    E->>EDB: txn: processed_events? → SELECT seats FOR UPDATE (all available)<br/>→ seats: available→reserved + seat_reservations(status=held)<br/>+ outbox(SeatReserved) + processed_events
+    E->>EDB: txn: processed_events? → SELECT events FOR KEY SHARE (on sale) → SELECT seats FOR UPDATE (all available)<br/>→ seats: available→reserved + seat_reservations(status=held)<br/>+ outbox(SeatReserved) + processed_events
     Note over EDB,K: Debezium → seat_reservation.events (key=booking_id)
 
     K->>B: SeatReserved  (seat_reservation.events)
@@ -143,15 +143,19 @@ Terminal: `bookings.status='confirmed'`, all `seat_ids` at `status='booked'`,
 - **Terminal state:** `bookings.status='cancelled'`, seats `available`,
   `booking_outcomes` `status='cancelled'`.
 
-### 5.1 The seats cannot be reserved (taken, wrong event, or the event is over)
+### 5.1 The seats cannot be reserved (taken, wrong event, or the event is not on sale)
 
-- **Fails at:** step 2, event-service. First the event is read: if it does not
-  exist, or its `ends_at` is not after the time of processing, nothing else is
-  read. Otherwise the `SELECT … seats … FOR UPDATE` shows at
+- **Fails at:** step 2, event-service. First the event row is read
+  `FOR KEY SHARE`: if it does not exist or is a `draft` (`event_not_found`), is
+  `cancelled` (`event_cancelled`), its `ends_at` is not after the time of
+  processing (`event_ended`), or it is `paused` (`sales_paused`), nothing else is
+  read. The key-share lock lets reservations for one event run side by side, but
+  a pause or cancel locks the row `FOR UPDATE` before changing the status, so a
+  reservation either commits before the change or reads the new status. Otherwise the `SELECT … seats … FOR UPDATE` shows at
   least one seat not `available` (held/booked by another booking), or a
   `seat_id` does not exist, or a seat's `event_id` ≠ `ticketed_event_id`.
 - **Emitted instead:** `SeatReservationFailed` with `reason` ∈
-  `{seat_unavailable, seat_not_found, event_not_found, event_ended}`. **No seat rows change**
+  `{seat_unavailable, seat_not_found, event_not_found, event_ended, sales_paused, event_cancelled}`. **No seat rows change**
   and **no `seat_reservations` row is written** — only the outbox row, plus
   `processed_events` for the incoming `BookingRequested`. The transaction still
   commits (this is a *permanent domain outcome*, not an error), so the offset is
@@ -279,7 +283,7 @@ every arrival order has to end with free seats:
 | before event-service consumes `BookingRequested` | `ReleaseSeat` records a `released` row, so the reservation is refused |
 | while seats are held and the booking is `pending` or `held` | `ReleaseSeat` frees them; a late `SeatReserved` finds a non-`pending` booking and changes nothing |
 | after confirmation, before `FinalizeSeat` | `ReleaseSeat` frees the held seats; `FinalizeSeat` then finds `released` and changes nothing |
-| after `FinalizeSeat` | `ReleaseSeat` frees the `booked` seats because `reason='user_cancelled'`; any other reason against a `finalized` reservation is still dead-lettered |
+| after `FinalizeSeat` | `ReleaseSeat` frees the `booked` seats because `reason` is `user_cancelled`, `event_cancelled` or `admin_cancelled`; any other (automatic) reason against a `finalized` reservation is still dead-lettered |
 
 product-service cancels the booking's product orders on the same event, and
 analytics counts the booking as cancelled whichever outcome arrives first.
@@ -293,7 +297,7 @@ analytics counts the booking as cancelled whichever outcome arrives first.
 | 3a. HoldBooking | `bookings.status='pending'→'held'` + `BookingHeld` | `hold_expires_at` passes, or the owner cancels | **ExpireHold** / owner cancel — `held→cancelled`, emit `BookingCancelled` | booking-service | `bookings.status='cancelled'` |
 | 3c. ConfirmBooking | `bookings.status='held'→'confirmed'` + `BookingConfirmed` | *none* — success terminal for the booking. If step 4a fails it is retried / DLQ'd, the booking is **not** un-confirmed (see §5.5). | n/a | — | `bookings.status='confirmed'` |
 | 3b. CancelBooking | `bookings.status='pending'→'cancelled'` + `BookingCancelled` | *none* — this **is** the compensation; it is a terminal forward transaction. | n/a | — | `bookings.status='cancelled'` |
-| 4a. FinalizeSeat | `seats: reserved→booked` + `seat_reservations: held→finalized` | `BookingCancelled` with `reason='user_cancelled'` only; a failure of this step goes to DLQ + operator, never auto-reversed. | **ReleaseSeat** — `seats: booked→available`, `finalized→released` | event-service | seats `booked`, or `available` after an owner cancellation |
+| 4a. FinalizeSeat | `seats: reserved→booked` + `seat_reservations: held→finalized` | `BookingCancelled` with `reason` `user_cancelled`, `event_cancelled` or `admin_cancelled` only; a failure of this step goes to DLQ + operator, never auto-reversed. | **ReleaseSeat** — `seats: booked→available`, `finalized→released` | event-service | seats `booked`, or `available` after a cancellation by the owner, an admin or the event |
 | 4b. ReleaseSeat | `seats: reserved→available` + `seat_reservations: held→released` | *none* — this **is** a compensation and is terminal. | n/a | — | seats `available` |
 | 4c. RecordBookingOutcome | `booking_outcomes` row inserted | *none* — pure projection, no downstream, idempotent under `UNIQUE(booking_id)`. | n/a | — | read-model row present |
 

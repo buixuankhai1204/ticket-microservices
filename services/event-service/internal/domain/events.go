@@ -13,6 +13,9 @@ const (
 	ReasonEventNotFound   = "event_not_found"
 	ReasonEventEnded      = "event_ended"
 	ReasonUserCancelled   = "user_cancelled"
+	ReasonSalesPaused     = "sales_paused"
+	ReasonEventCancelled  = "event_cancelled"
+	ReasonAdminCancelled  = "admin_cancelled"
 )
 
 type OutboxEvent interface {
