@@ -1263,6 +1263,7 @@ async fn an_admin_reads_another_users_booking_with_its_cancel_and_check_in_detai
     let (missing, _) = svc
         .admin_get(&format!("/api/v1/admin/bookings/{}", Uuid::new_v4()))
         .await;
+    let (malformed, malformed_body) = svc.admin_get("/api/v1/admin/bookings/not-a-uuid").await;
     assert_eq!(svc.cancel_as(Some(&token), &booking).await.0, 200);
     sqlx::query("UPDATE bookings SET cancelled_by = $2, cancel_note = $3 WHERE id = $1")
         .bind(id_of(&booking).parse::<Uuid>().unwrap())
@@ -1273,7 +1274,8 @@ async fn an_admin_reads_another_users_booking_with_its_cancel_and_check_in_detai
         .unwrap();
     let (_, cancelled) = svc.admin_get(&path).await;
 
-    assert_eq!((status, missing), (200, 404));
+    assert_eq!((status, missing, malformed), (200, 404, 400));
+    assert!(malformed_body["error"].is_string(), "{malformed_body}");
     assert_eq!(read["user_id"], json!(buyer));
     assert_eq!(read["status"], "confirmed");
     assert_eq!(read["seat_ids"].as_array().unwrap().len(), 2);
@@ -1335,13 +1337,13 @@ async fn the_event_summary_counts_every_status_and_values_confirmed_bookings_net
     assert_eq!(
         summary,
         json!({
-            "event_id": event,
             "by_status": { "pending": 1, "held": 1, "confirmed": 3, "cancelled": 1 },
             "confirmed_seats": 6,
             "ticket_value_minor": 1_500,
             "discount_minor": 100,
             "net_minor": 1_400,
-            "checked_in": { "bookings": 1, "seats": 2 },
+            "checked_in_bookings": 1,
+            "checked_in_seats": 2,
             "open_bookings": 5
         })
     );

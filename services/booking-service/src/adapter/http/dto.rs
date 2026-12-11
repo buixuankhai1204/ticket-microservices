@@ -158,27 +158,20 @@ pub struct StatusCountsResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct CheckedInResponse {
-    pub bookings: i64,
-    pub seats: i64,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
 pub struct BookingSummaryResponse {
-    pub event_id: Uuid,
     pub by_status: StatusCountsResponse,
     pub confirmed_seats: i64,
     pub ticket_value_minor: i64,
     pub discount_minor: i64,
     pub net_minor: i64,
-    pub checked_in: CheckedInResponse,
+    pub checked_in_bookings: i64,
+    pub checked_in_seats: i64,
     pub open_bookings: i64,
 }
 
-impl BookingSummaryResponse {
-    pub fn new(event_id: Uuid, summary: &BookingSummary) -> Self {
+impl From<&BookingSummary> for BookingSummaryResponse {
+    fn from(summary: &BookingSummary) -> Self {
         Self {
-            event_id,
             by_status: StatusCountsResponse {
                 pending: summary.by_status.pending,
                 held: summary.by_status.held,
@@ -189,10 +182,8 @@ impl BookingSummaryResponse {
             ticket_value_minor: summary.ticket_value_minor,
             discount_minor: summary.discount_minor,
             net_minor: summary.net_minor(),
-            checked_in: CheckedInResponse {
-                bookings: summary.checked_in_bookings,
-                seats: summary.checked_in_seats,
-            },
+            checked_in_bookings: summary.checked_in_bookings,
+            checked_in_seats: summary.checked_in_seats,
             open_bookings: summary.open_bookings(),
         }
     }

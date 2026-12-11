@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use axum::extract::rejection::QueryRejection;
+use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
@@ -301,6 +301,15 @@ fn bad_query(rejection: QueryRejection) -> (StatusCode, Json<ErrorResponse>) {
     )
 }
 
+fn bad_path(rejection: PathRejection) -> (StatusCode, Json<ErrorResponse>) {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(ErrorResponse {
+            error: rejection.body_text(),
+        }),
+    )
+}
+
 #[derive(Debug, Deserialize)]
 pub struct AdminListBookingsParams {
     pub event_id: Option<Uuid>,
@@ -393,7 +402,7 @@ pub async fn admin_booking_summary(
         .execute(params.event_id)
         .await
         .map_err(map_error)?;
-    Ok(Json(BookingSummaryResponse::new(params.event_id, &summary)))
+    Ok(Json(BookingSummaryResponse::from(&summary)))
 }
 
 #[utoipa::path(
@@ -404,6 +413,7 @@ pub async fn admin_booking_summary(
     ),
     responses(
         (status = 200, description = "Any user's booking with its cancel and check-in details", body = AdminBookingResponse),
+        (status = 400, description = "The id is not a UUID", body = ErrorResponse),
         (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
         (status = 403, description = "Caller is not listed in BOOKING_ADMIN_USER_IDS", body = ErrorResponse),
         (status = 404, description = "Booking not found", body = ErrorResponse),
@@ -414,8 +424,9 @@ pub async fn admin_booking_summary(
 pub async fn admin_get_booking(
     _admin: AdminUser,
     State(state): State<Arc<AppState>>,
-    Path(id): Path<Uuid>,
+    id: Result<Path<Uuid>, PathRejection>,
 ) -> Result<Json<AdminBookingResponse>, (StatusCode, Json<ErrorResponse>)> {
+    let Path(id) = id.map_err(bad_path)?;
     let booking = state
         .admin_get_booking
         .execute(id)
