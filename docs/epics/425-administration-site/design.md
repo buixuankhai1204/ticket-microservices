@@ -58,7 +58,9 @@ sequenceDiagram
     ES-->>W: 201 Created {id, status: draft}
     A->>W: Publish, confirmed in a dialog
     W->>ES: POST /api/v1/admin/events/{eventID}/publish
+    Note over W,ES: eventID is not a UUID (and, for PUT, a malformed body): 400 Bad Request before any lock
     ES->>EDB: txn: SELECT events FOR UPDATE
+    Note over ES,EDB: no such event: 404 Not Found
     alt the event is a draft and has not ended
         ES->>EDB: txn: (same transaction) status on_sale, status_changed_at + event_changes(published)
         ES-->>W: 200 OK {id, status: on_sale}
@@ -134,7 +136,9 @@ sequenceDiagram
 
     A->>W: Pause sales
     W->>ES: POST /api/v1/admin/events/{eventID}/pause
+    Note over W,ES: eventID is not a UUID (and, for PUT, a malformed body): 400 Bad Request before any lock
     ES->>EDB: txn: SELECT events FOR UPDATE
+    Note over ES,EDB: no such event: 404 Not Found
     alt on sale and not ended
         ES->>EDB: txn: (same transaction) status paused + event_changes(paused)
         ES-->>W: 200 OK {status: paused}
@@ -144,7 +148,9 @@ sequenceDiagram
     Note over ES,EDB: reservations holding the key-share lock finish first, later ones see paused and fail with sales_paused
     A->>W: Resume sales
     W->>ES: POST /api/v1/admin/events/{eventID}/resume
+    Note over W,ES: eventID is not a UUID (and, for PUT, a malformed body): 400 Bad Request before any lock
     ES->>EDB: txn: SELECT events FOR UPDATE
+    Note over ES,EDB: no such event: 404 Not Found
     alt paused and not ended
         ES->>EDB: txn: (same transaction) status on_sale + event_changes(resumed)
         ES-->>W: 200 OK {status: on_sale}
@@ -165,15 +171,17 @@ sequenceDiagram
 
     A->>W: Save on the Details tab
     W->>ES: PUT /api/v1/admin/events/{eventID} {name, description, venue, starts_at, ends_at}
+    Note over W,ES: eventID is not a UUID (and, for PUT, a malformed body): 400 Bad Request before any lock
     ES->>ES: validate with the create rules and ends_at after now
     alt the values break a rule
         ES-->>W: 400 Bad Request {error}
     else the values are valid
         ES->>EDB: txn: SELECT events FOR UPDATE
+        Note over ES,EDB: no such event: 404 Not Found
         alt not cancelled and not ended
             ES->>EDB: txn: (same transaction) update details + event_changes(updated, changed fields)
             opt the dates of an on-sale or paused event changed (T18)
-                ES->>EDB: txn: (same transaction) outbox(EventRescheduled)
+                ES->>EDB: txn: (same transaction) outbox(EventRescheduled) (planned: T18)
             end
             ES-->>W: 200 OK {event}
         else cancelled or ended
@@ -202,6 +210,7 @@ sequenceDiagram
         ES-->>W: 400 Bad Request {error}
     else the reason is valid
         ES->>EDB: txn: SELECT events FOR UPDATE
+        Note over ES,EDB: no such event: 404 Not Found
         alt on sale or paused, not ended
             ES->>EDB: txn: (same transaction) status cancelled, cancel_reason + event_changes(cancelled) + outbox(EventCancelled)
             ES-->>W: 200 OK {status: cancelled}
