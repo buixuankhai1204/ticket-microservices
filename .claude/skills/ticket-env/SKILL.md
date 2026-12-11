@@ -40,6 +40,9 @@ python3 scripts/ticket-env.py plan --services booking            # what would st
 python3 scripts/ticket-env.py up <env> --services booking,user   # create, or bring to the current code
 python3 scripts/ticket-env.py up <env> --fresh                   # the same, from empty databases
 eval "$(python3 scripts/ticket-env.py env <env>)"                # gateway URL, ports, admin id, key
+python3 scripts/ticket-env.py status <env>                       # readiness, connectors, dead letters, lag
+python3 scripts/ticket-env.py logs <env> --grep <id>             # follow one request or booking across services
+python3 scripts/ticket-env.py token <env> [--sub <user id>]      # one-hour token, the env admin by default
 python3 scripts/ticket-env.py add <env> analytics                # start one more service and its database
 python3 scripts/ticket-env.py remove <env> analytics             # stop it and delete its data
 python3 scripts/ticket-env.py stop <env>                         # free CPU, memory and the cap; keep data
@@ -54,16 +57,19 @@ python3 scripts/ticket-env.py gc [--dry-run]                     # see Lifecycle
   `booking`; `web` brings `user` and `event`). Kafka, topics and JWT keys are always there; Kafka
   Connect and Debezium only when a selected service publishes through the outbox; Kong unless
   `--no-gateway` (a route to a service that is not running answers 503). `--with monitoring` adds
-  Prometheus and Grafana, `--with redis` adds Redis.
+  Prometheus and Grafana (`$TICKET_ENV_PROMETHEUS_PORT`, `$TICKET_ENV_GRAFANA_PORT`) for a task with a
+  latency or metrics criterion.
 - `up` is idempotent and only ever adds services; `remove` is the one way to drop one. It returns
   when every container is healthy, every service answers `/readyz` and every outbox connector is
   `RUNNING`, and fails with the logs otherwise.
-- The data is created by the services' own migrations. Seed what a test needs through the API,
-  as the env admin (`E2E_ADMIN_USER_ID`, tokens signed with `E2E_JWT_PRIVATE_KEY_FILE`).
+- The databases start empty, with only the services' own migrations. Create what a check needs
+  through the API with the requests in `docs/curl-examples.md`, `GATEWAY_URL=$E2E_BASE_URL` and
+  `JWT_TOKEN=$(python3 scripts/ticket-env.py token <env>)`.
 - After editing a migration that already ran in the environment, use `--fresh`: a changed file
   no longer matches what the database recorded.
-- `docker compose -f "$TICKET_ENV_COMPOSE_FILE" logs <service>` reads its logs. Do not run plain
-  `docker compose` commands from a checkout: those are the user's stack.
+- `docker compose -f "$TICKET_ENV_COMPOSE_FILE" exec …` reaches a container. Plain `docker compose
+  up`, `down` and the like, and every `docker … prune`, are blocked in a worktree by
+  `ticket-env-guard.sh`: they would hit the user's stack or delete other tickets' data.
 
 ## Lifecycle
 
@@ -76,6 +82,8 @@ python3 scripts/ticket-env.py gc [--dry-run]                     # see Lifecycle
 
 At most `TICKET_ENV_MAX` environments run at once (default 3, the same as the implementer cap);
 stopped ones do not count. If `up` refuses, report it; do not stop someone else's to make room.
+They boot one at a time, so `up` may say it is waiting on 'boot'. Run it in the background when it has
+to wait or build a Rust image: a killed `up` has to start over.
 
 ## Which checks need one
 
@@ -85,7 +93,7 @@ stopped ones do not count. If `up` refuses, report it; do not stop someone else'
 | integration, component | none needed: they start their own Testcontainers. `env <env> --for <service>` points them at the environment's Postgres and Kafka instead; use it only when Docker is short on memory |
 | e2e tier (`scripts/run-tests.sh e2e <svc>`) | yes, with `eval "$(… env <env>)"` |
 | a saga across services, a manual curl through Kong | yes |
-| web Playwright flow | yes, `web` selected; run `npx playwright test` with `E2E_BASE_URL` from `env` |
+| web Playwright flow | `E2E_ENV=<env> scripts/run-web-e2e.sh`, which brings `web` and `product` up in your environment and leaves it running |
 
 Start with the fewest services the check needs and `add` more when a check shows you need them;
 say in the PR's Verification section which environment and services each runtime check used.

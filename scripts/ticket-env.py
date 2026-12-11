@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import base64
 import contextlib
 import datetime as dt
 import fcntl
@@ -142,10 +143,27 @@ def port_free(port):
             return False
 
 
+def running_projects():
+    fmt = '{{.Label "' + PROJECT_LABEL + '"}}'
+    return set(output(["docker", "ps", "--format", fmt], "docker ps").split())
+
+
+def live_status(state, running):
+    if project(state["id"]) in running:
+        return "failed" if state["status"] == "failed" else "running"
+    return "failed" if state["status"] == "failed" else "stopped"
+
+
+def busy(env_id):
+    with env_lock(env_id, wait=False) as free:
+        return not free
+
+
 def reserve(state):
     with lock("slots"):
         others = [s for s in all_states() if s["id"] != state["id"]]
-        active = [s["id"] for s in others if s["status"] != "stopped"]
+        running = running_projects()
+        active = [s["id"] for s in others if project(s["id"]) in running or busy(s["id"])]
         limit = int(os.environ.get("TICKET_ENV_MAX", "3"))
         if len(active) >= limit:
             die(f"{len(active)} environments are running ({', '.join(active)}) and TICKET_ENV_MAX is {limit}; "
@@ -295,6 +313,8 @@ def render(state, files_dir):
             env["CONNECTORS"] = " ".join(a["connector"] for a in publishers)
         env.update(MANIFEST["lean_env"].get(name, {}))
         svc["environment"] = env
+        if name in MANIFEST["healthcheck"]:
+            svc["healthcheck"] = MANIFEST["healthcheck"][name]
         svc["mem_limit"] = memory.get(name, memory["default"])
         if "build" in svc:
             svc["image"] = f"ticket-env/{name}:{context_hash(state['checkout'], svc['build']['context'])}"
@@ -494,7 +514,7 @@ def marks_failure(state):
 
 def apply(state):
     env_id, files_dir = state["id"], env_dir(state["id"]) / "files"
-    with marks_failure(state):
+    with marks_failure(state), lock("boot"):
         old = current_cfg(env_id)
         cfg = render(state, files_dir)
         old_services = set(old["services"]) if old else set()
@@ -605,7 +625,7 @@ def cmd_up(a):
 def change_services(a, pick):
     with env_lock(a.id):
         state = require_state(a.id)
-        if state["status"] == "stopped":
+        if live_status(state, running_projects()) == "stopped":
             die(f"{a.id} is stopped; run 'start {a.id}' first")
         if not Path(state["checkout"]).exists():
             die(f"{state['checkout']} is gone; run 'up {a.id}' from a checkout first")
@@ -644,8 +664,9 @@ def cmd_plan(a):
 def cmd_env(a):
     with env_lock(a.id):
         state = require_state(a.id)
-        if state["status"] != "running":
-            die(f"{a.id} is {state['status']}, not running")
+        status = live_status(state, running_projects())
+        if status != "running":
+            die(f"{a.id} is {status}, not running")
         save_state(state)
     cfg = current_cfg(a.id)
     values = exports(state, cfg)
@@ -653,6 +674,84 @@ def cmd_env(a):
         values.update(test_exports(state, cfg, a.for_.removesuffix("-service")))
     for k, v in values.items():
         print(f"export {k}='{v}'")
+
+
+def base64url(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def sign_token(key_file, claims):
+    unsigned = ".".join(base64url(json.dumps(part).encode()) for part in ({"alg": "RS256", "typ": "JWT"}, claims))
+    r = subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(key_file)], input=unsigned.encode(),
+                       capture_output=True, env=clean_env())
+    if r.returncode != 0:
+        die(f"could not sign the token: {r.stderr.decode().strip()}")
+    return f"{unsigned}.{base64url(r.stdout)}"
+
+
+def cmd_token(a):
+    state = require_state(a.id)
+    issuer = MANIFEST["token_issuer"]
+    print(sign_token(env_dir(a.id) / "jwt-private.pem", {
+        "iss": issuer, "sub": str(a.sub or state["admin_id"]), "email": f"{a.id}@example.com",
+        "exp": int(time.time()) + 3600}))
+
+
+def cmd_logs(a):
+    require_state(a.id)
+    cfg = current_cfg(a.id) or die(f"{a.id} never started")
+    names = [MANIFEST["services"].get(n, {}).get("compose", n) for n in a.services]
+    names = names or [n for n, svc in cfg["services"].items() if "build" in svc]
+    unknown = sorted(set(names) - set(cfg["services"]))
+    if unknown:
+        die(f"{', '.join(unknown)} is not in {a.id}; it has: {', '.join(cfg['services'])}")
+    r = compose(a.id, "logs", "--no-color", "--timestamps", "--since", a.since, *names, capture=True)
+    if r.returncode != 0:
+        die(f"docker compose logs failed for {a.id}: {r.stderr.strip()}")
+    lines = [line for line in r.stdout.splitlines() if not a.grep or a.grep in line]
+    lines.sort(key=lambda line: line.partition("| ")[2])
+    print("\n".join(lines[-a.tail:]) or "no matching lines")
+
+
+def kafka(env_id, script, *args):
+    r = compose(env_id, "exec", "-T", "kafka", script, "--bootstrap-server", "localhost:9092", *args, capture=True)
+    if r.returncode != 0:
+        die(f"{script} failed for {env_id}: {r.stderr.strip()[:300]}")
+    return [line.split() for line in r.stdout.splitlines() if line.strip()]
+
+
+def dead_letters(rows):
+    totals = {}
+    for row in rows:
+        topic, _, offset = row[0].split(":")
+        totals[topic] = totals.get(topic, 0) + int(offset or 0)
+    return {t: n for t, n in totals.items() if n}
+
+
+def consumer_lag(rows):
+    lag = {}
+    for row in rows:
+        if len(row) > 5 and row[0] != "GROUP" and "-service-" in row[0] and row[5].isdigit():
+            lag[row[0]] = lag.get(row[0], 0) + int(row[5])
+    return {g: n for g, n in lag.items() if n}
+
+
+def cmd_status(a):
+    state = require_state(a.id)
+    status = live_status(state, running_projects())
+    if status == "stopped":
+        die(f"{a.id} is stopped")
+    cfg = current_cfg(a.id)
+    pending, failed = container_problems(a.id, cfg)
+    problems = pending + [text for _, text in failed] + http_problems(state, cfg) + connector_problems(state, cfg)
+    letters = dead_letters(kafka(a.id, "kafka-get-offsets.sh", "--topic", r".*\.dlq"))
+    lag = consumer_lag(kafka(a.id, "kafka-consumer-groups.sh", "--describe", "--all-groups"))
+    print(f"{a.id}: {len(cfg['services'])} containers, services {', '.join(state['services'])}")
+    print(f"problems:     {'; '.join(problems) or 'none'}")
+    print(f"dead letters: {', '.join(f'{t} {n}' for t, n in letters.items()) or 'none'}")
+    print(f"consumer lag: {', '.join(f'{g} {n}' for g, n in lag.items()) or 'none'}")
+    if problems or letters:
+        sys.exit(1)
 
 
 def stop(state):
@@ -675,7 +774,7 @@ def cmd_start(a):
         state = require_state(a.id)
         cfg = current_cfg(a.id) or die(f"{a.id} never started; run 'up {a.id}'")
         reserve(state)
-        with marks_failure(state):
+        with marks_failure(state), lock("boot"):
             must_compose(a.id, "up", "-d")
             wait_ready(state, cfg)
         save_state(state, status="running")
@@ -704,9 +803,10 @@ def idle(state):
 
 def cmd_ls(a):
     rows = [("ID", "STATUS", "SLOT", "GATEWAY", "SERVICES", "IDLE", "BRANCH")]
+    running = running_projects()
     for s in all_states():
         gateway = f"127.0.0.1:{ports_for(s['slot'])['KONG_PROXY']}" if s["gateway"] else "-"
-        rows.append((s["id"], s["status"], str(s["slot"]), gateway, ",".join(s["services"]),
+        rows.append((s["id"], live_status(s, running), str(s["slot"]), gateway, ",".join(s["services"]),
                      str(idle(s)).split(".")[0], s["branch"] or "-"))
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     for r in rows:
@@ -735,13 +835,14 @@ def cmd_gc(a):
                 print(f"{env_id}: containers without a state file")
                 if not a.dry_run:
                     remove_env(env_id)
+    running = running_projects()
     for env_id in [s["id"] for s in all_states()]:
         with env_lock(env_id, wait=False) as free:
             state = load_state(env_id) if free else None
             if state is None:
                 continue
             exists = on_origin(state["branch"]) if state["branch"] else None
-            action, reason = gc_action(state, a.stop_after, a.keep, exists)
+            action, reason = gc_action({**state, "status": live_status(state, running)}, a.stop_after, a.keep, exists)
             if exists and not state["pushed"]:
                 state["pushed"] = True
                 write_json(env_dir(env_id) / "state.json", state)
@@ -789,6 +890,14 @@ def parser():
     command("remove", cmd_remove, "stop services and delete their data").add_argument("services", nargs="+")
     env = command("env", cmd_env, "print export lines for tests")
     env.add_argument("--for", dest="for_", metavar="SERVICE", help="also set TEST_DATABASE_URL and TEST_KAFKA_BROKERS")
+    token = command("token", cmd_token, "print a one-hour token signed with the environment's key")
+    token.add_argument("--sub", type=uuid.UUID, help="user id (default: the environment's admin)")
+    command("status", cmd_status, "readiness, connectors, dead letters and consumer lag; exit 1 on a problem")
+    logs = command("logs", cmd_logs, "logs of the repo's services in time order")
+    logs.add_argument("services", nargs="*", help="limit to these services or containers")
+    logs.add_argument("--grep", help="only lines with this text, e.g. a request id or booking id")
+    logs.add_argument("--since", default="1h")
+    logs.add_argument("--tail", type=int, default=100)
     command("stop", cmd_stop, "free CPU and memory, keep the data")
     command("start", cmd_start, "resume a stopped environment")
     command("down", cmd_down, "delete an environment with its data")

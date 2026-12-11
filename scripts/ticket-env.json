@@ -42,8 +42,7 @@
   "fan_in": ["kong", "prometheus"],
   "cdc": ["kafka-connect", "outbox-ready", "connect-init"],
   "extras": {
-    "monitoring": ["prometheus", "grafana", "kafka-exporter", "blackbox-exporter"],
-    "redis": ["redis"]
+    "monitoring": ["prometheus", "grafana", "kafka-exporter", "blackbox-exporter"]
   },
   "ports": {
     "USER_DB": 5433,
@@ -73,7 +72,12 @@
   "admin_vars": ["USER_ADMIN_USER_IDS", "EVENT_ADMIN_USER_IDS", "PRODUCT_ADMIN_USER_IDS", "ANALYTICS_ADMIN_USER_IDS", "WEB_ADMIN_USER_IDS"],
   "lean_env": {
     "kafka": {
-      "KAFKA_HEAP_OPTS": "-Xmx512m -Xms256m"
+      "KAFKA_HEAP_OPTS": "-Xmx512m -Xms256m",
+      "KAFKA_JVM_PERFORMANCE_OPTS": "-XX:+UseSerialGC -XX:TieredStopAtLevel=1"
+    },
+    "kafka-init": {
+      "KAFKA_HEAP_OPTS": "-Xmx128m",
+      "KAFKA_JVM_PERFORMANCE_OPTS": "-XX:+UseSerialGC -XX:TieredStopAtLevel=1"
     },
     "kafka-connect": {
       "HEAP_OPTS": "-Xms256M -Xmx768M"
@@ -82,6 +86,10 @@
       "KONG_NGINX_WORKER_PROCESSES": "1"
     }
   },
+  "healthcheck": {
+    "kafka": {"test": ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/9092"], "interval": "3s", "timeout": "3s", "retries": 40}
+  },
+  "token_issuer": "user-service",
   "port_base": 30000,
   "port_step": 100,
   "max_slots": 20,

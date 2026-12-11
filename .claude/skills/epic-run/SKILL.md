@@ -146,6 +146,10 @@ verifier plus every reviewer that had BLOCKING or MAJOR findings.
 An implementer may dispute a finding with evidence. Decide it yourself when the evidence is clear
 (the spec, CLAUDE.md, or the code settles it); otherwise it counts as open.
 
+`INCOMPLETE` from the verifier is not a PASS: a check that needs the environment did not run. Free a
+place (`python3 scripts/ticket-env.py ls`, then stop one of this run's own finished environments) or
+get Docker running, and run the verifier again. If that is not possible, §7; never merge on it.
+
 After three rounds with something still open: §7.
 
 MINOR findings are listed in the PR's Review section and not fixed.

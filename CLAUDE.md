@@ -408,9 +408,9 @@ web/src/
   `typecheck`, `test` (vitest), `build` and `check:bundle` (first-load JavaScript under
   180 kB gzip). `.github/workflows/web.yml` runs all of them on pull requests that touch `web/`.
 - Tests follow the same rule as the services: few and high-value, next to the code.
-- **End to end:** `scripts/run-web-e2e.sh` starts a separate Compose project on shifted ports,
+- **End to end:** `scripts/run-web-e2e.sh` starts its own environment with `scripts/ticket-env.py`,
   seeds it through an admin it configures, runs the Playwright flow in `web/e2e/` and removes
-  the project (`E2E_KEEP_STACK=1` keeps it).
+  it (`E2E_KEEP_STACK=1` keeps it; `E2E_ENV=<env>` uses a ticket's environment and leaves it up).
 - **Serving:** `npm run dev` proxies `/api` to Kong on `localhost:8000` (`API_PROXY_TARGET`
   overrides it). Compose builds `web/Dockerfile` (nginx) and Kong serves it on `/`, so the app
   and the API share one origin. Response headers, including the Content-Security-Policy, are in
@@ -481,7 +481,7 @@ Postgres per service, Kafka, JWT key pair, admin id (in every `*_ADMIN_USER_IDS`
 (slot `n` adds `30000 + 100·n`), memory limits and a copy of the mounted config. It holds only the
 dependency closure of the services the ticket names (`scripts/ticket-env.json`: `booking` brings
 `event`, `product` brings `booking`, `web` brings `user` and `event`; Kafka Connect only with an
-outbox publisher; monitoring and Redis only on request); `add` / `remove` change that set later.
+outbox publisher; monitoring only on request); `add` / `remove` change that set later.
 State lives in the main checkout's git-ignored `.ticket-envs/`.
 
 - **A new service, port, connector or mount in `docker-compose.yml` goes into
@@ -494,8 +494,12 @@ State lives in the main checkout's git-ignored `.ticket-envs/`.
   verifier runs `up --fresh`, so it proves the change on clean data; the orchestrator runs `down`
   after the merge and leaves it stopped, data kept, on `needs-human` or a hand-over. `gc` before each
   wave or run stops idle ones and removes those whose branch is gone from origin.
+- Evidence: `status` (readiness, connectors, dead letters, consumer lag; exit 1 on a problem),
+  `logs --grep <request or booking id>` across services, `token` for API calls. The verifier answers
+  `INCOMPLETE` when a check that needs the environment did not run, and nothing merges on that.
 - At most `TICKET_ENV_MAX` (default 3, the implementer cap) run at once. An agent touches only
-  its own environment, never another ticket's or the user's default `docker compose` stack.
+  its own environment; `ticket-env-guard.sh` blocks plain `docker compose up`/`down` and
+  `docker … prune` from a worktree.
 - Unit, contract, integration and component tiers need no environment (Testcontainers already
   isolates them); the e2e tier, sagas across services, requests through Kong and the web
   Playwright flow do. `connect-init` reads its connector list from `CONNECTORS` (default: all four).
@@ -607,6 +611,10 @@ of the reference project's — merge same-shape tests into one scenario.
   `npm run lint` + `format:check` + `typecheck`), scoped to each service's own
   `go.mod`/`Cargo.toml`/`package.json`; blocks the commit (exit 2) on failure. Missing toolchains
   (or an uninstalled `node_modules`) are skipped, not failed.
+- `ticket-env-guard.sh` (`PreToolUse` on `Bash`) — only in a worktree under `.claude/worktrees/`.
+  Blocks `docker compose up/down/start/stop/restart/rm/kill/create/run/build` outside the ticket's own
+  compose file, and every `docker … prune`, so one ticket cannot touch the user's stack or another
+  ticket's data.
 - `clean-architecture-check.sh` (`PostToolUse` on `Write`/`Edit`) — for a file under a
   service's `domain/`, `platform/port/`, `usecase/`, `adapter/http/`, `adapter/repository/`,
   `adapter/cache/`, or `adapter/messaging/`, greps for imports that break the dependency rule
@@ -630,7 +638,7 @@ of the reference project's — merge same-shape tests into one scenario.
 and size of the final diff, always run from `main`'s copy).
 
 `PostToolUse` hooks can't undo the write, but exit 2 surfaces the issue to Claude in the same
-turn. All four only gate actions Claude takes inside a Claude Code session — not edits or
+turn. All five only gate actions Claude takes inside a Claude Code session — not edits or
 commits made directly in a terminal; a real `.git/hooks/pre-commit` would be needed for that
 and hasn't been added.
 

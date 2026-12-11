@@ -112,6 +112,10 @@ worktree at the new head and re-run the verifier and every reviewer that had BLO
 findings. A dispute backed by the spec, CLAUDE.md or the code is decided by you; otherwise it stays
 open. After three rounds with something open: step 7.
 
+`INCOMPLETE` from the verifier is not a PASS: a check that needs the environment did not run. Free a
+place (`python3 scripts/ticket-env.py ls`, then stop one of this run's own finished environments) or
+get Docker running, and run the verifier again. If that is not possible, step 7; never merge on it.
+
 The user's own review comments on the PR are findings too: read them
 (`gh api repos/{owner}/{repo}/pulls/<pr>/comments`, reviews, conversation), keep those by the user,
 and send them through the same loop.

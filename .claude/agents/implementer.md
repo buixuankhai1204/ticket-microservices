@@ -78,7 +78,12 @@ and nowhere else, by the preloaded `ticket-env` skill:
 ```bash
 python3 scripts/ticket-env.py up <env id> --services <list>
 eval "$(python3 scripts/ticket-env.py env <env id>)"
+python3 scripts/ticket-env.py status <env id>
 ```
+
+Look at what the change did, not only at the response: `status` shows dead letters, consumer lag
+and connectors, and `logs <env id> --grep <request, booking or event id>` follows one flow across
+the services.
 
 Run `up` again after each change you want to check (it rebuilds only what changed), with `--fresh`
 after editing a migration that already ran there. Add a service with `add` when a check shows you

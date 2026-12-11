@@ -3,7 +3,9 @@ import datetime as dt
 import importlib.util
 import io
 import itertools
+import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -71,12 +73,15 @@ class Rules(unittest.TestCase):
 
     def test_the_cap_counts_running_environments_only(self):
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, TICKET_ENV_HOME=home, TICKET_ENV_MAX="1"), \
-                mock.patch.object(tool, "port_free", return_value=True):
-            tool.save_state(state("user", env_id="kept", slot=0, status="stopped"))
+                mock.patch.object(tool, "port_free", return_value=True), \
+                mock.patch.object(tool, "running_projects", side_effect=lambda: live):
+            live = set()
+            tool.save_state(state("user", env_id="kept", slot=0, status="starting"))
             first = state("user", env_id="a")
             del first["slot"]
             tool.reserve(first)
             self.assertEqual(first["slot"], 1)
+            live = {"tkt-a"}
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 tool.reserve(state("user", env_id="kept", slot=0))
 
@@ -90,6 +95,30 @@ class Rules(unittest.TestCase):
         self.assertEqual(action(True), "stop")
         self.assertIsNone(action(None, status="stopped"), "origin unreachable is not a deleted branch")
         self.assertIsNone(action(False, status="stopped", pushed=False), "never pushed is not a deleted branch")
+
+    def test_dead_letters_and_lag_are_summed_per_topic_and_group(self):
+        self.assertEqual(tool.dead_letters([["a.dlq:0:2"], ["a.dlq:1:1"], ["b.dlq:0:0"]]), {"a.dlq": 3})
+        rows = [line.split() for line in ("GROUP TOPIC PARTITION CURRENT-OFFSET LOG-END-OFFSET LAG",
+                                          "x-service-E t 0 1 3 2", "x-service-E t 1 - 4 -", "ticket-connect t 0 1 9 8")]
+        self.assertEqual(tool.consumer_lag(rows), {"x-service-E": 2})
+
+
+class Guard(unittest.TestCase):
+    def blocked(self, command, cwd):
+        r = subprocess.run([str(ROOT / ".claude/hooks/ticket-env-guard.sh")], capture_output=True, text=True,
+                           input=json.dumps({"tool_name": "Bash", "cwd": cwd, "tool_input": {"command": command}}))
+        return r.returncode == 2
+
+    def test_a_worktree_cannot_change_stacks_outside_ticket_env(self):
+        worktree = "/repo/.claude/worktrees/task-1"
+        for command in ("docker compose up -d", "cd /repo && docker compose -f docker-compose.yml down -v",
+                        "docker-compose -p x restart kong", "docker volume prune -af"):
+            self.assertTrue(self.blocked(command, worktree), command)
+            self.assertFalse(self.blocked(command, "/repo"), command)
+        for command in ("docker compose config -q", "docker compose logs kong | grep up", "docker compose ps",
+                        'docker compose -f "$TICKET_ENV_COMPOSE_FILE" restart kong',
+                        "python3 scripts/ticket-env.py up issue-1 --services user"):
+            self.assertFalse(self.blocked(command, worktree), command)
 
 
 if __name__ == "__main__":

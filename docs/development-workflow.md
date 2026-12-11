@@ -248,16 +248,20 @@ sequenceDiagram
 
 | Property | How |
 |---|---|
-| Parallel | one Compose project per ticket (`tkt-<env>`); host ports from a slot (`30000 + 100·n`, checked free before use); file locks so two commands never take one slot or change one environment together |
+| Parallel | one Compose project per ticket (`tkt-<env>`); host ports from a slot (`30000 + 100·n`, checked free before use); file locks so two commands never take one slot or change one environment together. Environments run side by side but boot one at a time: booting is all CPU, and three at once starved Kafka until its health checks failed |
 | Isolated, dedicated data | own containers, network, Postgres per service, Kafka and JWT key pair, plus a fresh admin UUID in every `*_ADMIN_USER_IDS`. The root `.env` and the caller's shell variables are not read. A compose file that would share a port, volume, network or host path is refused |
 | Self-contained | mounted config is copied into the environment, so a config change is picked up by the next `up` and a stopped environment still starts after its worktree is removed |
 | Ready means ready | `up` returns when containers are healthy, services answer `/readyz` and every outbox connector is `RUNNING` |
-| Only what is needed | the services the ticket names plus the flow dependencies in `scripts/ticket-env.json`; Debezium only with an outbox publisher; monitoring and Redis only on request; `add` / `remove` change the set later, and `remove` deletes the dropped database and resets its connector |
+| Observable | `status` reports readiness, connectors, dead letters and consumer lag; `logs --grep` follows a request or booking id across services; `token` signs a token for API calls; `--with monitoring` adds Prometheus and Grafana |
+| Enforced | `ticket-env-guard.sh` blocks plain `docker compose up`/`down` and `docker … prune` in a worktree; a check that needs the environment and did not run makes the verdict `INCOMPLETE`, which never merges |
+| Only what is needed | the services the ticket names plus the flow dependencies in `scripts/ticket-env.json`; Debezium only with an outbox publisher; monitoring only on request; `add` / `remove` change the set later, and `remove` deletes the dropped database and resets its connector |
 | Cheap | images are tagged by a hash of their build context, so services no ticket changed are built once and shared; one Kong worker and smaller Kafka heaps; a memory limit per container; `stop` frees everything but the disk |
 | Bounded | `TICKET_ENV_MAX` running at once (default 3, the implementer cap); `gc` stops an environment idle for 24 h and removes one whose branch is gone, or that sat stopped for 14 days |
 
-These are containers, not virtual machines: tickets share Docker's kernel and CPU. That is the right
-trade for our own code on one laptop; running untrusted code would need a VM per ticket.
+These are containers, not virtual machines: tickets share Docker's kernel and CPU. Docker Sandboxes go
+further, with a microVM and a private Docker daemon per agent, but share no images between
+sandboxes. For our own code on one laptop, Compose projects are the better trade; an agent running
+untrusted code, or without permission prompts, belongs in a sandbox, where this tool can run too.
 
 Where the services come from: each task in `tasks.md` has an `Environment:` line, and an issue's
 triage and plan comments have one. Unit, contract, integration and component tests need none
@@ -319,6 +323,7 @@ new service.
 | Hook | Fires on | Blocks when |
 |---|---|---|
 | `pre-commit-check.sh` | `git commit` | `gofmt`/`go vet`, `cargo fmt --check`/`cargo clippy -D warnings`, or `npm run lint`/`format:check`/`typecheck` fails for a service with staged changes |
+| `ticket-env-guard.sh` | `docker` commands in a worktree | `docker compose up`/`down`/… outside the ticket's own environment, or any `docker … prune` |
 | `clean-architecture-check.sh` | `Write`/`Edit` under a service's layers | an import breaks the dependency rule |
 | `migration-safety-check.sh` | `Write`/`Edit` of a migration | a rolling-deploy hazard (`NOT NULL` without default, `DROP COLUMN`, type change, `RENAME`, validated constraint, `CONCURRENTLY` in a transaction) |
 | `diagram-lint.sh` | `Write`/`Edit` of Markdown with Mermaid | a malformed sequence diagram |
@@ -368,12 +373,13 @@ It combines what held up across current agentic development practice, adapted to
   Action triage example (only the issue number in the prompt, label and comment tools only).
 - **Reproduce before fixing.** Issue-resolution research and agents such as mini-SWE-agent write a
   reproduction test first and re-run it to confirm the fix.
-- **One isolated environment per ticket, with only what it needs.** Coding-agent setups pair a
-  git worktree with its own Compose project, because Compose already scopes containers, networks
-  and volumes by project name and only host ports collide; Dagger's container-use gives each agent
-  its own container and branch that a person can inspect; and ephemeral-environment tools such as
-  Signadot start only the services a change touches instead of copying the whole system. Without
-  Kubernetes request routing, this repo takes that last idea as a dependency closure per ticket.
+- **One isolated, observable environment per ticket.** Docker recommends a Compose project name per
+  feature branch to run copies side by side. OpenAI's Codex team made their app bootable per git
+  worktree, with logs and metrics the agent can query that last only as long as the task, and
+  enforces invariants with tooling instead of prose. Codex cloud environments pair an install step
+  with a start step that checks services are ready. Claude Code worktrees isolate files only, so
+  ports, databases and Kafka are this tool's job. Ephemeral-environment tools such as Signadot start
+  only what a change touches; without Kubernetes routing, that becomes a dependency closure here.
 - **Risk-based merging.** Auto-merge only low-risk diffs once CI and review are clean; keep auth,
   migrations, infrastructure and workflow changes with a person; read the policy from the default
   branch so a change cannot weaken it.
@@ -397,8 +403,8 @@ Sources: [GitHub Spec Kit](https://github.github.com/spec-kit/),
 [CodeRabbit: merge low-risk PRs](https://docs.coderabbit.ai/triage/guides/merge-low-risk-pull-requests),
 [Risk-based autonomy (Microsoft Learn)](https://learn.microsoft.com/en-gb/training/modules/governance-guardrails-operations/2-define-risk-based-autonomy),
 [Docker Compose project names](https://docs.docker.com/compose/how-tos/project-name/),
-[Parallel coding agents without collisions](https://dev.to/sahil_kat/how-to-keep-parallel-coding-agents-from-stepping-on-each-other-e5g),
-[Git worktrees for parallel AI agents (Upsun)](https://developer.upsun.com/posts/ai/git-worktrees-for-parallel-ai-coding-agents),
-[Container Use (Dagger)](https://dagger.io/blog/agent-container-use),
-[Smart ephemeral environments: share more, copy less](https://thenewstack.io/smart-ephemeral-environments-share-more-copy-less/),
+[Harness engineering (OpenAI)](https://openai.com/index/harness-engineering/),
+[Codex cloud environments](https://learn.chatgpt.com/docs/environments/cloud-environments),
+[Claude Code worktrees](https://code.claude.com/docs/en/worktrees),
+[Docker Sandboxes architecture](https://docs.docker.com/ai/sandboxes/architecture/),
 [Signadot ephemeral environments](https://www.signadot.com/solutions/ephemeral-environments/).

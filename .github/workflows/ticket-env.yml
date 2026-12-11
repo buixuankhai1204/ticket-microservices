@@ -7,6 +7,7 @@ on:
       - debezium/**
       - scripts/ticket-env.*
       - scripts/test_ticket_env.py
+      - .claude/hooks/ticket-env-guard.sh
       - .github/workflows/ticket-env.yml
 
 permissions:
