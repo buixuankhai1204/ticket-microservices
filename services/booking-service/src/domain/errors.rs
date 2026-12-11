@@ -36,6 +36,8 @@ pub enum BookingError {
     InvalidPagination,
     #[error("unknown booking status {0:?}")]
     InvalidStatus(String),
+    #[error("unknown booking status filter {0:?}")]
+    InvalidStatusFilter(String),
     #[error("unknown discount status {0:?}")]
     InvalidDiscountStatus(String),
     #[error("a stored discount has no request id or stars")]

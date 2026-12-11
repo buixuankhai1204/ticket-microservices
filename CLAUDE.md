@@ -10,7 +10,7 @@ earn and revoke membership stars and to decide star redemptions, answering `Star
 `membership.events` through the outbox), `event-service` (Go — events + seat reads,
 paginated; reserves seats for the saga), `booking-service` (Rust/axum — creates a pending
 booking, then holds or cancels it from `SeatReserved` / `SeatReservationFailed`, lets the owner
-confirm a held one within 10 minutes, reaps stale pending ones and expired holds, lets the owner cancel, and caps one user at 10 seats per event), and `analytics-service` (Go — consumes `user.events` into read models). Each has
+confirm a held one within 10 minutes, reaps stale pending ones and expired holds, lets the owner cancel, caps one user at 10 seats per event, and lets the admins in `BOOKING_ADMIN_USER_IDS` list and read any booking and summarise an event's bookings), and `analytics-service` (Go — consumes `user.events` into read models). Each has
 its own `go.mod` / `Cargo.toml` — build/lint per service (`go build ./...` + `go vet` +
 `gofmt` for Go; `cargo build` + `cargo clippy -- -D warnings` + `cargo fmt` for Rust). Every
 lock file (`go.sum`, `Cargo.lock`, `package-lock.json`) is committed, and images build with
@@ -42,7 +42,7 @@ Planned services, each expected to be its own deployable unit reachable at
 |---|---|---|---|
 | `user-service` | 8081 | `/api/v1/auth` (60 req/min), `/api/v1/users` (100 req/min), `/api/v1/membership` (100 req/min) | `/api/v1/users` and `/api/v1/membership` require JWT (`exp` claim verified); a user reads only their own record, the list and other records need `USER_ADMIN_USER_IDS`; membership reads are always the caller's own |
 | `event-service` | 8082 | `/api/v1/events` — `GET` public (1000 req/min), `POST` JWT (60 req/min); `/api/v1/admin/events` JWT (300 req/min); creating events and every admin route also gated in-service by `EVENT_ADMIN_USER_IDS` | JWT (`exp` claim verified) on writes and admin routes, signature re-checked in-service |
-| `booking-service` | 8083 | `/api/v1/bookings` (300 req/min) | JWT (`exp` claim verified) |
+| `booking-service` | 8083 | `/api/v1/bookings` (300 req/min), `/api/v1/admin/bookings` (600 req/min) | JWT (`exp` claim verified); the admin routes are also gated in-service by `BOOKING_ADMIN_USER_IDS` |
 | `analytics-service` | 8084 | `/api/v1/analytics` (60 req/min) | JWT (`exp` claim verified), signature re-checked in-service; admins only (`ANALYTICS_ADMIN_USER_IDS`) |
 | `product-service` | 8086 | `/api/v1/products` — `GET` public (600 req/min), `POST`/`PUT` JWT (60 req/min), `GET .../events/{id}/inventory` JWT (60 req/min); admin writes and that list also gated in-service by `PRODUCT_ADMIN_USER_IDS`; `/api/v1/product-orders` (300 req/min) | JWT (`exp` claim verified) on writes, the inventory list and all orders |
 | `web` | 8080 | `/` (1200 req/min) — the static web app | none |
@@ -417,7 +417,9 @@ web/src/
   `web/nginx.conf.template`; a script from another origin or an inline script is blocked.
 - **Admin screens:** tokens carry no role, so the app shows `/admin` to the ids in
   `WEB_ADMIN_USER_IDS`, served at runtime as `/config.json` (the dev server reads the same
-  variable). The services stay the authority; every admin screen handles 403.
+  variable). The services stay the authority, each with its own list (`EVENT_ADMIN_USER_IDS`,
+  `BOOKING_ADMIN_USER_IDS`, `PRODUCT_ADMIN_USER_IDS`, `USER_ADMIN_USER_IDS`,
+  `ANALYTICS_ADMIN_USER_IDS`); every admin screen handles 403.
 - **Keep `web-routes` matching on the path only.** Kong ranks a route with more match rules
   above a longer path, so adding `methods` to it would take requests from the API routes that
   match on the path alone.
