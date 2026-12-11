@@ -37,4 +37,10 @@ type Repository interface {
 	WriteOutbox(ctx context.Context, tx pgx.Tx, ev domain.OutboxEvent) error
 
 	MarkEventProcessed(ctx context.Context, tx pgx.Tx, eventID uuid.UUID) (alreadyProcessed bool, err error)
+
+	ListAdminEvents(ctx context.Context, tx pgx.Tx, f domain.EventFilter, p domain.Pagination) (events []domain.AdminEvent, total int, err error)
+
+	SummarizeEvent(ctx context.Context, tx pgx.Tx, eventID uuid.UUID) (groups []domain.SeatGroup, err error)
+
+	ListEventChanges(ctx context.Context, tx pgx.Tx, eventID uuid.UUID, p domain.Pagination) (changes []domain.EventChange, total int, err error)
 }
