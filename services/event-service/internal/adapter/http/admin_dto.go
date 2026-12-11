@@ -23,6 +23,19 @@ type AdminEventResponse struct {
 	StatusChangedAt *time.Time    `json:"status_changed_at" extensions:"x-nullable"`
 }
 
+type PublishedEventResponse struct {
+	ID     uuid.UUID `json:"id"`
+	Status string    `json:"status" enums:"on_sale"`
+}
+
+type EventStatusResponse struct {
+	Status string `json:"status" enums:"paused,on_sale"`
+}
+
+type UpdatedEventResponse struct {
+	Event EventResponse `json:"event"`
+}
+
 type SeatCountsResponse struct {
 	Capacity  int `json:"capacity"`
 	Available int `json:"available"`

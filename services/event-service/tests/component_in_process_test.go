@@ -1114,8 +1114,37 @@ func TestAnAdminPublishesPausesResumesAndEditsAnEventAndEachChangeIsRecorded(t *
 		if code != step.want {
 			t.Fatalf("%s %s = %d %s, want %d", step.method, step.path, code, raw, step.want)
 		}
-		if step.status != "" && decode[adminEvent](t, raw).Status != step.status {
-			t.Fatalf("%s %s answered %s, want status %s", step.method, step.path, raw, step.status)
+		if step.status != "" {
+			var gotStatus string
+			switch {
+			case step.method == http.MethodPut:
+				got := decode[struct {
+					Event struct {
+						ID     uuid.UUID `json:"id"`
+						Status string    `json:"status"`
+					} `json:"event"`
+				}](t, raw)
+				if got.Event.ID != eventID {
+					t.Fatalf("PUT %s returned event id %s, want %s", step.path, got.Event.ID, eventID)
+				}
+				gotStatus = got.Event.Status
+			case strings.HasSuffix(step.path, "/publish"):
+				got := decode[struct {
+					ID     uuid.UUID `json:"id"`
+					Status string    `json:"status"`
+				}](t, raw)
+				if got.ID != eventID {
+					t.Fatalf("POST %s returned id %s, want %s", step.path, got.ID, eventID)
+				}
+				gotStatus = got.Status
+			default:
+				gotStatus = decode[struct {
+					Status string `json:"status"`
+				}](t, raw).Status
+			}
+			if gotStatus != step.status {
+				t.Fatalf("%s %s answered %s, want status %s", step.method, step.path, raw, step.status)
+			}
 		}
 	}
 

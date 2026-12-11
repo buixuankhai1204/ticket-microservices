@@ -169,7 +169,7 @@ func (h *AdminEventsHandler) ListHistory(w http.ResponseWriter, r *http.Request)
 // @Security		BearerAuth
 // @Param			eventID	path		string				true	"event UUID"
 // @Param			body	body		UpdateEventRequest	true	"the new details"
-// @Success		200		{object}	AdminEventResponse
+// @Success		200		{object}	UpdatedEventResponse
 // @Failure		400		{object}	ErrorResponse	"eventID is not a UUID, malformed body, or invalid details or ends_at not after now"
 // @Failure		401		{object}	ErrorResponse	"invalid or missing bearer token"
 // @Failure		403		{object}	ErrorResponse	"caller is not listed in EVENT_ADMIN_USER_IDS"
@@ -213,7 +213,7 @@ func (h *AdminEventsHandler) UpdateEvent(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, ToAdminEventResponse(event))
+	writeJSON(w, http.StatusOK, UpdatedEventResponse{Event: ToEventResponse(event)})
 }
 
 // @Summary		Publish a draft event
@@ -222,7 +222,7 @@ func (h *AdminEventsHandler) UpdateEvent(w http.ResponseWriter, r *http.Request)
 // @Produce		json
 // @Security		BearerAuth
 // @Param			eventID	path		string	true	"event UUID"
-// @Success		200		{object}	AdminEventResponse
+// @Success		200		{object}	PublishedEventResponse
 // @Failure		400		{object}	ErrorResponse	"eventID is not a UUID"
 // @Failure		401		{object}	ErrorResponse	"invalid or missing bearer token"
 // @Failure		403		{object}	ErrorResponse	"caller is not listed in EVENT_ADMIN_USER_IDS"
@@ -240,7 +240,7 @@ func (h *AdminEventsHandler) PublishEvent(w http.ResponseWriter, r *http.Request
 // @Produce		json
 // @Security		BearerAuth
 // @Param			eventID	path		string	true	"event UUID"
-// @Success		200		{object}	AdminEventResponse
+// @Success		200		{object}	EventStatusResponse
 // @Failure		400		{object}	ErrorResponse	"eventID is not a UUID"
 // @Failure		401		{object}	ErrorResponse	"invalid or missing bearer token"
 // @Failure		403		{object}	ErrorResponse	"caller is not listed in EVENT_ADMIN_USER_IDS"
@@ -258,7 +258,7 @@ func (h *AdminEventsHandler) PauseEvent(w http.ResponseWriter, r *http.Request) 
 // @Produce		json
 // @Security		BearerAuth
 // @Param			eventID	path		string	true	"event UUID"
-// @Success		200		{object}	AdminEventResponse
+// @Success		200		{object}	EventStatusResponse
 // @Failure		400		{object}	ErrorResponse	"eventID is not a UUID"
 // @Failure		401		{object}	ErrorResponse	"invalid or missing bearer token"
 // @Failure		403		{object}	ErrorResponse	"caller is not listed in EVENT_ADMIN_USER_IDS"
@@ -291,7 +291,11 @@ func (h *AdminEventsHandler) changeEventStatus(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	writeJSON(w, http.StatusOK, ToAdminEventResponse(event))
+	if action == domain.EventChangePublished {
+		writeJSON(w, http.StatusOK, PublishedEventResponse{ID: event.ID, Status: string(event.Status)})
+		return
+	}
+	writeJSON(w, http.StatusOK, EventStatusResponse{Status: string(event.Status)})
 }
 
 func parseEventID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {

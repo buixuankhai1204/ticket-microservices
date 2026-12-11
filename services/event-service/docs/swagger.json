@@ -205,7 +205,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/http.AdminEventResponse"
+                            "$ref": "#/definitions/http.UpdatedEventResponse"
                         }
                     },
                     "400": {
@@ -351,7 +351,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/http.AdminEventResponse"
+                            "$ref": "#/definitions/http.EventStatusResponse"
                         }
                     },
                     "400": {
@@ -421,7 +421,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/http.AdminEventResponse"
+                            "$ref": "#/definitions/http.PublishedEventResponse"
                         }
                     },
                     "400": {
@@ -491,7 +491,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/http.AdminEventResponse"
+                            "$ref": "#/definitions/http.EventStatusResponse"
                         }
                     },
                     "400": {
@@ -1062,6 +1062,18 @@
                 }
             }
         },
+        "http.EventStatusResponse": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "paused",
+                        "on_sale"
+                    ]
+                }
+            }
+        },
         "http.EventSummaryResponse": {
             "type": "object",
             "properties": {
@@ -1197,6 +1209,20 @@
                 },
                 "total": {
                     "type": "integer"
+                }
+            }
+        },
+        "http.PublishedEventResponse": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "on_sale"
+                    ]
                 }
             }
         },
@@ -1337,6 +1363,14 @@
                 },
                 "venue": {
                     "type": "string"
+                }
+            }
+        },
+        "http.UpdatedEventResponse": {
+            "type": "object",
+            "properties": {
+                "event": {
+                    "$ref": "#/definitions/http.EventResponse"
                 }
             }
         }

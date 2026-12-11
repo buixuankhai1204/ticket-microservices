@@ -115,6 +115,14 @@ definitions:
       venue:
         type: string
     type: object
+  http.EventStatusResponse:
+    properties:
+      status:
+        enum:
+        - paused
+        - on_sale
+        type: string
+    type: object
   http.EventSummaryResponse:
     properties:
       sections:
@@ -203,6 +211,15 @@ definitions:
         type: integer
       total:
         type: integer
+    type: object
+  http.PublishedEventResponse:
+    properties:
+      id:
+        type: string
+      status:
+        enum:
+        - on_sale
+        type: string
     type: object
   http.SeatCountsResponse:
     properties:
@@ -294,6 +311,11 @@ definitions:
         type: string
       venue:
         type: string
+    type: object
+  http.UpdatedEventResponse:
+    properties:
+      event:
+        $ref: '#/definitions/http.EventResponse'
     type: object
 info:
   contact: {}
@@ -434,7 +456,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/http.AdminEventResponse'
+            $ref: '#/definitions/http.UpdatedEventResponse'
         "400":
           description: eventID is not a UUID, malformed body, or invalid details or
             ends_at not after now
@@ -532,7 +554,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/http.AdminEventResponse'
+            $ref: '#/definitions/http.EventStatusResponse'
         "400":
           description: eventID is not a UUID
           schema:
@@ -577,7 +599,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/http.AdminEventResponse'
+            $ref: '#/definitions/http.PublishedEventResponse'
         "400":
           description: eventID is not a UUID
           schema:
@@ -623,7 +645,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/http.AdminEventResponse'
+            $ref: '#/definitions/http.EventStatusResponse'
         "400":
           description: eventID is not a UUID
           schema:

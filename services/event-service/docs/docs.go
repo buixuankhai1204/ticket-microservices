@@ -212,7 +212,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/http.AdminEventResponse"
+                            "$ref": "#/definitions/http.UpdatedEventResponse"
                         }
                     },
                     "400": {
@@ -358,7 +358,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/http.AdminEventResponse"
+                            "$ref": "#/definitions/http.EventStatusResponse"
                         }
                     },
                     "400": {
@@ -428,7 +428,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/http.AdminEventResponse"
+                            "$ref": "#/definitions/http.PublishedEventResponse"
                         }
                     },
                     "400": {
@@ -498,7 +498,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/http.AdminEventResponse"
+                            "$ref": "#/definitions/http.EventStatusResponse"
                         }
                     },
                     "400": {
@@ -1069,6 +1069,18 @@ const docTemplate = `{
                 }
             }
         },
+        "http.EventStatusResponse": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "paused",
+                        "on_sale"
+                    ]
+                }
+            }
+        },
         "http.EventSummaryResponse": {
             "type": "object",
             "properties": {
@@ -1204,6 +1216,20 @@ const docTemplate = `{
                 },
                 "total": {
                     "type": "integer"
+                }
+            }
+        },
+        "http.PublishedEventResponse": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "on_sale"
+                    ]
                 }
             }
         },
@@ -1344,6 +1370,14 @@ const docTemplate = `{
                 },
                 "venue": {
                     "type": "string"
+                }
+            }
+        },
+        "http.UpdatedEventResponse": {
+            "type": "object",
+            "properties": {
+                "event": {
+                    "$ref": "#/definitions/http.EventResponse"
                 }
             }
         }
