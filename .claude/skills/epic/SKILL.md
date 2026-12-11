@@ -91,6 +91,11 @@ Copy `${CLAUDE_SKILL_DIR}/templates/tasks.md`. Sizing rules:
   covered by some task. `Skill` names an existing skill (`/new-go-api-endpoint`,
   `/new-rust-api-endpoint`, `/new-migration`, `/add-caching`, …) or `none`. `Verify` lists real
   commands (`scripts/run-tests.sh <tier> <service>`, `npm run …`).
+- `Environment` lists the services a task's runtime checks need (e2e tier, a saga across
+  services, a curl through Kong, the web Playwright flow), or `none` when its Verify list is unit,
+  contract, integration or component only. Name the fewest: `scripts/ticket-env.json` adds flow
+  dependencies (`booking` brings `event`), and `python3 scripts/ticket-env.py plan --services …`
+  shows what would start. Each task gets its own isolated environment (the `ticket-env` skill).
 - Reviewers per task: `migration-reviewer` for a migration; `security-reviewer` for auth, user
   input, raw SQL, a consumer or `kong.yml`; `concurrency-reviewer` for read-then-write on shared
   state (seats, bookings, stock); `saga-consistency-reviewer` for a publish or consume step;
