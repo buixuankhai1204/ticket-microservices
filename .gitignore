@@ -36,3 +36,4 @@ tests/stress/.generated/
 
 # Per-ticket environments (scripts/ticket-env.py)
 .ticket-envs/
+scripts/__pycache__/
