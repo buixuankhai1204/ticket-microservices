@@ -76,12 +76,8 @@ impl ReapPendingBookingsUseCase {
             .await;
         self.reap_up_to(Claim::ExpiredHold, expired_budget, &mut tick)
             .await;
-        self.reap_up_to(
-            Claim::OpenOfClosedEvent,
-            self.max_per_tick.saturating_sub(tick.claimed),
-            &mut tick,
-        )
-        .await;
+        self.reap_up_to(Claim::OpenOfClosedEvent, closed_budget, &mut tick)
+            .await;
         self.reap_up_to(
             Claim::StalePending,
             self.max_per_tick.saturating_sub(tick.claimed),
@@ -287,7 +283,7 @@ fn report_failure(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Mutex;
 
     use uuid::Uuid;
@@ -536,9 +532,6 @@ mod tests {
                 "event_cancelled",
                 "commit",
                 "begin",
-                "claim closed",
-                "commit",
-                "begin",
                 "claim stale",
                 "commit",
                 "begin",
@@ -593,8 +586,8 @@ mod tests {
                 "event_cancelled",
                 "commit",
                 "begin",
-                "claim closed",
-                "event_cancelled",
+                "claim stale",
+                "reservation_timeout",
                 "commit",
             ]
         );
@@ -626,6 +619,68 @@ mod tests {
 
         assert_eq!(reaped, 100);
         assert_eq!(expired_count.load(Ordering::SeqCst), 20);
+    }
+
+    #[tokio::test]
+    async fn closed_event_budget_stays_fixed_while_stale_backlog_uses_remaining_capacity() {
+        let stale_event_id = Uuid::new_v4();
+        let closed_event_id = Uuid::new_v4();
+        let stale_bookings = Arc::new(Mutex::new(std::collections::VecDeque::from(
+            (0..160)
+                .map(|_| booking_for(stale_event_id))
+                .collect::<Vec<_>>(),
+        )));
+        let closed_bookings = Arc::new(Mutex::new(std::collections::VecDeque::from(
+            (0..40)
+                .map(|_| booking_for(closed_event_id))
+                .collect::<Vec<_>>(),
+        )));
+        let stale_reaped = Arc::new(AtomicUsize::new(0));
+        let closed_reaped = Arc::new(AtomicUsize::new(0));
+        let mut repo = MockBookingRepository::new();
+
+        let stale_rows = Arc::clone(&stale_bookings);
+        repo.expect_claim_oldest_stale_pending()
+            .returning(move |_, _, _| Ok(stale_rows.lock().unwrap().pop_front()));
+        repo.expect_claim_oldest_expired_hold()
+            .returning(|_, _, _| Ok(None));
+        let closed_rows = Arc::clone(&closed_bookings);
+        repo.expect_claim_open_booking_of_closed_event()
+            .returning(move |_, _| Ok(closed_rows.lock().unwrap().pop_front()));
+        repo.expect_update_status().returning(|_, _| Ok(()));
+        let stale_count = Arc::clone(&stale_reaped);
+        let closed_count = Arc::clone(&closed_reaped);
+        repo.expect_write_outbox().returning(move |_, event| {
+            let DomainEvent::BookingCancelled(cancelled) = event else {
+                panic!("the reaper publishes only BookingCancelled");
+            };
+            match cancelled.reason.as_str() {
+                REASON_RESERVATION_TIMEOUT => {
+                    stale_count.fetch_add(1, Ordering::SeqCst);
+                }
+                REASON_EVENT_CANCELLED => {
+                    closed_count.fetch_add(1, Ordering::SeqCst);
+                }
+                reason => panic!("unexpected cancellation reason: {reason}"),
+            }
+            Ok(())
+        });
+
+        let reaper = reaper(&Journal::default(), repo, 100, CLOSED_EVENT_SLOTS_PER_TICK);
+        let first = reaper.reap_tick().await;
+        let first_counts = (
+            stale_reaped.load(Ordering::SeqCst),
+            closed_reaped.load(Ordering::SeqCst),
+        );
+        let second = reaper.reap_tick().await;
+        let second_counts = (
+            stale_reaped.load(Ordering::SeqCst),
+            closed_reaped.load(Ordering::SeqCst),
+        );
+
+        assert_eq!((first, second), (100, 100));
+        assert_eq!(first_counts, (80, 20));
+        assert_eq!(second_counts, (160, 40));
     }
 
     #[tokio::test]
