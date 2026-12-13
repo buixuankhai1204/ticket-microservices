@@ -386,7 +386,7 @@ services:
       - ticket-network
 
   redis:
-    image: redis:7.4-alpine
+    image: redis:8.0-alpine
     command:
       - "redis-server"
       - "--save"
