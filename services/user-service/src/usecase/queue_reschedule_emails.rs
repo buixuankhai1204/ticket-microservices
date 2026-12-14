@@ -35,7 +35,7 @@ impl QueueRescheduleEmailsUseCase {
         event: EventRescheduled,
     ) -> Result<RescheduleEmailOutcome, UserError> {
         let now = Utc::now();
-        event.validate(now)?;
+        event.validate()?;
         let notice = event.notice();
         let mut tx = self.db.begin().await?;
 
@@ -79,6 +79,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::domain::RescheduleNotice;
     use crate::platform::port::testing::{CallLog, Captured, FakeDb};
     use crate::platform::port::{MockEmailNotificationRepository, MockMembershipRepository};
 
@@ -86,6 +87,12 @@ mod tests {
         result: Result<RescheduleEmailOutcome, UserError>,
         log: CallLog,
         locked: Captured<Uuid>,
+        recorded: Captured<(Uuid, Uuid, RescheduleNotice)>,
+        queued: Captured<(Uuid, Uuid, RescheduleNotice)>,
+    }
+
+    fn written_for(event: &EventRescheduled) -> (Uuid, Uuid, RescheduleNotice) {
+        (event.ticketed_event_id, event.event_id, event.notice())
     }
 
     fn event() -> EventRescheduled {
@@ -106,6 +113,8 @@ mod tests {
         let db = FakeDb::new();
         let log = db.log();
         let locked = Captured::default();
+        let recorded = Captured::default();
+        let queued = Captured::default();
 
         let mut memberships = MockMembershipRepository::new();
         let l = log.clone();
@@ -130,18 +139,19 @@ mod tests {
                 l.note("withdraw_pending_for_event");
                 Ok(3)
             });
-        let l = log.clone();
-        emails
-            .expect_record_reschedule()
-            .returning(move |_, _, _, _| {
+        let (l, captured) = (log.clone(), recorded.clone());
+        emails.expect_record_reschedule().returning(
+            move |_, ticketed_event_id, source_event_id, notice| {
                 l.note("record_reschedule");
+                captured.push((ticketed_event_id, source_event_id, notice.clone()));
                 Ok(())
-            });
-        let l = log.clone();
-        emails
-            .expect_queue_for_confirmed_holders()
-            .returning(move |_, _, _, _, _| {
+            },
+        );
+        let (l, captured) = (log.clone(), queued.clone());
+        emails.expect_queue_for_confirmed_holders().returning(
+            move |_, ticketed_event_id, source_event_id, notice, _| {
                 l.note("queue_for_confirmed_holders");
+                captured.push((ticketed_event_id, source_event_id, notice.clone()));
                 if queue_fails {
                     return Err(UserError::Repository {
                         message: "deadlock detected".to_string(),
@@ -149,7 +159,8 @@ mod tests {
                     });
                 }
                 Ok(2)
-            });
+            },
+        );
 
         let result = QueueRescheduleEmailsUseCase::new(
             db.transactor(),
@@ -162,6 +173,8 @@ mod tests {
             result,
             log,
             locked,
+            recorded,
+            queued,
         }
     }
 
@@ -191,6 +204,26 @@ mod tests {
             ]
         );
         assert_eq!(run.locked.only(), event.ticketed_event_id);
+        assert_eq!(run.recorded.only(), written_for(&event));
+        assert_eq!(run.queued.only(), written_for(&event));
+    }
+
+    #[tokio::test]
+    async fn extending_an_event_already_in_progress_records_and_queues_the_notice() {
+        let mut in_progress = event();
+        in_progress.new_starts_at = Utc.with_ymd_and_hms(2020, 1, 1, 19, 0, 0).unwrap();
+
+        let run = run(false, false, &in_progress).await;
+
+        assert_eq!(
+            run.result.unwrap(),
+            RescheduleEmailOutcome::Applied {
+                withdrawn: 3,
+                queued: 2
+            }
+        );
+        assert_eq!(run.recorded.only(), written_for(&in_progress));
+        assert_eq!(run.queued.only(), written_for(&in_progress));
     }
 
     #[tokio::test]
@@ -204,16 +237,12 @@ mod tests {
         blank_venue.venue = " \r\n \u{200B}\u{202E} ".to_string();
         let mut ends_before_it_starts = valid.clone();
         ends_before_it_starts.new_ends_at = valid.new_starts_at;
-        let mut already_started = valid.clone();
-        already_started.new_starts_at = Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap();
-        already_started.new_ends_at = Utc.with_ymd_and_hms(2020, 1, 2, 0, 0, 0).unwrap();
 
         for refused in [
             oversize_name,
             invisible_name,
             blank_venue,
             ends_before_it_starts,
-            already_started,
         ] {
             let run = run(false, false, &refused).await;
 

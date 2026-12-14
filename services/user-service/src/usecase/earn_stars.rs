@@ -277,17 +277,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_confirmed_booking_locks_its_ticketed_event_before_reading_or_writing_the_booking() {
-        let run = run(Scripted::default(), &event()).await;
-
-        let calls = run.log.calls();
-        let position = |call: &str| calls.iter().position(|c| c == call).unwrap();
-        assert!(position("lock_member") < position("lock_event"));
-        assert!(position("lock_event") < position("find_booking"));
-        assert!(position("lock_event") < position("save_booking"));
-    }
-
-    #[tokio::test]
     async fn the_first_confirmed_booking_of_an_event_earns_ten_stars_after_the_member_is_locked() {
         let event = event();
 

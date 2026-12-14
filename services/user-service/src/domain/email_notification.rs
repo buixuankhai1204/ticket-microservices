@@ -191,7 +191,7 @@ impl EmailNotification {
         notice: RescheduleNotice,
         now: DateTime<Utc>,
     ) -> Option<Self> {
-        if notice.new_starts_at <= now {
+        if notice.new_ends_at <= now {
             return None;
         }
         Some(Self::queued_reschedule(
@@ -341,7 +341,7 @@ mod tests {
     }
 
     #[test]
-    fn a_late_holder_is_queued_the_notice_only_while_the_new_dates_are_still_ahead() {
+    fn a_late_holder_is_queued_the_notice_only_while_the_new_end_is_still_ahead() {
         let notice = notice("Show", "Hall");
         let queue_at = |now| {
             EmailNotification::queued_for_late_holder(
@@ -353,12 +353,12 @@ mod tests {
             )
         };
 
-        let before = queue_at(notice.new_starts_at - Duration::seconds(1));
-        let at_start = queue_at(notice.new_starts_at);
-        let after = queue_at(notice.new_starts_at + Duration::hours(1));
+        let in_progress = queue_at(notice.new_starts_at + Duration::hours(1));
+        let just_before_end = queue_at(notice.new_ends_at - Duration::seconds(1));
+        let at_end = queue_at(notice.new_ends_at);
 
-        assert_eq!(before.unwrap().status, EmailStatus::Pending);
-        assert!(at_start.is_none());
-        assert!(after.is_none());
+        assert_eq!(in_progress.unwrap().status, EmailStatus::Pending);
+        assert_eq!(just_before_end.unwrap().status, EmailStatus::Pending);
+        assert!(at_end.is_none());
     }
 }

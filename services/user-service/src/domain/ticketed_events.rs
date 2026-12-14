@@ -22,7 +22,7 @@ pub struct EventRescheduled {
 }
 
 impl EventRescheduled {
-    pub fn validate(&self, now: DateTime<Utc>) -> Result<(), UserError> {
+    pub fn validate(&self) -> Result<(), UserError> {
         for (field, text) in [("name", &self.name), ("venue", &self.venue)] {
             if text.len() > MAX_RAW_TEXT_BYTES {
                 return Err(UserError::InvalidEventNotice(format!(
@@ -44,11 +44,6 @@ impl EventRescheduled {
         if self.new_starts_at >= self.new_ends_at {
             return Err(UserError::InvalidEventNotice(
                 "new dates end before they start".to_string(),
-            ));
-        }
-        if self.new_starts_at <= now {
-            return Err(UserError::InvalidEventNotice(
-                "new dates are not in the future".to_string(),
             ));
         }
         Ok(())
