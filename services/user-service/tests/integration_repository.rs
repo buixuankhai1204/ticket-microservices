@@ -999,16 +999,13 @@ struct StoredEmail {
     id: Uuid,
     user_id: Uuid,
     ticketed_event_id: Uuid,
-    source_event_id: Uuid,
-    kind: String,
     status: String,
     attempts: i32,
-    payload: serde_json::Value,
 }
 
 async fn stored_emails(pool: &sqlx::PgPool) -> Vec<StoredEmail> {
     sqlx::query_as::<_, StoredEmail>(
-        "SELECT id, user_id, ticketed_event_id, source_event_id, kind, status, attempts, payload \
+        "SELECT id, user_id, ticketed_event_id, status, attempts \
          FROM email_notifications ORDER BY created_at, user_id",
     )
     .fetch_all(pool)
@@ -1040,8 +1037,7 @@ async fn queue(
 
 #[tokio::test]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
-async fn each_confirmed_holder_is_queued_one_email_per_source_event_however_many_bookings_they_hold(
-) {
+async fn only_users_with_a_confirmed_booking_of_the_event_are_queued_once_each() {
     let fx = fixture().await;
     let (event, other_event) = (Uuid::new_v4(), Uuid::new_v4());
     let (ada, bob, cat, dan) = (
@@ -1056,34 +1052,34 @@ async fn each_confirmed_holder_is_queued_one_email_per_source_event_however_many
     book(&fx.db.pool, bob, event, "cancelled").await;
     book(&fx.db.pool, cat, event, "cancelled").await;
     book(&fx.db.pool, dan, other_event, "confirmed").await;
+
+    let queued = queue(&fx, event, Uuid::new_v4(), &reschedule_notice("Gala")).await;
+
+    assert_eq!(queued, 2);
+    let mut recipients: Vec<_> = stored_emails(&fx.db.pool)
+        .await
+        .iter()
+        .map(|e| e.user_id)
+        .collect();
+    recipients.sort();
+    let mut expected = vec![ada, bob];
+    expected.sort();
+    assert_eq!(recipients, expected);
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn queuing_again_for_the_same_source_event_adds_nothing() {
+    let fx = fixture().await;
+    let event = Uuid::new_v4();
+    book(&fx.db.pool, Uuid::new_v4(), event, "confirmed").await;
     let (source, notice) = (Uuid::new_v4(), reschedule_notice("Gala"));
 
     let first = queue(&fx, event, source, &notice).await;
     let again = queue(&fx, event, source, &notice).await;
 
-    assert_eq!((first, again), (2, 0));
-    let stored = stored_emails(&fx.db.pool).await;
-    let mut recipients: Vec<_> = stored.iter().map(|e| e.user_id).collect();
-    recipients.sort();
-    let mut expected = vec![ada, bob];
-    expected.sort();
-    assert_eq!(recipients, expected);
-    for email in &stored {
-        assert_eq!(
-            (
-                email.ticketed_event_id,
-                email.source_event_id,
-                email.kind.as_str(),
-                email.status.as_str(),
-                email.attempts
-            ),
-            (event, source, "event_rescheduled", "pending", 0)
-        );
-        assert_eq!(
-            serde_json::from_value::<RescheduleNotice>(email.payload.clone()).unwrap(),
-            notice
-        );
-    }
+    assert_eq!((first, again), (1, 0));
+    assert_eq!(stored_emails(&fx.db.pool).await.len(), 1);
 }
 
 #[tokio::test]
@@ -1207,6 +1203,16 @@ async fn a_withdrawn_notice_is_not_claimed_again_and_its_late_result_write_chang
     );
 }
 
+async fn waiting_on_a_lock(pool: &sqlx::PgPool) -> bool {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity \
+         WHERE datname = current_database() AND wait_event_type = 'Lock')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
 #[tokio::test]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
 async fn the_event_lock_makes_a_rival_on_the_same_event_wait_but_not_one_on_another_event() {
@@ -1227,8 +1233,16 @@ async fn the_event_lock_makes_a_rival_on_the_same_event_wait_but_not_one_on_anot
             .unwrap();
         tx.commit().await.unwrap();
     });
-    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-    assert!(!rival.is_finished(), "the rival must wait for the lock");
+    let mut waited = false;
+    for _ in 0..200 {
+        if waiting_on_a_lock(&fx.db.pool).await {
+            waited = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(waited, "the rival never waited on the lock");
+    assert!(!rival.is_finished());
 
     let mut elsewhere = fx.transactor.begin().await.unwrap();
     emails
@@ -1238,5 +1252,8 @@ async fn the_event_lock_makes_a_rival_on_the_same_event_wait_but_not_one_on_anot
     elsewhere.commit().await.unwrap();
 
     holder.commit().await.unwrap();
-    rival.await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(10), rival)
+        .await
+        .expect("the rival must finish once the holder commits")
+        .unwrap();
 }

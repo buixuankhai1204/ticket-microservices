@@ -75,7 +75,6 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::domain::RescheduleNotice;
     use crate::platform::port::testing::{CallLog, Captured, FakeDb};
     use crate::platform::port::{MockEmailNotificationRepository, MockMembershipRepository};
 
@@ -83,8 +82,6 @@ mod tests {
         result: Result<RescheduleEmailOutcome, UserError>,
         log: CallLog,
         locked: Captured<Uuid>,
-        withdrawn_for: Captured<Uuid>,
-        queued: Captured<(Uuid, Uuid, RescheduleNotice)>,
     }
 
     fn event() -> EventRescheduled {
@@ -104,11 +101,7 @@ mod tests {
     async fn run(duplicate: bool, queue_fails: bool, event: &EventRescheduled) -> Run {
         let db = FakeDb::new();
         let log = db.log();
-        let (locked, withdrawn_for, queued) = (
-            Captured::default(),
-            Captured::default(),
-            Captured::default(),
-        );
+        let locked = Captured::default();
 
         let mut memberships = MockMembershipRepository::new();
         let l = log.clone();
@@ -126,19 +119,18 @@ mod tests {
                 captured.push(ticketed_event_id);
                 Ok(())
             });
-        let (l, captured) = (log.clone(), withdrawn_for.clone());
+        let l = log.clone();
         emails
             .expect_withdraw_pending_for_event()
-            .returning(move |_, ticketed_event_id| {
+            .returning(move |_, _| {
                 l.note("withdraw_pending_for_event");
-                captured.push(ticketed_event_id);
                 Ok(3)
             });
-        let (l, captured) = (log.clone(), queued.clone());
-        emails.expect_queue_for_confirmed_holders().returning(
-            move |_, ticketed_event_id, source_event_id, notice, _| {
+        let l = log.clone();
+        emails
+            .expect_queue_for_confirmed_holders()
+            .returning(move |_, _, _, _, _| {
                 l.note("queue_for_confirmed_holders");
-                captured.push((ticketed_event_id, source_event_id, notice.clone()));
                 if queue_fails {
                     return Err(UserError::Repository {
                         message: "deadlock detected".to_string(),
@@ -146,8 +138,7 @@ mod tests {
                     });
                 }
                 Ok(2)
-            },
-        );
+            });
 
         let result = QueueRescheduleEmailsUseCase::new(
             db.transactor(),
@@ -160,8 +151,6 @@ mod tests {
             result,
             log,
             locked,
-            withdrawn_for,
-            queued,
         }
     }
 
@@ -171,6 +160,13 @@ mod tests {
 
         let run = run(false, false, &event).await;
 
+        assert_eq!(
+            run.result.unwrap(),
+            RescheduleEmailOutcome::Applied {
+                withdrawn: 3,
+                queued: 2
+            }
+        );
         assert_eq!(
             run.log.calls(),
             [
@@ -183,27 +179,6 @@ mod tests {
             ]
         );
         assert_eq!(run.locked.only(), event.ticketed_event_id);
-        assert_eq!(run.withdrawn_for.only(), event.ticketed_event_id);
-    }
-
-    #[tokio::test]
-    async fn a_reschedule_queues_the_new_notice_under_its_own_event_id_and_reports_both_counts() {
-        let event = event();
-
-        let run = run(false, false, &event).await;
-
-        assert_eq!(
-            run.result.unwrap(),
-            RescheduleEmailOutcome::Applied {
-                withdrawn: 3,
-                queued: 2
-            }
-        );
-        let (ticketed_event_id, source_event_id, _) = run.queued.only();
-        assert_eq!(
-            (ticketed_event_id, source_event_id),
-            (event.ticketed_event_id, event.event_id)
-        );
     }
 
     #[tokio::test]

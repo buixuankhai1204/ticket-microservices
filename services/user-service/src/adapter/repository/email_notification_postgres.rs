@@ -7,6 +7,8 @@ use crate::domain::{
 };
 use crate::platform::port::{database_error, EmailNotificationRepository, Tx};
 
+const EVENT_EMAIL_LOCK_CLASS: i32 = 0x0e5c_1a55;
+
 #[derive(Default)]
 pub struct PostgresEmailNotificationRepository;
 
@@ -68,7 +70,8 @@ async fn finish_claim(
 #[async_trait]
 impl EmailNotificationRepository for PostgresEmailNotificationRepository {
     async fn lock_event(&self, tx: &mut Tx, ticketed_event_id: Uuid) -> Result<(), UserError> {
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")
+            .bind(EVENT_EMAIL_LOCK_CLASS)
             .bind(ticketed_event_id.to_string())
             .execute(&mut *tx.conn())
             .await
