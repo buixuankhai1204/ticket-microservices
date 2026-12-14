@@ -28,8 +28,12 @@ import {
 } from '../model/details';
 import type { AdminEventDetail } from '../model/event';
 
-interface PendingSave {
-  request: EventDetailsRequest;
+interface Edit {
+  base: AdminEventDetail;
+  typed: EventDetailsRequest;
+}
+
+interface PendingSave extends Edit {
   emails: boolean;
 }
 
@@ -60,20 +64,24 @@ export function EventDetailsForm({
   const locked = ended || event.status === 'cancelled';
   const unsaved = useCallback(() => isDirty && !locked, [isDirty, locked]);
   const check = useMutation({
-    mutationFn: async (edit: {
-      loaded: AdminEventDetail;
-      typed: EventDetailsRequest;
-    }) => {
+    mutationFn: async (edit: Edit & { confirmed?: PendingSave }) => {
       const latest = await fetchLatestAdminEvent(client, event.id);
-      return { latest, request: applyEdits(edit.loaded, latest, edit.typed) };
+      return { latest, request: applyEdits(edit.base, latest, edit.typed) };
     },
-    onSuccess: ({ latest, request }) => {
-      if (request) {
-        setPending({ request, emails: emailsTicketHolders(latest, request) });
-      } else {
+    onSuccess: ({ latest, request }, { base, typed, confirmed }) => {
+      if (!request) {
+        setPending(null);
         setLoaded(latest);
+        return;
+      }
+      const emails = emailsTicketHolders(latest, request);
+      if (confirmed?.emails === emails) {
+        save.mutate(request);
+      } else {
+        setPending({ base, typed, emails });
       }
     },
+    onError: () => setPending(null),
   });
   const save = useMutation({
     mutationFn: (request: EventDetailsRequest) =>
@@ -107,7 +115,7 @@ export function EventDetailsForm({
   const ask = (typed: EventDetailsRequest) => {
     if (!check.isPending) {
       save.reset();
-      check.mutate({ loaded, typed });
+      check.mutate({ base: loaded, typed });
     }
   };
   const timeZone = `Your time zone: ${deviceTimeZone()}.`;
@@ -208,10 +216,18 @@ export function EventDetailsForm({
               ' Ticket holders with confirmed bookings will be emailed the new dates.'}
           </>
         }
-        confirmLabel={save.isPending ? 'Saving…' : 'Yes, save changes'}
+        confirmLabel={
+          save.isPending
+            ? 'Saving…'
+            : check.isPending
+              ? 'Checking…'
+              : 'Yes, save changes'
+        }
         dismissLabel="Not now"
-        busy={save.isPending}
-        onConfirm={() => pending && save.mutate(pending.request)}
+        busy={check.isPending || save.isPending}
+        onConfirm={() =>
+          pending && check.mutate({ ...pending, confirmed: pending })
+        }
         onDismiss={() => setPending(null)}
       />
       <LeaveGuard unsaved={unsaved} />

@@ -281,9 +281,9 @@ describe('admin event page', () => {
     ).not.toBeInTheDocument();
   });
 
-  function changedByAnotherAdmin() {
+  function changedByAnotherAdmin(status = 'on_sale') {
     const other = {
-      saved: { ...jazzNight, status: 'on_sale' },
+      saved: { ...jazzNight, status },
       sent: [] as unknown[],
     };
     server.use(
@@ -328,19 +328,65 @@ describe('admin event page', () => {
     );
   });
 
-  it('sends nothing when another admin changed the field being edited', async () => {
-    const other = changedByAnotherAdmin();
+  it.each(['before Save', 'while the confirmation is open'])(
+    'sends nothing when another admin changed the edited field %s',
+    async (moment) => {
+      const other = changedByAnotherAdmin();
+      const changeVenue = () => {
+        other.saved = { ...other.saved, venue: 'Garden stage' };
+      };
+
+      await screen.findByRole('tab', { name: 'Details' });
+      enter('Venue', 'Roof terrace');
+      if (moment === 'before Save') {
+        changeVenue();
+        await press('Save changes');
+      } else {
+        await press('Save changes');
+        await screen.findByRole('dialog');
+        changeVenue();
+        await press('Yes, save changes');
+      }
+
+      expect(
+        await screen.findByText(/Someone else changed this event/),
+      ).toBeVisible();
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+      );
+      expect(screen.getByLabelText('Venue')).toHaveValue('Garden stage');
+      expect(other.sent).toEqual([]);
+    },
+  );
+
+  it('asks again when a change made meanwhile means emails will be sent', async () => {
+    const other = changedByAnotherAdmin('draft');
 
     await screen.findByRole('tab', { name: 'Details' });
-    enter('Venue', 'Roof terrace');
-    other.saved = { ...other.saved, venue: 'Garden stage' };
+    enter('Starts', '2099-06-01T18:00');
     await press('Save changes');
+    expect(await screen.findByRole('dialog')).not.toHaveTextContent(
+      emailNotice,
+    );
+    other.saved = { ...other.saved, status: 'on_sale', venue: 'Garden stage' };
+    await press('Yes, save changes');
 
-    expect(
-      await screen.findByText(/Someone else changed this event/),
-    ).toBeVisible();
-    expect(screen.getByLabelText('Venue')).toHaveValue('Garden stage');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('dialog')).toHaveTextContent(emailNotice),
+    );
     expect(other.sent).toEqual([]);
+    await press('Yes, save changes');
+
+    await waitFor(() =>
+      expect(other.sent).toEqual([
+        {
+          name: 'Jazz night',
+          description: '',
+          venue: 'Garden stage',
+          starts_at: new Date('2099-06-01T18:00').toISOString(),
+          ends_at: jazzNight.ends_at,
+        },
+      ]),
+    );
   });
 });
