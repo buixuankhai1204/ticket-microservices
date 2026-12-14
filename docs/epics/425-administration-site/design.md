@@ -417,10 +417,10 @@ sequenceDiagram
     Note over EDB,K: Debezium tails the WAL, aggregate_type event routes to event.events
     ES->>K: EventRescheduled (event.events, key=ticketed_event_id)
     K->>US: EventRescheduled
-    alt no event_type header or an undeserializable payload
+    alt no event_type header, an undeserializable payload or an unusable notice (name or venue empty or oversize, end not after start)
         US->>US: dead-letter to event.events.dlq, then commit
     else a valid event
-        US->>UDB: txn: processed_events? → advisory lock on ticketed_event_id (shared with earn and revoke below) → withdraw the event's pending event_rescheduled emails → SELECT DISTINCT user_id FROM membership_bookings WHERE ticketed_event_id AND status confirmed → insert email_notifications(event_rescheduled, pending) ON CONFLICT (source_event_id, user_id) DO NOTHING
+        US->>UDB: txn: processed_events? → advisory lock on ticketed_event_id (shared with earn and revoke below) → withdraw the event's pending event_rescheduled emails → upsert the event's event_reschedule_notices row → SELECT DISTINCT user_id FROM membership_bookings WHERE ticketed_event_id AND status confirmed → insert email_notifications(event_rescheduled, pending) ON CONFLICT (source_event_id, user_id) DO NOTHING
         alt already processed
             US->>US: no-op, commit the offset
         else a transient SQLSTATE
@@ -432,9 +432,9 @@ sequenceDiagram
     Note over ES,EDB: later, D6 commits EventCancelled for the same event
     ES->>K: EventCancelled (event.events, key=ticketed_event_id)
     K->>US: EventCancelled
-    US->>UDB: txn: processed_events? → advisory lock on ticketed_event_id → withdraw the event's pending event_rescheduled emails
+    US->>UDB: txn: processed_events? → advisory lock on ticketed_event_id → withdraw the event's pending event_rescheduled emails → delete the event's event_reschedule_notices row
     Note over US,UDB: earn stars and revoke stars for a booking of the same ticketed event take the same advisory lock before they change its confirmed status, so the holder set read above is stable while the lock is held
-    Note over US,UDB: earn stars for a holder confirmed after a reschedule was consumed queues the latest reschedule notice of that event for that holder, once (ON CONFLICT)
+    Note over US,UDB: earn stars for a holder confirmed after a reschedule was consumed reads event_reschedule_notices and, while the new end is still ahead, queues that notice once for that holder (ON CONFLICT re-arms only a withdrawn row never claimed)
     Note over US,UDB: revoke stars for a cancelled holder withdraws that holder's pending event_rescheduled email for the event in the same transaction, under the lock
 ```
 
@@ -579,7 +579,7 @@ Written into `docs/sagas/event-reschedule-emails.md` by T20, producer details by
     `(source_event_id, user_id)`, make it a no-op (R41).
   - user-service is down or lags: emails are queued late; the consumer lag alert fires.
   - The holder list is `membership_bookings` when the event is consumed. A booking confirmed after
-    that sees the new dates in the app. A booking confirmed earlier whose `BookingConfirmed` is still
+    that is queued the latest notice by earn stars (D13). A booking confirmed earlier whose `BookingConfirmed` is still
     in the `user-service-booking-events` backlog, or one confirmed before that group's first offset,
     is missed (A17). A booking cancelled after the read may still get the notice.
   - Two reschedules in a row: queuing the second withdraws the first's pending emails, so a holder
