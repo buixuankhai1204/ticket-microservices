@@ -355,6 +355,32 @@ pub trait EmailNotificationRepository: Send + Sync {
         ticketed_event_id: Uuid,
     ) -> Result<u64, UserError>;
 
+    async fn withdraw_pending_for_user_event(
+        &self,
+        tx: &mut Tx,
+        ticketed_event_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<u64, UserError>;
+
+    async fn record_reschedule(
+        &self,
+        tx: &mut Tx,
+        ticketed_event_id: Uuid,
+        source_event_id: Uuid,
+        notice: &RescheduleNotice,
+    ) -> Result<(), UserError>;
+
+    async fn clear_reschedule(&self, tx: &mut Tx, ticketed_event_id: Uuid)
+        -> Result<(), UserError>;
+
+    async fn queue_latest_reschedule_for_holder(
+        &self,
+        tx: &mut Tx,
+        ticketed_event_id: Uuid,
+        user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<u64, UserError>;
+
     async fn queue_for_confirmed_holders(
         &self,
         tx: &mut Tx,

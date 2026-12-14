@@ -102,6 +102,111 @@ impl EmailNotificationRepository for PostgresEmailNotificationRepository {
         Ok(result.rows_affected())
     }
 
+    async fn withdraw_pending_for_user_event(
+        &self,
+        tx: &mut Tx,
+        ticketed_event_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<u64, UserError> {
+        let result = sqlx::query(
+            "UPDATE email_notifications SET status = $4 \
+             WHERE ticketed_event_id = $1 AND user_id = $2 AND kind = $3 AND status = 'pending'",
+        )
+        .bind(ticketed_event_id)
+        .bind(user_id)
+        .bind(EmailKind::EventRescheduled.as_str())
+        .bind(EmailStatus::Withdrawn.as_str())
+        .execute(&mut *tx.conn())
+        .await
+        .map_err(database_error)?;
+        Ok(result.rows_affected())
+    }
+
+    async fn record_reschedule(
+        &self,
+        tx: &mut Tx,
+        ticketed_event_id: Uuid,
+        source_event_id: Uuid,
+        notice: &RescheduleNotice,
+    ) -> Result<(), UserError> {
+        sqlx::query(
+            "INSERT INTO event_reschedule_notices (ticketed_event_id, source_event_id, payload) \
+             VALUES ($1, $2, $3) \
+             ON CONFLICT (ticketed_event_id) DO UPDATE \
+             SET source_event_id = EXCLUDED.source_event_id, \
+                 payload = EXCLUDED.payload, \
+                 recorded_at = now()",
+        )
+        .bind(ticketed_event_id)
+        .bind(source_event_id)
+        .bind(sqlx::types::Json(notice))
+        .execute(&mut *tx.conn())
+        .await
+        .map_err(database_error)?;
+        Ok(())
+    }
+
+    async fn clear_reschedule(
+        &self,
+        tx: &mut Tx,
+        ticketed_event_id: Uuid,
+    ) -> Result<(), UserError> {
+        sqlx::query("DELETE FROM event_reschedule_notices WHERE ticketed_event_id = $1")
+            .bind(ticketed_event_id)
+            .execute(&mut *tx.conn())
+            .await
+            .map_err(database_error)?;
+        Ok(())
+    }
+
+    async fn queue_latest_reschedule_for_holder(
+        &self,
+        tx: &mut Tx,
+        ticketed_event_id: Uuid,
+        user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<u64, UserError> {
+        let conn = tx.conn();
+        let latest = sqlx::query_as::<_, (Uuid, sqlx::types::Json<RescheduleNotice>)>(
+            "SELECT source_event_id, payload FROM event_reschedule_notices \
+             WHERE ticketed_event_id = $1",
+        )
+        .bind(ticketed_event_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(database_error)?;
+        let Some((source_event_id, sqlx::types::Json(notice))) = latest else {
+            return Ok(0);
+        };
+
+        let email = EmailNotification::queued_reschedule(
+            user_id,
+            ticketed_event_id,
+            source_event_id,
+            notice,
+            now,
+        );
+        let result = sqlx::query(
+            "INSERT INTO email_notifications \
+                 (id, user_id, ticketed_event_id, kind, source_event_id, payload, \
+                  status, attempts, next_attempt_at, created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $8) \
+             ON CONFLICT (source_event_id, user_id) DO NOTHING",
+        )
+        .bind(email.id)
+        .bind(email.user_id)
+        .bind(email.ticketed_event_id)
+        .bind(email.kind.as_str())
+        .bind(email.source_event_id)
+        .bind(sqlx::types::Json(&email.payload))
+        .bind(email.status.as_str())
+        .bind(email.next_attempt_at)
+        .execute(&mut *conn)
+        .await
+        .map_err(database_error)?;
+        Ok(result.rows_affected())
+    }
+
     async fn queue_for_confirmed_holders(
         &self,
         tx: &mut Tx,

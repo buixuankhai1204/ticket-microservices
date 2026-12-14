@@ -104,6 +104,15 @@ impl EarnStarsUseCase {
             return Ok(StarOutcome::Unchanged);
         }
 
+        self.email_repository
+            .queue_latest_reschedule_for_holder(
+                &mut tx,
+                event.ticketed_event_id,
+                event.user_id,
+                now,
+            )
+            .await?;
+
         member.earn();
         self.membership_repository
             .save_member(&mut tx, &member)
@@ -148,6 +157,7 @@ mod tests {
         members: Captured<Membership>,
         bookings: Captured<MembershipBooking>,
         transactions: Captured<StarTransaction>,
+        queued_for: Captured<(Uuid, Uuid)>,
     }
 
     fn event() -> BookingStarEvent {
@@ -237,6 +247,15 @@ mod tests {
             l.note("lock_event");
             Ok(())
         });
+        let queued_for = Captured::default();
+        let (l, captured) = (log.clone(), queued_for.clone());
+        emails
+            .expect_queue_latest_reschedule_for_holder()
+            .returning(move |_, ticketed_event_id, user_id, _| {
+                l.note("queue_latest_reschedule_for_holder");
+                captured.push((ticketed_event_id, user_id));
+                Ok(1)
+            });
 
         let result = EarnStarsUseCase::new(db.transactor(), Arc::new(repository), Arc::new(emails))
             .execute(event.clone())
@@ -247,6 +266,7 @@ mod tests {
             members,
             bookings,
             transactions,
+            queued_for,
         }
     }
 
@@ -278,6 +298,7 @@ mod tests {
                 "find_booking",
                 "has_confirmed_booking",
                 "save_booking",
+                "queue_latest_reschedule_for_holder",
                 "save_member",
                 "record_transaction",
                 "commit"
@@ -302,6 +323,27 @@ mod tests {
                 Some(event.ticketed_event_id)
             )
         );
+    }
+
+    #[tokio::test]
+    async fn a_new_holder_is_queued_the_latest_reschedule_notice_and_a_second_booking_is_not() {
+        let event = event();
+
+        let new_holder = run(Scripted::default(), &event).await;
+        let second = run(
+            Scripted {
+                joined_before: true,
+                ..Scripted::default()
+            },
+            &event,
+        )
+        .await;
+
+        assert_eq!(
+            new_holder.queued_for.only(),
+            (event.ticketed_event_id, event.user_id)
+        );
+        assert!(second.queued_for.all().is_empty());
     }
 
     #[tokio::test]

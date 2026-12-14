@@ -113,6 +113,9 @@ impl RevokeStarsUseCase {
                 .has_confirmed_booking(&mut tx, event.user_id, event.ticketed_event_id)
                 .await?;
         if revokes {
+            self.email_repository
+                .withdraw_pending_for_user_event(&mut tx, event.ticketed_event_id, event.user_id)
+                .await?;
             member.revoke();
             self.membership_repository
                 .record_transaction(
@@ -180,6 +183,7 @@ mod tests {
         bookings: Captured<MembershipBooking>,
         redemptions: Captured<StarRedemption>,
         transactions: Captured<StarTransaction>,
+        withdrawn_for: Captured<(Uuid, Uuid)>,
     }
 
     fn event() -> BookingStarEvent {
@@ -289,6 +293,15 @@ mod tests {
             l.note("lock_event");
             Ok(())
         });
+        let withdrawn_for = Captured::default();
+        let (l, captured) = (log.clone(), withdrawn_for.clone());
+        emails.expect_withdraw_pending_for_user_event().returning(
+            move |_, ticketed_event_id, user_id| {
+                l.note("withdraw_pending_for_user_event");
+                captured.push((ticketed_event_id, user_id));
+                Ok(1)
+            },
+        );
 
         let result =
             RevokeStarsUseCase::new(db.transactor(), Arc::new(repository), Arc::new(emails))
@@ -301,6 +314,7 @@ mod tests {
             bookings,
             redemptions,
             transactions,
+            withdrawn_for,
         }
     }
 
@@ -341,6 +355,7 @@ mod tests {
                 "save_booking",
                 "find_redeemed_for_booking",
                 "has_confirmed_booking",
+                "withdraw_pending_for_user_event",
                 "record_transaction",
                 "save_member",
                 "commit"
@@ -357,6 +372,27 @@ mod tests {
             (transaction.kind, transaction.stars),
             (StarTransactionKind::Revoked, -10)
         );
+    }
+
+    #[tokio::test]
+    async fn a_holder_who_no_longer_holds_the_event_has_their_pending_notice_withdrawn() {
+        let event = event();
+
+        let last_booking = run(Scripted::default(), &event).await;
+        let another_remains = run(
+            Scripted {
+                other_confirmed: true,
+                ..Scripted::default()
+            },
+            &event,
+        )
+        .await;
+
+        assert_eq!(
+            last_booking.withdrawn_for.only(),
+            (event.ticketed_event_id, event.user_id)
+        );
+        assert!(another_remains.withdrawn_for.all().is_empty());
     }
 
     #[tokio::test]

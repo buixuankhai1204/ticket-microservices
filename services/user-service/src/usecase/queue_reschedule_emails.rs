@@ -55,6 +55,9 @@ impl QueueRescheduleEmailsUseCase {
             .email_repository
             .withdraw_pending_for_event(&mut tx, event.ticketed_event_id)
             .await?;
+        self.email_repository
+            .record_reschedule(&mut tx, event.ticketed_event_id, event.event_id, &notice)
+            .await?;
         let queued = self
             .email_repository
             .queue_for_confirmed_holders(
@@ -129,6 +132,13 @@ mod tests {
             });
         let l = log.clone();
         emails
+            .expect_record_reschedule()
+            .returning(move |_, _, _, _| {
+                l.note("record_reschedule");
+                Ok(())
+            });
+        let l = log.clone();
+        emails
             .expect_queue_for_confirmed_holders()
             .returning(move |_, _, _, _, _| {
                 l.note("queue_for_confirmed_holders");
@@ -175,6 +185,7 @@ mod tests {
                 "claim_event",
                 "lock_event",
                 "withdraw_pending_for_event",
+                "record_reschedule",
                 "queue_for_confirmed_holders",
                 "commit"
             ]

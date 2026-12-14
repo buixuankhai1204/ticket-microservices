@@ -1275,3 +1275,110 @@ async fn a_stalled_event_lock_holder_makes_a_rival_fail_with_a_retryable_lock_ti
 
     assert_eq!(sqlstate(refused), Some("55P03".to_string()));
 }
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_late_holder_is_queued_only_the_latest_recorded_notice_once_and_nothing_after_a_cancel() {
+    let fx = fixture().await;
+    let emails = PostgresEmailNotificationRepository::new();
+    let (event, unrecorded_event) = (Uuid::new_v4(), Uuid::new_v4());
+    let (first, latest, late) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    emails
+        .record_reschedule(&mut tx, event, first, &reschedule_notice("Gala"))
+        .await
+        .unwrap();
+    emails
+        .record_reschedule(&mut tx, event, latest, &reschedule_notice("Gala moved"))
+        .await
+        .unwrap();
+    let queued = emails
+        .queue_latest_reschedule_for_holder(&mut tx, event, late, Utc::now() - Duration::minutes(1))
+        .await
+        .unwrap();
+    let again = emails
+        .queue_latest_reschedule_for_holder(&mut tx, event, late, Utc::now() - Duration::minutes(1))
+        .await
+        .unwrap();
+    let unrecorded = emails
+        .queue_latest_reschedule_for_holder(
+            &mut tx,
+            unrecorded_event,
+            late,
+            Utc::now() - Duration::minutes(1),
+        )
+        .await
+        .unwrap();
+    emails.clear_reschedule(&mut tx, event).await.unwrap();
+    let after_cancel = emails
+        .queue_latest_reschedule_for_holder(
+            &mut tx,
+            event,
+            Uuid::new_v4(),
+            Utc::now() - Duration::minutes(1),
+        )
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    assert_eq!((queued, again, unrecorded, after_cancel), (1, 0, 0, 0));
+    let stored = sqlx::query_as::<_, (Uuid, Uuid, String, String)>(
+        "SELECT user_id, source_event_id, payload->>'name', status FROM email_notifications",
+    )
+    .fetch_all(&fx.db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        stored,
+        [(
+            late,
+            latest,
+            "Gala moved".to_string(),
+            "pending".to_string()
+        )]
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn withdrawing_for_one_user_leaves_other_holders_and_other_events_and_their_attempts_alone() {
+    let fx = fixture().await;
+    let emails = PostgresEmailNotificationRepository::new();
+    let (event, other_event) = (Uuid::new_v4(), Uuid::new_v4());
+    let (ada, bob) = (Uuid::new_v4(), Uuid::new_v4());
+    for user in [ada, bob] {
+        book(&fx.db.pool, user, event, "confirmed").await;
+    }
+    book(&fx.db.pool, ada, other_event, "confirmed").await;
+    queue(&fx, event, Uuid::new_v4(), &reschedule_notice("Gala")).await;
+    queue(&fx, other_event, Uuid::new_v4(), &reschedule_notice("Expo")).await;
+    sqlx::query("UPDATE email_notifications SET attempts = 3")
+        .execute(&fx.db.pool)
+        .await
+        .unwrap();
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let withdrawn = emails
+        .withdraw_pending_for_user_event(&mut tx, event, ada)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    assert_eq!(withdrawn, 1);
+    let state: Vec<_> = stored_emails(&fx.db.pool)
+        .await
+        .into_iter()
+        .map(|e| (e.user_id, e.ticketed_event_id, e.status, e.attempts))
+        .collect();
+    for expected in [
+        (ada, event, "withdrawn", 3),
+        (bob, event, "pending", 3),
+        (ada, other_event, "pending", 3),
+    ] {
+        assert!(
+            state.contains(&(expected.0, expected.1, expected.2.to_string(), expected.3)),
+            "missing {expected:?} in {state:?}"
+        );
+    }
+}

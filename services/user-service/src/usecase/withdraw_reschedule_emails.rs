@@ -47,6 +47,9 @@ impl WithdrawRescheduleEmailsUseCase {
             .email_repository
             .withdraw_pending_for_event(&mut tx, event.ticketed_event_id)
             .await?;
+        self.email_repository
+            .clear_reschedule(&mut tx, event.ticketed_event_id)
+            .await?;
         tx.commit().await?;
         Ok(WithdrawEmailsOutcome::Withdrawn { withdrawn })
     }
@@ -107,6 +110,12 @@ mod tests {
                 Ok(4)
             });
 
+        let l = log.clone();
+        emails.expect_clear_reschedule().returning(move |_, _| {
+            l.note("clear_reschedule");
+            Ok(())
+        });
+
         let result = WithdrawRescheduleEmailsUseCase::new(
             db.transactor(),
             Arc::new(memberships),
@@ -140,6 +149,7 @@ mod tests {
                 "claim_event",
                 "lock_event",
                 "withdraw_pending_for_event",
+                "clear_reschedule",
                 "commit"
             ]
         );
