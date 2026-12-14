@@ -76,7 +76,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
-          description: The caller would hold more than 10 seats for this event
+          description: The caller would hold more than 10 seats for this event, or the event is cancelled (`event cancelled`)
           content:
             application/json:
               schema:
@@ -121,7 +121,7 @@ paths:
     post:
       tags: [bookings]
       summary: Confirm a held booking
-      description: Repeating the call on a confirmed booking changes nothing.
+      description: Repeating the call on a confirmed booking of an open event changes nothing. A booking of a cancelled event is refused with 409 whatever its status.
       operationId: confirmBooking
       responses:
         '200':
@@ -139,7 +139,8 @@ paths:
         '409':
           description: >
             The seats are not reserved yet, the hold expired, a discount is
-            pending (`discount pending`), or the booking is cancelled
+            pending (`discount pending`), the booking is cancelled, or the
+            event is cancelled (`event cancelled`)
           content:
             application/json:
               schema:

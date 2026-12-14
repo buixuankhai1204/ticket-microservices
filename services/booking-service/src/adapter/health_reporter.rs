@@ -20,6 +20,8 @@ pub async fn run_booking_health_reporter(
                 Ok(health) => {
                     gauge!("bookings_oversold_seats").set(health.oversold_seats as f64);
                     gauge!("bookings_stuck_pending").set(health.stuck_pending as f64);
+                    gauge!("bookings_open_for_cancelled_events")
+                        .set(health.open_for_cancelled_events as f64);
                 }
                 Err(e) => tracing::error!(err = %e, "booking health check failed"),
             },

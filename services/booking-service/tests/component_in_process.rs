@@ -3,6 +3,7 @@ mod common;
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use booking_service::adapter::http::build_router;
 use booking_service::adapter::messaging::kafka::consumer::{
     ApplyDiscountHandler, CancelBookingHandler, EventCancelledHandler, HandlerError,
@@ -10,8 +11,11 @@ use booking_service::adapter::messaging::kafka::consumer::{
 };
 use booking_service::adapter::repository::postgres::PostgresBookingRepository;
 use booking_service::app::{App, AppConfig};
-use booking_service::domain::{Booking, Discount};
-use booking_service::platform::port::{BookingRepository, PgTransactor, Transactor};
+use booking_service::domain::{Booking, BookingError, Discount};
+use booking_service::platform::port::{
+    database_error, BookingRepository, PgTransactor, Transactor, Tx, TxBackend,
+};
+use booking_service::usecase::ReapPendingBookingsUseCase;
 use booking_service::usecase::{
     ApplyDiscountUseCase, CancelBookingUseCase, HoldBookingUseCase, RecordEventClosureUseCase,
     RejectDiscountUseCase,
@@ -19,9 +23,11 @@ use booking_service::usecase::{
 use common::{
     install_outbox_tap, jwt_keys, published, published_types, seat_reservation_failed,
     seat_reserved, star_redemption_rejected, stars_redeemed, token_for,
-    token_signed_with_the_public_key, token_with, Api, TestDb, TestKeys, JWT_ISSUER,
+    token_signed_with_the_public_key, token_with, Api, Published, TestDb, TestKeys, JWT_ISSUER,
 };
 use serde_json::{json, Value};
+use sqlx::PgConnection;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
@@ -718,7 +724,7 @@ async fn a_rejection_keeps_the_full_price_and_lets_the_owner_ask_again_but_an_an
     let withdrawn_view = svc.status_of(&token, &booking).await;
     let third = svc.ask_for_discount(&token, &booking, 10).await;
     svc.expire_hold(&booking).await;
-    let reaped = svc.app.reaper.reap_tick().await.unwrap();
+    let reaped = svc.app.reaper.reap_tick().await.reaped;
     let after_expiry = svc
         .deliver_json("StarsRedeemed", &stars_redeemed(id, user, third, 5))
         .await;
@@ -931,11 +937,11 @@ async fn an_expired_hold_cannot_be_confirmed_and_the_reaper_releases_it() {
         &seat_reserved(id_of(&booking), event_of(&booking)),
     )
     .await;
-    assert_eq!(svc.app.reaper.reap_tick().await.unwrap(), 0);
+    assert_eq!(svc.app.reaper.reap_tick().await.reaped, 0);
     svc.expire_hold(&booking).await;
 
     let (refused, _) = svc.confirm_as(Some(&token), &booking).await;
-    let reaped = svc.app.reaper.reap_tick().await.unwrap();
+    let reaped = svc.app.reaper.reap_tick().await.reaped;
 
     assert_eq!((refused, reaped), (409, 1));
     let cancelled = svc.status_of(&token, &booking).await;
@@ -1082,8 +1088,8 @@ async fn the_reaper_cancels_only_stale_pending_bookings_once_and_announces_the_t
     svc.backdate(&stale).await;
     svc.backdate(&confirmed).await;
 
-    let first_tick = svc.app.reaper.reap_tick().await.unwrap();
-    let second_tick = svc.app.reaper.reap_tick().await.unwrap();
+    let first_tick = svc.app.reaper.reap_tick().await.reaped;
+    let second_tick = svc.app.reaper.reap_tick().await.reaped;
 
     assert_eq!((first_tick, second_tick), (1, 0));
     let reaped = svc.status_of(&token, &stale).await;
@@ -1457,4 +1463,354 @@ async fn a_cancelled_event_is_recorded_as_closed_once_however_often_and_by_howev
         )]
     );
     assert!(published_types(&svc.db.pool).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_cancelled_events_open_bookings_end_cancelled_once_and_new_bookings_and_confirmations_are_refused(
+) {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let event = Uuid::new_v4();
+    let mut open = Vec::new();
+    for _ in 0..3 {
+        let (status, booking) = svc
+            .api
+            .create_booking(&token, event, &[Uuid::new_v4()])
+            .await;
+        assert_eq!(status, 202);
+        open.push(booking);
+    }
+    let reserved = seat_reserved(id_of(&open[1]), event);
+    assert_eq!(
+        svc.deliver_json("SeatReserved", &reserved).await,
+        Outcome::Applied
+    );
+    svc.reserve_and_confirm(&token, &open[2]).await;
+    let elsewhere = svc.api.create_booking_with_seats(&token, 1).await;
+    let closure = json!({
+        "event_id": Uuid::new_v4(),
+        "ticketed_event_id": event,
+        "reason": "venue flooded",
+        "cancelled_at": chrono::Utc::now(),
+    });
+    assert_eq!(
+        svc.deliver_json("EventCancelled", &closure).await,
+        Outcome::Applied
+    );
+
+    let created = svc
+        .api
+        .create_booking(&token, event, &[Uuid::new_v4()])
+        .await;
+    let confirmed = svc.confirm_as(Some(&token), &open[1]).await;
+    let repeated = svc.confirm_as(Some(&token), &open[2]).await;
+    let first_tick = svc.app.reaper.reap_tick().await.reaped;
+    let second_tick = svc.app.reaper.reap_tick().await.reaped;
+
+    let refused = json!({ "error": "event cancelled" });
+    assert_eq!((created.0, &created.1), (409, &refused));
+    assert_eq!((confirmed.0, &confirmed.1), (409, &refused));
+    assert_eq!((repeated.0, &repeated.1), (409, &refused));
+    assert_eq!((first_tick, second_tick), (3, 0));
+    for booking in &open {
+        let reaped = svc.status_of(&token, booking).await;
+        assert_eq!(
+            (&reaped["status"], &reaped["failure_reason"]),
+            (&json!("cancelled"), &json!("event_cancelled"))
+        );
+    }
+    assert_eq!(svc.status_of(&token, &elsewhere).await["status"], "pending");
+    let mut cancelled: Vec<String> = published(&svc.db.pool)
+        .await
+        .into_iter()
+        .filter(|event| event.event_type == "BookingCancelled")
+        .map(|event| {
+            assert_eq!(event.payload["reason"], "event_cancelled");
+            event.payload["booking_id"].as_str().unwrap().to_string()
+        })
+        .collect();
+    let mut expected: Vec<String> = open.iter().map(|b| id_of(b).to_string()).collect();
+    cancelled.sort();
+    expected.sort();
+    assert_eq!(cancelled, expected);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_booking_that_cannot_be_cancelled_is_skipped_and_retried_while_the_rest_of_its_event_drains(
+) {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let event = Uuid::new_v4();
+    let mut open = Vec::new();
+    for _ in 0..3 {
+        let (status, booking) = svc
+            .api
+            .create_booking(&token, event, &[Uuid::new_v4()])
+            .await;
+        assert_eq!(status, 202);
+        open.push(booking);
+    }
+    let stuck: Uuid = id_of(&open[0]).parse().unwrap();
+    sqlx::raw_sql(&format!(
+        "CREATE FUNCTION refuse_cancel() RETURNS trigger LANGUAGE plpgsql AS $$ \
+         BEGIN RAISE EXCEPTION 'cannot cancel' USING ERRCODE = '23514'; END $$; \
+         CREATE TRIGGER refuse_cancel BEFORE UPDATE ON bookings FOR EACH ROW \
+         WHEN (OLD.id = '{stuck}'::uuid AND NEW.status = 'cancelled') \
+         EXECUTE FUNCTION refuse_cancel();"
+    ))
+    .execute(&svc.db.pool)
+    .await
+    .unwrap();
+    let closure = json!({
+        "event_id": Uuid::new_v4(),
+        "ticketed_event_id": event,
+        "reason": "venue flooded",
+        "cancelled_at": chrono::Utc::now(),
+    });
+    assert_eq!(
+        svc.deliver_json("EventCancelled", &closure).await,
+        Outcome::Applied
+    );
+
+    let first = svc.app.reaper.reap_tick().await.reaped;
+    let second = svc.app.reaper.reap_tick().await.reaped;
+    let while_stuck = svc.status_of(&token, &open[0]).await;
+    sqlx::raw_sql("DROP TRIGGER refuse_cancel ON bookings")
+        .execute(&svc.db.pool)
+        .await
+        .unwrap();
+    let repaired = svc.app.reaper.reap_tick().await.reaped;
+
+    assert_eq!((first, second, repaired), (2, 0, 1));
+    assert_eq!(while_stuck["status"], "pending");
+    for booking in &open {
+        let reaped = svc.status_of(&token, booking).await;
+        assert_eq!(
+            (&reaped["status"], &reaped["failure_reason"]),
+            (&json!("cancelled"), &json!("event_cancelled"))
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_stale_pending_booking_of_a_cancelled_event_ends_with_event_cancelled_not_a_timeout() {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let event = Uuid::new_v4();
+    let (status, stale) = svc
+        .api
+        .create_booking(&token, event, &[Uuid::new_v4()])
+        .await;
+    assert_eq!(status, 202);
+    svc.backdate(&stale).await;
+    let closure = json!({
+        "event_id": Uuid::new_v4(),
+        "ticketed_event_id": event,
+        "reason": "venue flooded",
+        "cancelled_at": chrono::Utc::now(),
+    });
+    assert_eq!(
+        svc.deliver_json("EventCancelled", &closure).await,
+        Outcome::Applied
+    );
+
+    let reaped = svc.app.reaper.reap_tick().await.reaped;
+
+    assert_eq!(reaped, 1);
+    let cancelled = svc.status_of(&token, &stale).await;
+    assert_eq!(
+        (&cancelled["status"], &cancelled["failure_reason"]),
+        (&json!("cancelled"), &json!("event_cancelled"))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_reaper_whose_connection_drops_before_commit_leaves_the_booking_for_the_next_tick() {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let event = Uuid::new_v4();
+    let (status, booking) = svc
+        .api
+        .create_booking(&token, event, &[Uuid::new_v4()])
+        .await;
+    assert_eq!(status, 202);
+    let closure = json!({
+        "event_id": Uuid::new_v4(),
+        "ticketed_event_id": event,
+        "reason": "venue flooded",
+        "cancelled_at": chrono::Utc::now(),
+    });
+    assert_eq!(
+        svc.deliver_json("EventCancelled", &closure).await,
+        Outcome::Applied
+    );
+    sqlx::raw_sql(
+        "CREATE SEQUENCE drop_before_commit; \
+         CREATE FUNCTION drop_reaper_before_commit() RETURNS trigger LANGUAGE plpgsql AS $$ \
+         BEGIN \
+           IF nextval('drop_before_commit') = 1 THEN PERFORM pg_terminate_backend(pg_backend_pid()); END IF; \
+           RETURN NULL; \
+         END $$; \
+         CREATE CONSTRAINT TRIGGER drop_before_commit AFTER UPDATE ON bookings \
+         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.status = 'cancelled') \
+         EXECUTE FUNCTION drop_reaper_before_commit();",
+    )
+    .execute(&svc.db.pool)
+    .await
+    .unwrap();
+
+    let first = svc.app.reaper.reap_tick().await;
+    let second = svc.app.reaper.reap_tick().await;
+
+    assert_eq!(first.reaped, 0);
+    assert_eq!(second.reaped, 1);
+    let cancelled = svc.status_of(&token, &booking).await;
+    assert_eq!(
+        (&cancelled["status"], &cancelled["failure_reason"]),
+        (&json!("cancelled"), &json!("event_cancelled"))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_held_booking_whose_expiry_fails_expires_on_a_later_tick() {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let booking = svc.api.create_booking_with_seats(&token, 1).await;
+    svc.deliver_json(
+        "SeatReserved",
+        &seat_reserved(id_of(&booking), event_of(&booking)),
+    )
+    .await;
+    svc.expire_hold(&booking).await;
+    sqlx::raw_sql(
+        "CREATE SEQUENCE refuse_expiry_once; \
+         CREATE FUNCTION refuse_expiry_once_fn() RETURNS trigger LANGUAGE plpgsql AS $$ \
+         BEGIN \
+           IF nextval('refuse_expiry_once') = 1 THEN \
+             RAISE EXCEPTION 'expiry refused' USING ERRCODE = '23514'; \
+           END IF; \
+           RETURN NEW; \
+         END $$; \
+         CREATE TRIGGER refuse_expiry BEFORE UPDATE ON bookings FOR EACH ROW \
+         WHEN (OLD.status = 'held' AND NEW.status = 'cancelled') \
+         EXECUTE FUNCTION refuse_expiry_once_fn();",
+    )
+    .execute(&svc.db.pool)
+    .await
+    .unwrap();
+
+    let first = svc.app.reaper.reap_tick().await;
+    let second = svc.app.reaper.reap_tick().await;
+
+    assert_eq!(first.reaped, 0);
+    assert_eq!(second.reaped, 1);
+    let expired = svc.status_of(&token, &booking).await;
+    assert_eq!(expired["failure_reason"], "hold_expired");
+}
+
+struct CommitLandsThenFails {
+    inner: PgTransactor,
+    watched: Uuid,
+    armed: Arc<AtomicBool>,
+}
+
+#[async_trait]
+impl Transactor for CommitLandsThenFails {
+    async fn begin(&self) -> Result<Tx, BookingError> {
+        Ok(Tx::new(Box::new(LandsThenFails {
+            inner: self.inner.begin().await?,
+            watched: self.watched,
+            armed: Arc::clone(&self.armed),
+        })))
+    }
+
+    async fn begin_read_only(&self) -> Result<Tx, BookingError> {
+        self.begin().await
+    }
+}
+
+struct LandsThenFails {
+    inner: Tx,
+    watched: Uuid,
+    armed: Arc<AtomicBool>,
+}
+
+#[async_trait]
+impl TxBackend for LandsThenFails {
+    fn conn(&mut self) -> &mut PgConnection {
+        self.inner.conn()
+    }
+
+    async fn commit(mut self: Box<Self>) -> Result<(), BookingError> {
+        let cancels_here =
+            sqlx::query_scalar::<_, String>("SELECT status FROM bookings WHERE id = $1")
+                .bind(self.watched)
+                .fetch_optional(&mut *self.inner.conn())
+                .await
+                .map_err(database_error)?
+                == Some("cancelled".to_string());
+        self.inner.commit().await?;
+        if cancels_here && self.armed.swap(false, Ordering::SeqCst) {
+            return Err(BookingError::Repository {
+                message: "connection reset after the commit landed".to_string(),
+                sqlstate: None,
+            });
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_cancel_whose_commit_landed_before_the_connection_failed_is_reaped_once() {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let event = Uuid::new_v4();
+    let (status, booking) = svc
+        .api
+        .create_booking(&token, event, &[Uuid::new_v4()])
+        .await;
+    assert_eq!(status, 202);
+    let booking_id: Uuid = id_of(&booking).parse().unwrap();
+    let closure = json!({
+        "event_id": Uuid::new_v4(),
+        "ticketed_event_id": event,
+        "reason": "venue flooded",
+        "cancelled_at": chrono::Utc::now(),
+    });
+    assert_eq!(
+        svc.deliver_json("EventCancelled", &closure).await,
+        Outcome::Applied
+    );
+    let armed = Arc::new(AtomicBool::new(true));
+    let reaper = ReapPendingBookingsUseCase::new(
+        Arc::new(CommitLandsThenFails {
+            inner: PgTransactor::new(svc.db.pool.clone()),
+            watched: booking_id,
+            armed: Arc::clone(&armed),
+        }),
+        Arc::new(PostgresBookingRepository::new()),
+        120,
+        100,
+        20,
+    );
+
+    let outcome = reaper.reap_tick().await;
+
+    assert!(!armed.load(Ordering::SeqCst));
+    assert_eq!(outcome.reaped, 1);
+    let cancelled_events: Vec<Published> = published(&svc.db.pool)
+        .await
+        .into_iter()
+        .filter(|event| {
+            event.event_type == "BookingCancelled"
+                && event.payload["booking_id"] == json!(booking_id)
+        })
+        .collect();
+    assert_eq!(cancelled_events.len(), 1);
 }
