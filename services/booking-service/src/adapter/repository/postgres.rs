@@ -635,15 +635,23 @@ impl BookingRepository for PostgresBookingRepository {
         }
     }
 
-    async fn quarantine_booking(&self, tx: &mut Tx, booking_id: Uuid) -> Result<(), BookingError> {
+    async fn quarantine_booking(
+        &self,
+        tx: &mut Tx,
+        booking_id: Uuid,
+    ) -> Result<bool, BookingError> {
         let conn = tx.conn();
-        sqlx::query("UPDATE bookings SET reap_quarantined_at = now() WHERE id = $1 AND reap_quarantined_at IS NULL")
-            .bind(booking_id)
-            .execute(&mut *conn)
-            .await
-            .map_err(database_error)?;
+        let affected = sqlx::query(
+            "UPDATE bookings SET reap_quarantined_at = now() \
+             WHERE id = $1 AND status = 'pending' AND reap_quarantined_at IS NULL",
+        )
+        .bind(booking_id)
+        .execute(&mut *conn)
+        .await
+        .map_err(database_error)?
+        .rows_affected();
 
-        Ok(())
+        Ok(affected > 0)
     }
 
     async fn count_open_bookings_of_closed_events(&self, tx: &mut Tx) -> Result<i64, BookingError> {

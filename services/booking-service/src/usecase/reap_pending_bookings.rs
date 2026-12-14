@@ -233,11 +233,14 @@ impl ReapPendingBookingsUseCase {
     ) -> Result<(), BookingError> {
         skip_booking(claim, tick, booking_id, error_class, err);
         let mut tx = self.transactor.begin().await?;
-        self.booking_repository
+        let quarantined = self
+            .booking_repository
             .quarantine_booking(&mut tx, booking_id)
             .await?;
         tx.commit().await?;
-        tick.quarantined += 1;
+        if quarantined {
+            tick.quarantined += 1;
+        }
         Ok(())
     }
 
@@ -436,7 +439,7 @@ mod tests {
             .returning(|_, _, _| Ok(None));
         repo.expect_claim_open_booking_of_closed_event()
             .returning(|_, _| Ok(None));
-        repo.expect_quarantine_booking().returning(|_, _| Ok(()));
+        repo.expect_quarantine_booking().returning(|_, _| Ok(true));
         let j = journal.clone();
         repo.expect_update_status()
             .withf(|_, b| {
@@ -771,7 +774,7 @@ mod tests {
                     *flag = true;
                 }
             }
-            Ok(())
+            Ok(true)
         });
         repo.expect_write_outbox().returning(|_, _| Ok(()));
         let reaper = reaper(&Journal::default(), repo, 3, 1);
@@ -821,7 +824,7 @@ mod tests {
         repo.expect_quarantine_booking()
             .withf(move |_, id| *id == unreadable)
             .times(1)
-            .returning(|_, _| Ok(()));
+            .returning(|_, _| Ok(true));
 
         let outcome = reaper(&Journal::default(), repo, 100, CLOSED_EVENT_SLOTS_PER_TICK)
             .reap_tick()
@@ -900,5 +903,44 @@ mod tests {
         );
         let remaining: Vec<Uuid> = pending.lock().unwrap().iter().map(|b| b.id).collect();
         assert_eq!(remaining, left);
+    }
+
+    #[tokio::test]
+    async fn a_held_row_whose_expiry_fails_is_not_counted_as_quarantined_and_stays_on_the_expiry_path(
+    ) {
+        let mut held = stale_booking();
+        held.hold(
+            Utc::now() - chrono::TimeDelta::minutes(11),
+            chrono::TimeDelta::minutes(10),
+        )
+        .unwrap();
+        let held_id = held.id;
+        let mut holds = vec![held].into_iter();
+        let mut repo = MockBookingRepository::new();
+        repo.expect_claim_oldest_stale_pending()
+            .returning(|_, _, _| Ok(None));
+        repo.expect_claim_oldest_expired_hold()
+            .returning(move |_, _, _| Ok(holds.next()));
+        repo.expect_claim_open_booking_of_closed_event()
+            .returning(|_, _| Ok(None));
+        repo.expect_update_status()
+            .withf(move |_, b| b.id == held_id)
+            .returning(|_, _| Err(deterministic_failure()));
+        repo.expect_quarantine_booking()
+            .withf(move |_, id| *id == held_id)
+            .times(1)
+            .returning(|_, _| Ok(false));
+
+        let outcome = reaper(&Journal::default(), repo, 100, CLOSED_EVENT_SLOTS_PER_TICK)
+            .reap_tick()
+            .await;
+
+        assert_eq!(
+            outcome,
+            TickOutcome {
+                reaped: 0,
+                quarantined: 0
+            }
+        );
     }
 }

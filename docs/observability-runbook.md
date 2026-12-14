@@ -414,7 +414,11 @@ reaching closed events. A gauge that is falling, however slowly, does not page.
 3. Quarantined bookings are skipped by every later tick, so one row that cannot be cancelled or
    read cannot hold back the drain. The reaper quarantines a booking only when Postgres reports a
    data or schema error (SQLSTATE class `22`, `23` or `42`) or the row cannot be decoded. A
-   connection, lock or failover error is retried on the next tick and is not quarantined. After a
+   connection, lock or failover error is retried on the next tick and is not quarantined. Only a
+   pending booking is quarantined: a held or confirmed booking whose cancel or expiry fails stays on
+   the normal expiry path. A quarantined pending booking keeps holding its owner's seat quota and
+   keeps `bookings_stuck_pending` firing until an operator repairs it and clears the flag (the step
+   below). After a
    lost commit, the reaper reads the booking again and counts it as reaped if the cancel landed. A
    pending booking that gets a late `SeatReserved` while quarantined is cancelled with reason
    `booking_quarantined`, so event-service releases the seat. List them:
