@@ -15,6 +15,7 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 | T7 | Add event closures and the admin booking columns | booking-service | migration | — | 1 | S | migration-reviewer | #434 |
 | T8 | Record cancelled events from EventCancelled | booking-service | consumer | T7 | 2 | M | saga-consistency-reviewer, security-reviewer | #435 |
 | T9 | Cancel the open bookings of a cancelled event | booking-service | job | T8 | 3 | M | migration-reviewer, concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer, scalability-reviewer | #436 |
+| T9b | Quarantine pending bookings the reaper cannot cancel, with rolling-deploy safety | booking-service | job | T9 | 3 | S | migration-reviewer, concurrency-reviewer, scalability-reviewer | TBD |
 | T10 | Add the admin booking read API | booking-service | endpoint | T7 | 2 | M | security-reviewer, api-contract-reviewer, scalability-reviewer | #437 |
 | T11 | Cancel bookings for customers and check them in | booking-service | endpoint | T9, T10 | 4 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer | #438 |
 | T12a | Build the admin console shell | web | web | T4 | 4 | M | security-reviewer | #439 |
@@ -230,7 +231,7 @@ flowchart LR
 - **Done when:**
   - [ ] `cancel_for_event(now)` cancels a pending, held or confirmed booking with `event_cancelled`
   - [ ] the reaper's third claim takes one open booking of a closed event `FOR UPDATE OF bookings SKIP LOCKED` in a slice of the per-tick cap of 100 reserved for closed events (20 per tick), so stale pending and expired holds cannot starve it, and writes `BookingCancelled` in the same transaction; the claim is ordered by `created_at`
-  - [ ] a booking the reaper cannot cancel or load is quarantined (`reap_quarantined_at`, a nullable column added by a migration in this task) in its own transaction, and every reaper claim skips quarantined rows, so no failing row can block the drain across ticks; a unit test with more failures than the phase budget shows healthy rows are still reached on the next tick
+  - [ ] a booking the reaper cannot cancel or load is quarantined (`reap_quarantined_at`, a nullable column added by a migration in this task) in its own transaction, and the pending claims skip quarantined rows (held and confirmed rows are never quarantined, so a rolling deploy cannot wedge a held seat; the quarantine and rolling-deploy hardening is split to T9b); a unit test with more failures than the phase budget shows healthy rows are still reached on the next tick
   - [ ] create and confirm answer `409 event cancelled` for a closed event (confirm refuses held, confirmed and cancelled bookings alike), checked inside their transaction under the per-event advisory lock that the closure write also takes
   - [ ] gauge `bookings_open_for_cancelled_events`, its panel, and an alert that fires when it has been above zero for the whole last 15 minutes and has not dropped over them (`min_over_time(…[15m]) > 0 and … >= … offset 15m`)
   - [ ] unit: reaper order and cap; component (in-process): three bookings in three states end cancelled with three events in `outbox_tap`, create and confirm `409` after a closure
@@ -528,3 +529,9 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
   notice of that event queued, once (`ON CONFLICT`). Revoke: a cancelled holder's pending
   `event_rescheduled` email for the event is withdrawn in the same transaction, under the event lock.
   Both are in T20a's scope (the revoke and earn use cases gain these calls). Needs re-approval through `/epic-run`.
+- 2026-12-14, T9 split and A18 narrowed after the PR #462 code review (sized M, about 1,700 lines; the user
+  decided). Quarantine of pending bookings the reaper cannot cancel or load, the reaper-side rolling-deploy
+  safety, and their tests move to T9b (depends on T9). T9 keeps the closed-event drain, the 409s, the
+  gauge and the alert. A18, the D7 notes, the Data section and T9's Done-when now say only pending bookings
+  are quarantined and held or confirmed bookings are never quarantined (rolling deploy). Needs re-approval
+  through `/epic-run`.
