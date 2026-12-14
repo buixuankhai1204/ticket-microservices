@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import {
+  MAX_UPCOMING_EVENTS,
   useAdminEvents,
   useUpcomingAdminEvents,
 } from '@/features/event-admin/api/events';
@@ -19,8 +20,10 @@ import { buttonClass } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { NoAccess } from '@/shared/ui/NoAccess';
+import { Notice } from '@/shared/ui/Notice';
 import { PageHeading } from '@/shared/ui/PageHeading';
 import { ProgressBar } from '@/shared/ui/ProgressBar';
+import { RefreshError } from '@/shared/ui/RefreshError';
 import { LoadingState, Skeleton } from '@/shared/ui/Skeleton';
 import { StatCard } from '@/shared/ui/StatCard';
 import { Table } from '@/shared/ui/Table';
@@ -76,10 +79,12 @@ export function OverviewPage() {
   };
   const upcoming = useUpcomingAdminEvents();
 
-  const queries = [...Object.values(lists), upcoming];
-  const failed = queries.filter((query) => query.error);
+  const statusQueries = Object.values(lists);
+  const failed = statusQueries.filter((query) => query.error);
 
-  if (failed.some((query) => hasStatus(query.error, 403))) {
+  if (
+    [...statusQueries, upcoming].some((query) => hasStatus(query.error, 403))
+  ) {
     return (
       <div className="flex flex-col gap-4">
         <PageHeading title="Overview" />
@@ -140,7 +145,29 @@ export function OverviewPage() {
           Next 7 days
         </h2>
         {upcoming.isPending && <LoadingState label="Loading the next 7 days" />}
-        {upcoming.data && <SoonTable events={startingSoon(upcoming.data)} />}
+        {upcoming.error && !upcoming.data && (
+          <ErrorState
+            error={upcoming.error}
+            message="The next 7 days could not be loaded."
+            onRetry={() => void upcoming.refetch()}
+          />
+        )}
+        {upcoming.error && upcoming.data && (
+          <RefreshError
+            what="The next 7 days"
+            error={upcoming.error}
+            onRetry={() => void upcoming.refetch()}
+          />
+        )}
+        {upcoming.data && upcoming.data.total > MAX_UPCOMING_EVENTS && (
+          <Notice tone="warning">
+            Only the first {MAX_UPCOMING_EVENTS} of {upcoming.data.total}{' '}
+            upcoming events were read, so this list may be incomplete.
+          </Notice>
+        )}
+        {upcoming.data && (
+          <SoonTable events={startingSoon(upcoming.data.events)} />
+        )}
       </section>
       <section
         aria-labelledby="attention-heading"

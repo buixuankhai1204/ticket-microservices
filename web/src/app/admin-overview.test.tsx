@@ -136,6 +136,67 @@ describe('admin overview', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('says the coming week failed when one page fails, then retries it', async () => {
+    let failures = 1;
+    server.use(
+      http.get('*/api/v1/admin/events', ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        if (query.get('when') !== 'upcoming') {
+          return page([]);
+        }
+        if (query.get('offset') === '0') {
+          return page([row('far', 'Winter gala', 8)], 101, 0, 100);
+        }
+        if (failures > 0) {
+          failures -= 1;
+          return HttpResponse.json({ error: 'boom' }, { status: 500 });
+        }
+        return page([row('soon', 'Jazz night', 2)], 101, 100, 100);
+      }),
+    );
+    renderApp('/admin');
+    const user = userEvent.setup();
+    const week = within(
+      await screen.findByRole('region', { name: 'Next 7 days' }),
+    );
+
+    expect(
+      await week.findByText('The next 7 days could not be loaded.'),
+    ).toBeVisible();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    await user.click(week.getByRole('button', { name: 'Try again' }));
+
+    expect(await week.findByRole('link', { name: 'Jazz night' })).toBeVisible();
+    expect(week.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('stops reading upcoming events at the cap and says so', async () => {
+    const offsets: number[] = [];
+    server.use(
+      http.get('*/api/v1/admin/events', ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        if (query.get('when') !== 'upcoming') {
+          return page([]);
+        }
+        const offset = Number(query.get('offset'));
+        offsets.push(offset);
+        return page(
+          [row(`event-${offset}`, `Show ${offset}`, 2)],
+          612,
+          offset,
+          100,
+        );
+      }),
+    );
+    renderApp('/admin');
+
+    expect(
+      await screen.findByText(/Only the first 500 of 612 upcoming events/),
+    ).toBeVisible();
+    expect(offsets.sort((a, b) => a - b)).toEqual([0, 100, 200, 300, 400]);
+    expect(screen.getByRole('link', { name: 'Show 400' })).toBeVisible();
+  });
+
   it('says no access when the service refuses the caller', async () => {
     server.use(
       http.get('*/api/v1/admin/events', () =>
