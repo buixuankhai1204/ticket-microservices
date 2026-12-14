@@ -10,17 +10,19 @@ import { renderApp } from './testing/renderApp';
 describe('the new event page', () => {
   it('asks before dropping a filled form, but not after creating it', async () => {
     sessionStore.signIn(testToken());
+    let sent: unknown;
     server.use(
       http.get('*/config.json', () =>
         HttpResponse.json({ adminUserIds: TEST_USER_ID }),
       ),
-      http.post('*/api/v1/events', () =>
-        HttpResponse.json(
+      http.post('*/api/v1/events', async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json(
           { event: { id: 'event-9', name: 'Gala' }, seat_count: 1 },
           { status: 201 },
-        ),
-      ),
-      http.get('*/api/v1/events/event-9', () =>
+        );
+      }),
+      http.get('*/api/v1/admin/events/event-9', () =>
         HttpResponse.json({ error: 'not found' }, { status: 404 }),
       ),
     );
@@ -44,11 +46,12 @@ describe('the new event page', () => {
     await type('Rows', '1');
     await type('Seats per row', '1');
     await type('Price (USD)', '1');
-    await user.click(screen.getByRole('button', { name: 'Create event' }));
+    await user.click(screen.getByRole('button', { name: 'Save as draft' }));
 
     await waitFor(() =>
-      expect(router.state.location.pathname).toBe('/events/event-9'),
+      expect(router.state.location.pathname).toBe('/admin/events/event-9'),
     );
+    expect(sent).toMatchObject({ name: 'Gala', status: 'draft' });
   });
 
   it('leaves when the admin says so', async () => {

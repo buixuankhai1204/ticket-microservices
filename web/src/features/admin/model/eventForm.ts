@@ -71,6 +71,7 @@ function toRequest(values: Fields) {
     venue: values.venue,
     starts_at: new Date(values.startsAt).toISOString(),
     ends_at: new Date(values.endsAt).toISOString(),
+    status: 'draft' as const,
     layout: {
       sections: values.sections.map((each) => ({
         name: each.name,

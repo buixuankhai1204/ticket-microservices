@@ -59,6 +59,10 @@ describe('admin events list', () => {
       }),
     ).toHaveAttribute('value', '60');
     expect(screen.getByText('60 / 100')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Jazz night' })).toHaveAttribute(
+      'href',
+      '/admin/events/event-1',
+    );
     expect(Object.fromEntries(listed)).toEqual({ limit: '20', offset: '0' });
 
     await user.click(screen.getByRole('button', { name: 'Next' }));

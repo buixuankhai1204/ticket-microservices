@@ -1,7 +1,6 @@
 import { Link } from 'react-router';
 import { hasStatus } from '@/shared/api/errors';
 import { formatEventTime } from '@/shared/lib/dates';
-import { Badge } from '@/shared/ui/Badge';
 import { Button } from '@/shared/ui/Button';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { NoAccess } from '@/shared/ui/NoAccess';
@@ -10,17 +9,10 @@ import { ProgressBar } from '@/shared/ui/ProgressBar';
 import { RefreshError } from '@/shared/ui/RefreshError';
 import { Table, TableEmptyState, TableLoadingState } from '@/shared/ui/Table';
 import { useAdminEvents, type AdminEventsFilter } from '../api/events';
-import { EVENT_STATUS_LABELS, type AdminEventStatus } from '../model/filters';
+import { AdminStatusBadge } from './AdminStatusBadge';
 import { EventsToolbar, type ChangeEventFilter } from './EventsToolbar';
 
 const columns = ['Event', 'Status', 'Starts', 'Venue', 'Sold'];
-
-const tones: Record<AdminEventStatus, 'success' | 'warning' | 'neutral'> = {
-  on_sale: 'success',
-  paused: 'warning',
-  draft: 'neutral',
-  cancelled: 'neutral',
-};
 
 interface EventsTableProps {
   filter: AdminEventsFilter;
@@ -78,11 +70,13 @@ export function EventsTable({
           )}
           {data?.data.map((event) => (
             <tr key={event.id}>
-              <td className="min-w-32 font-medium break-words">{event.name}</td>
+              <td className="min-w-32 font-medium break-words">
+                <Link to={`/admin/events/${event.id}`} className="underline">
+                  {event.name}
+                </Link>
+              </td>
               <td>
-                <Badge tone={tones[event.status]}>
-                  {EVENT_STATUS_LABELS[event.status]}
-                </Badge>
+                <AdminStatusBadge status={event.status} />
               </td>
               <td>{formatEventTime(event.starts_at)}</td>
               <td className="break-words">{event.venue}</td>

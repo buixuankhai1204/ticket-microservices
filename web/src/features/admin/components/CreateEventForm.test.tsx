@@ -28,7 +28,7 @@ describe('CreateEventForm', () => {
     const type = (label: string, text: string) =>
       user.type(screen.getByLabelText(label), text);
     const submit = () =>
-      user.dblClick(screen.getByRole('button', { name: 'Create event' }));
+      user.dblClick(screen.getByRole('button', { name: 'Save as draft' }));
 
     await type('Name', 'Gala');
     await type('Venue', 'Hall');

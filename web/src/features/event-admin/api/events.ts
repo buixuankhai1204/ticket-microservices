@@ -1,11 +1,14 @@
 import {
   keepPreviousData,
   queryOptions,
+  skipToken,
   useQueries,
   useQuery,
 } from '@tanstack/react-query';
+import { z } from 'zod';
 import { request } from '@/shared/api/http';
-import { adminEventPageSchema } from '../model/event';
+import type { LifecycleAction } from '../model/actions';
+import { adminEventDetailSchema, adminEventPageSchema } from '../model/event';
 import type { AdminEventStatus, EventListFilter } from '../model/filters';
 
 export const ADMIN_EVENTS_PAGE_SIZE = 20;
@@ -54,5 +57,27 @@ export function useAdminEventCounts(
       adminEventsQuery({ status, q, when, limit: 1, offset: 0 }),
     ),
     combine: (results) => results.map(({ data }) => data?.pagination.total),
+  });
+}
+
+export function useAdminEvent(eventId: string | undefined) {
+  return useQuery({
+    queryKey: [...adminEventsKey, 'detail', eventId],
+    queryFn: eventId
+      ? ({ signal }) =>
+          request(`/admin/events/${encodeURIComponent(eventId)}`, {
+            schema: adminEventDetailSchema,
+            cache: 'no-store',
+            signal,
+          })
+      : skipToken,
+    staleTime: 0,
+  });
+}
+
+export function changeEventStatus(eventId: string, action: LifecycleAction) {
+  return request(`/admin/events/${encodeURIComponent(eventId)}/${action}`, {
+    method: 'POST',
+    schema: z.object({ status: z.string() }),
   });
 }
