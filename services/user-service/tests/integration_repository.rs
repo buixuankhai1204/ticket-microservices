@@ -4,19 +4,20 @@ use std::sync::Arc;
 
 use chrono::{Duration, NaiveDate, Utc};
 use common::{new_database, outbox_rows, published_events, TestDb};
+use user_service::adapter::repository::email_notification_postgres::PostgresEmailNotificationRepository;
 use user_service::adapter::repository::membership_postgres::PostgresMembershipRepository;
 use user_service::adapter::repository::postgres::PostgresUserRepository;
 use user_service::adapter::repository::renewal_attempt_postgres::PostgresRenewalAttemptRepository;
 use user_service::adapter::repository::subscription_postgres::PostgresSubscriptionRepository;
 use user_service::domain::{
     BillingInterval, DomainEvent, Membership, Pagination, RedemptionRejection, RejectionReason,
-    RenewalAttempt, RenewalAttemptStatus, StarRedemption, StarRedemptionRejected,
+    RenewalAttempt, RenewalAttemptStatus, RescheduleNotice, StarRedemption, StarRedemptionRejected,
     StarRedemptionStatus, StarTransactionKind, StarsRedeemed, Subscription, SubscriptionCanceled,
-    SubscriptionStatus, User, UserCreated, UserError, UserLoggedIn,
+    SubscriptionStatus, User, UserCreated, UserError, UserLoggedIn, MAX_EMAIL_ATTEMPTS,
 };
 use user_service::platform::port::{
-    MembershipRepository, PgTransactor, RenewalAttemptRepository, SubscriptionRepository,
-    Transactor, UserRepository,
+    EmailNotificationRepository, MembershipRepository, PgTransactor, RenewalAttemptRepository,
+    SubscriptionRepository, Transactor, UserRepository,
 };
 use user_service::usecase::{BookingStarEvent, EarnStarsUseCase, RevokeStarsUseCase, StarOutcome};
 use uuid::Uuid;
@@ -966,4 +967,195 @@ async fn the_redemption_answers_pass_through_the_outbox_on_the_membership_aggreg
     assert_eq!(events[0].payload["discount_percent"], 15);
     assert_eq!(events[1].payload["reason"], "booking_closed");
     assert_eq!(outbox_rows(&fx.db.pool).await, 0);
+}
+
+async fn book(pool: &sqlx::PgPool, user_id: Uuid, ticketed_event_id: Uuid, status: &str) {
+    sqlx::query(
+        "INSERT INTO membership_bookings (booking_id, user_id, ticketed_event_id, status) \
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(user_id)
+    .bind(ticketed_event_id)
+    .bind(status)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+fn reschedule_notice(name: &str) -> RescheduleNotice {
+    RescheduleNotice {
+        name: name.to_string(),
+        venue: "Hall".to_string(),
+        old_starts_at: Utc::now() + Duration::days(10),
+        old_ends_at: Utc::now() + Duration::days(10) + Duration::hours(3),
+        new_starts_at: Utc::now() + Duration::days(20),
+        new_ends_at: Utc::now() + Duration::days(20) + Duration::hours(3),
+    }
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct StoredEmail {
+    id: Uuid,
+    user_id: Uuid,
+    ticketed_event_id: Uuid,
+    source_event_id: Uuid,
+    kind: String,
+    status: String,
+    attempts: i32,
+    payload: serde_json::Value,
+}
+
+async fn stored_emails(pool: &sqlx::PgPool) -> Vec<StoredEmail> {
+    sqlx::query_as::<_, StoredEmail>(
+        "SELECT id, user_id, ticketed_event_id, source_event_id, kind, status, attempts, payload \
+         FROM email_notifications ORDER BY created_at, user_id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+async fn queue(
+    fx: &Fixture,
+    ticketed_event_id: Uuid,
+    source_event_id: Uuid,
+    notice: &RescheduleNotice,
+) -> u64 {
+    let emails = PostgresEmailNotificationRepository::new();
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let queued = emails
+        .queue_for_confirmed_holders(&mut tx, ticketed_event_id, source_event_id, notice)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    queued
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn each_confirmed_holder_is_queued_one_email_per_source_event_however_many_bookings_they_hold(
+) {
+    let fx = fixture().await;
+    let (event, other_event) = (Uuid::new_v4(), Uuid::new_v4());
+    let (ada, bob, cat, dan) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    book(&fx.db.pool, ada, event, "confirmed").await;
+    book(&fx.db.pool, ada, event, "confirmed").await;
+    book(&fx.db.pool, bob, event, "confirmed").await;
+    book(&fx.db.pool, bob, event, "cancelled").await;
+    book(&fx.db.pool, cat, event, "cancelled").await;
+    book(&fx.db.pool, dan, other_event, "confirmed").await;
+    let (source, notice) = (Uuid::new_v4(), reschedule_notice("Gala"));
+
+    let first = queue(&fx, event, source, &notice).await;
+    let again = queue(&fx, event, source, &notice).await;
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    PostgresEmailNotificationRepository::new()
+        .queue_for_confirmed_holders(&mut tx, event, Uuid::new_v4(), &notice)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+
+    assert_eq!((first, again), (2, 0));
+    let stored = stored_emails(&fx.db.pool).await;
+    let mut recipients: Vec<_> = stored.iter().map(|e| e.user_id).collect();
+    recipients.sort();
+    let mut expected = vec![ada, bob];
+    expected.sort();
+    assert_eq!(recipients, expected);
+    for email in &stored {
+        assert_eq!(
+            (
+                email.ticketed_event_id,
+                email.source_event_id,
+                email.kind.as_str(),
+                email.status.as_str(),
+                email.attempts
+            ),
+            (event, source, "event_rescheduled", "pending", 0)
+        );
+        assert_eq!(
+            serde_json::from_value::<RescheduleNotice>(email.payload.clone()).unwrap(),
+            notice
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn withdrawing_takes_only_the_events_pending_notices_keeps_their_attempts_and_fences_a_send_in_flight(
+) {
+    let fx = fixture().await;
+    let emails = PostgresEmailNotificationRepository::new();
+    let (event, other_event) = (Uuid::new_v4(), Uuid::new_v4());
+    let (ada, bob, cat) = (
+        fx.user("ada@example.com").await,
+        fx.user("bob@example.com").await,
+        fx.user("cat@example.com").await,
+    );
+    for user in [&ada, &bob, &cat] {
+        book(&fx.db.pool, user.id, event, "confirmed").await;
+    }
+    queue(&fx, event, Uuid::new_v4(), &reschedule_notice("Gala")).await;
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let claimed = emails
+        .claim_due(&mut tx, MAX_EMAIL_ATTEMPTS, 2, Duration::seconds(600))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(claimed.len(), 2);
+    let (sent, in_flight) = (claimed[0].id, claimed[1].id);
+    let mut tx = fx.transactor.begin().await.unwrap();
+    assert!(emails.mark_sent(&mut tx, sent, 1).await.unwrap());
+    tx.commit().await.unwrap();
+
+    book(&fx.db.pool, ada.id, other_event, "confirmed").await;
+    queue(&fx, other_event, Uuid::new_v4(), &reschedule_notice("Expo")).await;
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let withdrawn = emails
+        .withdraw_pending_for_event(&mut tx, event)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let late_result = emails.mark_sent(&mut tx, in_flight, 1).await.unwrap();
+    let claimed_after = emails
+        .claim_due(&mut tx, MAX_EMAIL_ATTEMPTS, 10, Duration::seconds(600))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    assert_eq!(withdrawn, 2);
+    assert!(!late_result);
+    let stored = stored_emails(&fx.db.pool).await;
+    let state_of = |id: Uuid| {
+        let email = stored.iter().find(|e| e.id == id).unwrap();
+        (email.status.as_str(), email.attempts)
+    };
+    assert_eq!(state_of(sent), ("sent", 1));
+    assert_eq!(state_of(in_flight), ("withdrawn", 1));
+    let never_claimed = stored
+        .iter()
+        .find(|e| e.ticketed_event_id == event && e.id != sent && e.id != in_flight)
+        .unwrap();
+    assert_eq!(
+        (never_claimed.status.as_str(), never_claimed.attempts),
+        ("withdrawn", 0)
+    );
+    let other = stored
+        .iter()
+        .find(|e| e.ticketed_event_id == other_event)
+        .unwrap();
+    assert_eq!(
+        claimed_after.iter().map(|c| c.id).collect::<Vec<_>>(),
+        [other.id]
+    );
 }

@@ -10,12 +10,14 @@ pub mod list_subscriptions;
 pub mod list_users;
 pub mod login_user;
 pub mod process_renewal_attempt;
+pub mod queue_reschedule_emails;
 pub mod redeem_stars;
 pub mod register_user;
 pub mod retry_renewal_now;
 pub mod revoke_stars;
 pub mod send_dunning_email;
 pub mod withdraw_redemption;
+pub mod withdraw_reschedule_emails;
 
 pub use create_subscription::{CreateSubscriptionInput, CreateSubscriptionUseCase};
 pub use dispatch_emails::{DispatchEmailsUseCase, EmailDispatchSettings, EmailQueueHealth};
@@ -29,12 +31,14 @@ pub use list_subscriptions::ListSubscriptionsUseCase;
 pub use list_users::ListUsersUseCase;
 pub use login_user::LoginUserUseCase;
 pub use process_renewal_attempt::{ProcessOutcome, ProcessRenewalAttemptUseCase};
+pub use queue_reschedule_emails::{QueueRescheduleEmailsUseCase, RescheduleEmailOutcome};
 pub use redeem_stars::{RedeemOutcome, RedeemStarsInput, RedeemStarsUseCase};
 pub use register_user::RegisterUserUseCase;
 pub use retry_renewal_now::RetryRenewalNowUseCase;
 pub use revoke_stars::RevokeStarsUseCase;
 pub use send_dunning_email::SendDunningEmailUseCase;
 pub use withdraw_redemption::{WithdrawRedemptionInput, WithdrawRedemptionUseCase};
+pub use withdraw_reschedule_emails::WithdrawRescheduleEmailsUseCase;
 
 #[cfg(test)]
 pub(crate) mod fixtures {

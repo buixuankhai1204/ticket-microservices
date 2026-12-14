@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
-use crate::domain::{ClaimedEmail, EmailKind, EmailStatus, UserError};
+use crate::domain::{ClaimedEmail, EmailKind, EmailStatus, RescheduleNotice, UserError};
 use crate::platform::port::{database_error, EmailNotificationRepository, Tx};
 
 #[derive(Default)]
@@ -65,6 +65,51 @@ async fn finish_claim(
 
 #[async_trait]
 impl EmailNotificationRepository for PostgresEmailNotificationRepository {
+    async fn withdraw_pending_for_event(
+        &self,
+        tx: &mut Tx,
+        ticketed_event_id: Uuid,
+    ) -> Result<u64, UserError> {
+        let result = sqlx::query(
+            "UPDATE email_notifications SET status = $3 \
+             WHERE ticketed_event_id = $1 AND kind = $2 AND status = 'pending'",
+        )
+        .bind(ticketed_event_id)
+        .bind(EmailKind::EventRescheduled.as_str())
+        .bind(EmailStatus::Withdrawn.as_str())
+        .execute(&mut *tx.conn())
+        .await
+        .map_err(database_error)?;
+        Ok(result.rows_affected())
+    }
+
+    async fn queue_for_confirmed_holders(
+        &self,
+        tx: &mut Tx,
+        ticketed_event_id: Uuid,
+        source_event_id: Uuid,
+        notice: &RescheduleNotice,
+    ) -> Result<u64, UserError> {
+        let result = sqlx::query(
+            "INSERT INTO email_notifications \
+                 (id, user_id, ticketed_event_id, kind, source_event_id, payload) \
+             SELECT gen_random_uuid(), holders.user_id, $1, $2, $3, $4 \
+             FROM ( \
+                 SELECT DISTINCT user_id FROM membership_bookings \
+                 WHERE ticketed_event_id = $1 AND status = 'confirmed' \
+             ) holders \
+             ON CONFLICT (source_event_id, user_id) DO NOTHING",
+        )
+        .bind(ticketed_event_id)
+        .bind(EmailKind::EventRescheduled.as_str())
+        .bind(source_event_id)
+        .bind(sqlx::types::Json(notice))
+        .execute(&mut *tx.conn())
+        .await
+        .map_err(database_error)?;
+        Ok(result.rows_affected())
+    }
+
     async fn claim_due(
         &self,
         tx: &mut Tx,

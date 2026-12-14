@@ -1,0 +1,205 @@
+use std::sync::Arc;
+
+use crate::domain::{EventRescheduled, UserError};
+use crate::platform::port::{EmailNotificationRepository, MembershipRepository, Transactor};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RescheduleEmailOutcome {
+    Applied { withdrawn: u64, queued: u64 },
+    Duplicate,
+}
+
+pub struct QueueRescheduleEmailsUseCase {
+    db: Arc<dyn Transactor>,
+    membership_repository: Arc<dyn MembershipRepository>,
+    email_repository: Arc<dyn EmailNotificationRepository>,
+}
+
+impl QueueRescheduleEmailsUseCase {
+    pub fn new(
+        db: Arc<dyn Transactor>,
+        membership_repository: Arc<dyn MembershipRepository>,
+        email_repository: Arc<dyn EmailNotificationRepository>,
+    ) -> Self {
+        Self {
+            db,
+            membership_repository,
+            email_repository,
+        }
+    }
+
+    pub async fn execute(
+        &self,
+        event: EventRescheduled,
+    ) -> Result<RescheduleEmailOutcome, UserError> {
+        let notice = event.notice();
+        let mut tx = self.db.begin().await?;
+
+        if !self
+            .membership_repository
+            .claim_event(&mut tx, event.event_id)
+            .await?
+        {
+            tx.commit().await?;
+            return Ok(RescheduleEmailOutcome::Duplicate);
+        }
+
+        let withdrawn = self
+            .email_repository
+            .withdraw_pending_for_event(&mut tx, event.ticketed_event_id)
+            .await?;
+        let queued = self
+            .email_repository
+            .queue_for_confirmed_holders(&mut tx, event.ticketed_event_id, event.event_id, &notice)
+            .await?;
+        tx.commit().await?;
+        Ok(RescheduleEmailOutcome::Applied { withdrawn, queued })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{TimeZone, Utc};
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::domain::RescheduleNotice;
+    use crate::platform::port::testing::{CallLog, Captured, FakeDb};
+    use crate::platform::port::{MockEmailNotificationRepository, MockMembershipRepository};
+
+    struct Run {
+        result: Result<RescheduleEmailOutcome, UserError>,
+        log: CallLog,
+        withdrawn_for: Captured<Uuid>,
+        queued: Captured<(Uuid, Uuid, RescheduleNotice)>,
+    }
+
+    fn event() -> EventRescheduled {
+        EventRescheduled {
+            event_id: Uuid::new_v4(),
+            ticketed_event_id: Uuid::new_v4(),
+            name: "Gala".to_string(),
+            venue: "Hall".to_string(),
+            old_starts_at: Utc.with_ymd_and_hms(2031, 5, 1, 19, 0, 0).unwrap(),
+            old_ends_at: Utc.with_ymd_and_hms(2031, 5, 1, 22, 0, 0).unwrap(),
+            new_starts_at: Utc.with_ymd_and_hms(2031, 6, 2, 20, 0, 0).unwrap(),
+            new_ends_at: Utc.with_ymd_and_hms(2031, 6, 2, 23, 0, 0).unwrap(),
+            rescheduled_at: Utc.with_ymd_and_hms(2031, 4, 1, 9, 0, 0).unwrap(),
+        }
+    }
+
+    async fn run(duplicate: bool, queue_fails: bool, event: &EventRescheduled) -> Run {
+        let db = FakeDb::new();
+        let log = db.log();
+        let (withdrawn_for, queued) = (Captured::default(), Captured::default());
+
+        let mut memberships = MockMembershipRepository::new();
+        let l = log.clone();
+        memberships.expect_claim_event().returning(move |_, _| {
+            l.note("claim_event");
+            Ok(!duplicate)
+        });
+
+        let mut emails = MockEmailNotificationRepository::new();
+        let (l, captured) = (log.clone(), withdrawn_for.clone());
+        emails
+            .expect_withdraw_pending_for_event()
+            .returning(move |_, ticketed_event_id| {
+                l.note("withdraw_pending_for_event");
+                captured.push(ticketed_event_id);
+                Ok(3)
+            });
+        let (l, captured) = (log.clone(), queued.clone());
+        emails.expect_queue_for_confirmed_holders().returning(
+            move |_, ticketed_event_id, source_event_id, notice| {
+                l.note("queue_for_confirmed_holders");
+                captured.push((ticketed_event_id, source_event_id, notice.clone()));
+                if queue_fails {
+                    return Err(UserError::Repository {
+                        message: "deadlock detected".to_string(),
+                        sqlstate: Some("40P01".to_string()),
+                    });
+                }
+                Ok(2)
+            },
+        );
+
+        let result = QueueRescheduleEmailsUseCase::new(
+            db.transactor(),
+            Arc::new(memberships),
+            Arc::new(emails),
+        )
+        .execute(event.clone())
+        .await;
+        Run {
+            result,
+            log,
+            withdrawn_for,
+            queued,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reschedule_withdraws_older_notices_then_queues_new_ones_in_one_transaction() {
+        let event = event();
+
+        let run = run(false, false, &event).await;
+
+        assert_eq!(
+            run.result.unwrap(),
+            RescheduleEmailOutcome::Applied {
+                withdrawn: 3,
+                queued: 2
+            }
+        );
+        assert_eq!(
+            run.log.calls(),
+            [
+                "begin",
+                "claim_event",
+                "withdraw_pending_for_event",
+                "queue_for_confirmed_holders",
+                "commit"
+            ]
+        );
+        assert_eq!(run.withdrawn_for.only(), event.ticketed_event_id);
+        let (ticketed_event_id, source_event_id, notice) = run.queued.only();
+        assert_eq!(
+            (ticketed_event_id, source_event_id),
+            (event.ticketed_event_id, event.event_id)
+        );
+        assert_eq!(notice, event.notice());
+    }
+
+    #[tokio::test]
+    async fn a_redelivered_reschedule_commits_without_touching_any_email_and_a_failed_queue_commits_nothing(
+    ) {
+        let event = event();
+
+        let redelivered = run(true, false, &event).await;
+        let failed = run(false, true, &event).await;
+
+        assert_eq!(
+            redelivered.result.unwrap(),
+            RescheduleEmailOutcome::Duplicate
+        );
+        assert_eq!(redelivered.log.calls(), ["begin", "claim_event", "commit"]);
+        assert!(redelivered.withdrawn_for.all().is_empty());
+        assert!(redelivered.queued.all().is_empty());
+
+        assert!(matches!(
+            failed.result,
+            Err(UserError::Repository { sqlstate: Some(ref code), .. }) if code == "40P01"
+        ));
+        assert!(!failed.log.committed());
+        assert_eq!(
+            failed.log.calls(),
+            [
+                "begin",
+                "claim_event",
+                "withdraw_pending_for_event",
+                "queue_for_confirmed_holders"
+            ]
+        );
+    }
+}

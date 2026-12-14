@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 use crate::domain::{
     BillingInterval, ClaimedEmail, DomainEvent, Membership, MembershipBooking, Pagination, Plan,
-    RenewalAttempt, StarRedemption, StarTransaction, Subscription, SubscriptionStatus, User,
-    UserError,
+    RenewalAttempt, RescheduleNotice, StarRedemption, StarTransaction, Subscription,
+    SubscriptionStatus, User, UserError,
 };
 
 #[async_trait]
@@ -347,6 +347,20 @@ pub trait MembershipRepository: Send + Sync {
 #[cfg_attr(test, mockall::automock)]
 #[async_trait]
 pub trait EmailNotificationRepository: Send + Sync {
+    async fn withdraw_pending_for_event(
+        &self,
+        tx: &mut Tx,
+        ticketed_event_id: Uuid,
+    ) -> Result<u64, UserError>;
+
+    async fn queue_for_confirmed_holders(
+        &self,
+        tx: &mut Tx,
+        ticketed_event_id: Uuid,
+        source_event_id: Uuid,
+        notice: &RescheduleNotice,
+    ) -> Result<u64, UserError>;
+
     async fn claim_due(
         &self,
         tx: &mut Tx,
