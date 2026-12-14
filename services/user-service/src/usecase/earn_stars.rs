@@ -52,6 +52,7 @@ impl EarnStarsUseCase {
     pub async fn execute(&self, event: BookingStarEvent) -> Result<StarOutcome, UserError> {
         let now = Utc::now();
         let mut tx = self.db.begin().await?;
+        self.email_repository.bound_lock_wait(&mut tx).await?;
 
         if !self
             .membership_repository
@@ -243,6 +244,11 @@ mod tests {
 
         let mut emails = MockEmailNotificationRepository::new();
         let l = log.clone();
+        emails.expect_bound_lock_wait().returning(move |_| {
+            l.note("bound_lock_wait");
+            Ok(())
+        });
+        let l = log.clone();
         emails.expect_lock_event().returning(move |_, _| {
             l.note("lock_event");
             Ok(())
@@ -292,6 +298,7 @@ mod tests {
             run.log.calls(),
             [
                 "begin",
+                "bound_lock_wait",
                 "claim_event",
                 "lock_member",
                 "lock_event",
@@ -385,7 +392,10 @@ mod tests {
             redelivered.result.as_ref().unwrap(),
             &StarOutcome::Duplicate
         );
-        assert_eq!(redelivered.log.calls(), ["begin", "claim_event", "commit"]);
+        assert_eq!(
+            redelivered.log.calls(),
+            ["begin", "bound_lock_wait", "claim_event", "commit"]
+        );
         for run in [second, cancelled, redelivered] {
             assert!(run.transactions.all().is_empty());
             assert!(run.log.committed());
@@ -409,6 +419,7 @@ mod tests {
             run.log.calls(),
             [
                 "begin",
+                "bound_lock_wait",
                 "claim_event",
                 "lock_member",
                 "lock_event",

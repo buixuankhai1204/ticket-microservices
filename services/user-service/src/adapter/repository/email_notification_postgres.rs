@@ -43,6 +43,15 @@ impl TryFrom<ClaimedRow> for ClaimedEmail {
     }
 }
 
+async fn set_lock_timeout(conn: &mut sqlx::PgConnection) -> Result<(), UserError> {
+    sqlx::query("SELECT set_config('lock_timeout', $1, true)")
+        .bind(EVENT_LOCK_TIMEOUT)
+        .execute(conn)
+        .await
+        .map_err(database_error)?;
+    Ok(())
+}
+
 fn seconds(duration: Duration) -> f64 {
     duration.num_milliseconds() as f64 / 1000.0
 }
@@ -69,13 +78,13 @@ async fn finish_claim(
 
 #[async_trait]
 impl EmailNotificationRepository for PostgresEmailNotificationRepository {
+    async fn bound_lock_wait(&self, tx: &mut Tx) -> Result<(), UserError> {
+        set_lock_timeout(tx.conn()).await
+    }
+
     async fn lock_event(&self, tx: &mut Tx, ticketed_event_id: Uuid) -> Result<(), UserError> {
         let conn = tx.conn();
-        sqlx::query("SELECT set_config('lock_timeout', $1, true)")
-            .bind(EVENT_LOCK_TIMEOUT)
-            .execute(&mut *conn)
-            .await
-            .map_err(database_error)?;
+        set_lock_timeout(&mut *conn).await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
             .bind(format!("event-emails:{ticketed_event_id}"))
             .execute(&mut *conn)
@@ -179,19 +188,23 @@ impl EmailNotificationRepository for PostgresEmailNotificationRepository {
             return Ok(0);
         };
 
-        let email = EmailNotification::queued_reschedule(
+        let Some(email) = EmailNotification::queued_for_late_holder(
             user_id,
             ticketed_event_id,
             source_event_id,
             notice,
             now,
-        );
+        ) else {
+            return Ok(0);
+        };
         let result = sqlx::query(
             "INSERT INTO email_notifications \
                  (id, user_id, ticketed_event_id, kind, source_event_id, payload, \
                   status, attempts, next_attempt_at, created_at) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $8) \
-             ON CONFLICT (source_event_id, user_id) DO NOTHING",
+             ON CONFLICT (source_event_id, user_id) DO UPDATE \
+             SET status = 'pending', next_attempt_at = $8 \
+             WHERE email_notifications.status = 'withdrawn' AND email_notifications.attempts = 0",
         )
         .bind(email.id)
         .bind(email.user_id)

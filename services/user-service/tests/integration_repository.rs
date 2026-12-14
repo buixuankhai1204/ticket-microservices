@@ -1382,3 +1382,66 @@ async fn withdrawing_for_one_user_leaves_other_holders_and_other_events_and_thei
         );
     }
 }
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_holder_who_revoked_and_rebooked_gets_the_withdrawn_notice_re_armed_unless_it_was_already_claimed(
+) {
+    let fx = fixture().await;
+    let emails = PostgresEmailNotificationRepository::new();
+    let (event, source) = (Uuid::new_v4(), Uuid::new_v4());
+    let (ada, bob) = (
+        fx.user("ada@example.com").await,
+        fx.user("bob@example.com").await,
+    );
+    for user in [&ada, &bob] {
+        book(&fx.db.pool, user.id, event, "confirmed").await;
+    }
+    let mut tx = fx.transactor.begin().await.unwrap();
+    emails
+        .record_reschedule(&mut tx, event, source, &reschedule_notice("Gala moved"))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    queue(&fx, event, source, &reschedule_notice("Gala moved")).await;
+    sqlx::query("UPDATE email_notifications SET attempts = 2 WHERE user_id = $1")
+        .bind(bob.id)
+        .execute(&fx.db.pool)
+        .await
+        .unwrap();
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    for user in [ada.id, bob.id] {
+        emails
+            .withdraw_pending_for_user_event(&mut tx, event, user)
+            .await
+            .unwrap();
+    }
+    let rearmed = [ada.id, bob.id];
+    let mut counts = Vec::new();
+    for user in rearmed {
+        counts.push(
+            emails
+                .queue_latest_reschedule_for_holder(
+                    &mut tx,
+                    event,
+                    user,
+                    Utc::now() - Duration::minutes(1),
+                )
+                .await
+                .unwrap(),
+        );
+    }
+    tx.commit().await.unwrap();
+
+    assert_eq!(counts, [1, 0]);
+    let rows = sqlx::query_as::<_, (Uuid, String, i32)>(
+        "SELECT user_id, status, attempts FROM email_notifications",
+    )
+    .fetch_all(&fx.db.pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.contains(&(ada.id, "pending".to_string(), 0)));
+    assert!(rows.contains(&(bob.id, "withdrawn".to_string(), 2)));
+}

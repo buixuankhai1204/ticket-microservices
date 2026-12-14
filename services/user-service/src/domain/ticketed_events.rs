@@ -6,6 +6,7 @@ use super::email_notification::{single_line, RescheduleNotice};
 use super::errors::UserError;
 
 const MAX_TEXT_CHARS: usize = 200;
+const MAX_RAW_TEXT_BYTES: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventRescheduled {
@@ -23,9 +24,16 @@ pub struct EventRescheduled {
 impl EventRescheduled {
     pub fn validate(&self, now: DateTime<Utc>) -> Result<(), UserError> {
         for (field, text) in [("name", &self.name), ("venue", &self.venue)] {
+            if text.len() > MAX_RAW_TEXT_BYTES {
+                return Err(UserError::InvalidEventNotice(format!(
+                    "{field} is too long"
+                )));
+            }
             let shown = single_line(text);
-            if shown.is_empty() {
-                return Err(UserError::InvalidEventNotice(format!("{field} is empty")));
+            if !shown.chars().any(char::is_alphanumeric) {
+                return Err(UserError::InvalidEventNotice(format!(
+                    "{field} has no readable text"
+                )));
             }
             if shown.chars().count() > MAX_TEXT_CHARS {
                 return Err(UserError::InvalidEventNotice(format!(

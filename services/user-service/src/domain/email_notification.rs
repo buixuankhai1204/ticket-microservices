@@ -112,7 +112,12 @@ fn is_format_or_separator(c: char) -> bool {
     matches!(
         c,
         '\u{00AD}'
+            | '\u{034F}'
             | '\u{0600}'..='\u{0605}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{3164}'
+            | '\u{FFA0}'
             | '\u{061C}'
             | '\u{06DD}'
             | '\u{070F}'
@@ -177,6 +182,25 @@ impl EmailNotification {
             created_at: now,
             sent_at: None,
         }
+    }
+
+    pub fn queued_for_late_holder(
+        user_id: Uuid,
+        ticketed_event_id: Uuid,
+        source_event_id: Uuid,
+        notice: RescheduleNotice,
+        now: DateTime<Utc>,
+    ) -> Option<Self> {
+        if notice.new_starts_at <= now {
+            return None;
+        }
+        Some(Self::queued_reschedule(
+            user_id,
+            ticketed_event_id,
+            source_event_id,
+            notice,
+            now,
+        ))
     }
 
     pub fn after_failure(&self, transient: bool, now: DateTime<Utc>) -> FailureOutcome {
@@ -314,5 +338,27 @@ mod tests {
         assert!(body.contains("Previous dates: 2031-05-01 19:00 UTC to 2031-05-01 22:30 UTC\n"));
         assert!(body.contains("New dates: 2031-06-02 20:15 UTC to 2031-06-02 23:00 UTC\n"));
         assert_eq!(body.lines().filter(|l| l.contains("Bcc:")).count(), 1);
+    }
+
+    #[test]
+    fn a_late_holder_is_queued_the_notice_only_while_the_new_dates_are_still_ahead() {
+        let notice = notice("Show", "Hall");
+        let queue_at = |now| {
+            EmailNotification::queued_for_late_holder(
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                notice.clone(),
+                now,
+            )
+        };
+
+        let before = queue_at(notice.new_starts_at - Duration::seconds(1));
+        let at_start = queue_at(notice.new_starts_at);
+        let after = queue_at(notice.new_starts_at + Duration::hours(1));
+
+        assert_eq!(before.unwrap().status, EmailStatus::Pending);
+        assert!(at_start.is_none());
+        assert!(after.is_none());
     }
 }

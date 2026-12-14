@@ -32,6 +32,7 @@ impl RevokeStarsUseCase {
     pub async fn execute(&self, event: BookingStarEvent) -> Result<StarOutcome, UserError> {
         let now = Utc::now();
         let mut tx = self.db.begin().await?;
+        self.email_repository.bound_lock_wait(&mut tx).await?;
 
         if !self
             .membership_repository
@@ -289,6 +290,11 @@ mod tests {
 
         let mut emails = MockEmailNotificationRepository::new();
         let l = log.clone();
+        emails.expect_bound_lock_wait().returning(move |_| {
+            l.note("bound_lock_wait");
+            Ok(())
+        });
+        let l = log.clone();
         emails.expect_lock_event().returning(move |_, _| {
             l.note("lock_event");
             Ok(())
@@ -348,6 +354,7 @@ mod tests {
             run.log.calls(),
             [
                 "begin",
+                "bound_lock_wait",
                 "claim_event",
                 "lock_member",
                 "lock_event",
@@ -411,6 +418,7 @@ mod tests {
             run.log.calls(),
             [
                 "begin",
+                "bound_lock_wait",
                 "claim_event",
                 "lock_member",
                 "lock_event",
@@ -452,6 +460,7 @@ mod tests {
             held_only.log.calls(),
             [
                 "begin",
+                "bound_lock_wait",
                 "claim_event",
                 "lock_member",
                 "lock_event",
@@ -558,7 +567,10 @@ mod tests {
             .calls()
             .contains(&"has_confirmed_booking".to_string()));
         assert!(already_cancelled.bookings.all().is_empty());
-        assert_eq!(redelivered.log.calls(), ["begin", "claim_event", "commit"]);
+        assert_eq!(
+            redelivered.log.calls(),
+            ["begin", "bound_lock_wait", "claim_event", "commit"]
+        );
         for run in [another_remains, never_seen, already_cancelled, redelivered] {
             assert!(run.members.all().is_empty());
             assert!(run.transactions.all().is_empty());

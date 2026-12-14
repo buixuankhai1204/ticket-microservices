@@ -198,6 +198,8 @@ mod tests {
         let valid = event();
         let mut oversize_name = valid.clone();
         oversize_name.name = "x".repeat(201);
+        let mut invisible_name = valid.clone();
+        invisible_name.name = "\u{3164}\u{FFA0}\u{2800}\u{034F}\u{115F}".to_string();
         let mut blank_venue = valid.clone();
         blank_venue.venue = " \r\n \u{200B}\u{202E} ".to_string();
         let mut ends_before_it_starts = valid.clone();
@@ -208,6 +210,7 @@ mod tests {
 
         for refused in [
             oversize_name,
+            invisible_name,
             blank_venue,
             ends_before_it_starts,
             already_started,
@@ -220,21 +223,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_stored_notice_is_the_bounded_sanitised_text_whatever_surrounds_it() {
+    async fn the_stored_notice_is_the_sanitised_text_and_a_huge_raw_field_is_refused() {
+        let noise = "\u{0}\u{202E}\u{200B} \t\r\n".repeat(100);
         let mut padded = event();
-        let noise = "\u{0}\u{202E}\u{200B} \t\r\n".repeat(50_000);
         padded.name = format!("{noise}Gala{noise}");
         padded.venue = format!("{noise}Hall");
+        let mut huge = event();
+        huge.name = format!("{noise}Gala{}", noise.repeat(1000));
 
-        let run = run(false, false, &padded).await;
+        let accepted = run(false, false, &padded).await;
+        let refused = run(false, false, &huge).await;
 
-        assert!(run.result.is_ok());
+        assert!(accepted.result.is_ok());
         let notice = padded.notice();
         assert_eq!(
             (notice.name.as_str(), notice.venue.as_str()),
             ("Gala", "Hall")
         );
-        assert!(padded.name.len() > 1_000_000);
+        assert!(huge.name.len() > 1_000_000);
+        assert!(matches!(
+            refused.result,
+            Err(UserError::InvalidEventNotice(_))
+        ));
+        assert!(refused.log.calls().is_empty());
     }
 
     #[tokio::test]
