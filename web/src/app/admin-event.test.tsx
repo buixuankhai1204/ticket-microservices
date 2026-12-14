@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -7,19 +7,20 @@ import { server } from '@/shared/testing/server';
 import { TEST_USER_ID, testToken } from '@/shared/testing/token';
 import { renderApp } from './testing/renderApp';
 
-function detail(status: string, endsAt = '2099-07-01T21:00:00Z') {
+const jazzNight = {
+  id: 'event-1',
+  name: 'Jazz night',
+  description: '',
+  venue: 'Main hall',
+  starts_at: '2020-07-01T18:00:30Z',
+  ends_at: '2099-07-01T21:00:30Z',
+  created_at: '2020-06-01T12:00:00Z',
+  cancel_reason: null,
+};
+
+function detail(status: string, endsAt = jazzNight.ends_at) {
   return HttpResponse.json({
-    event: {
-      id: 'event-1',
-      name: 'Jazz night',
-      description: '',
-      venue: 'Main hall',
-      starts_at: '2020-07-01T18:00:00Z',
-      ends_at: endsAt,
-      created_at: '2020-06-01T12:00:00Z',
-      status,
-      cancel_reason: null,
-    },
+    event: { ...jazzNight, ends_at: endsAt, status },
     status,
     cancel_reason: null,
     status_changed_at: null,
@@ -141,7 +142,7 @@ describe('admin event page', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('offers no action once the event has ended', async () => {
+  it('offers no action and no save once the event has ended', async () => {
     server.use(
       http.get('*/api/v1/admin/events/event-1', () =>
         detail('draft', '2020-07-01T21:00:00Z'),
@@ -152,6 +153,129 @@ describe('admin event page', () => {
     expect(await screen.findByText('This event has ended.')).toBeVisible();
     expect(
       screen.queryByRole('button', { name: 'Publish' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveAttribute('readonly');
+    expect(
+      screen.queryByRole('button', { name: 'Save changes' }),
+    ).not.toBeInTheDocument();
+  });
+
+  const emailNotice = /will be emailed the new dates/;
+  const enter = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const press = async (name: string) =>
+    userEvent.click(await screen.findByRole('button', { name }));
+
+  it('saves new details and warns about emails only when the dates change', async () => {
+    let saved = { ...jazzNight, status: 'on_sale' };
+    const sent: unknown[] = [];
+    server.use(
+      http.get('*/api/v1/admin/events/event-1', () =>
+        HttpResponse.json({ event: saved }),
+      ),
+      http.put('*/api/v1/admin/events/event-1', async ({ request }) => {
+        const body = (await request.json()) as typeof jazzNight;
+        sent.push(body);
+        saved = { ...saved, ...body };
+        return HttpResponse.json({ event: saved });
+      }),
+    );
+    renderApp('/admin/events/event-1');
+
+    await screen.findByRole('tab', { name: 'Details' });
+    enter('Name', 'Blues night');
+    await press('Save changes');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(emailNotice);
+    expect(sent).toEqual([]);
+    await press('Yes, save changes');
+
+    expect(await screen.findByText('Changes saved.')).toBeVisible();
+    expect(
+      await screen.findByRole('heading', { name: 'Blues night' }),
+    ).toBeVisible();
+    expect(sent).toEqual([
+      {
+        name: 'Blues night',
+        description: '',
+        venue: 'Main hall',
+        starts_at: jazzNight.starts_at,
+        ends_at: jazzNight.ends_at,
+      },
+    ]);
+
+    enter('Ends', '2099-08-01T21:00');
+    await press('Save changes');
+    expect(screen.getByRole('dialog')).toHaveTextContent(emailNotice);
+    await press('Not now');
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each([
+    ['paused', true],
+    ['draft', false],
+  ])('for a %s event with a new date, mentions emails: %s', async (...row) => {
+    const [status, mentioned] = row;
+    server.use(http.get('*/api/v1/admin/events/event-1', () => detail(status)));
+    renderApp('/admin/events/event-1');
+
+    await screen.findByRole('tab', { name: 'Details' });
+    enter('Starts', '2099-06-01T18:00');
+    await press('Save changes');
+
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.queryByText(emailNotice) !== null).toBe(mentioned);
+  });
+
+  it.each([
+    [400, 'invalid event', 'Invalid event.'],
+    [403, 'forbidden', /no access/],
+  ])('shows a %i answer to a save next to the form', async (...row) => {
+    const [code, error, message] = row;
+    server.use(
+      http.get('*/api/v1/admin/events/event-1', () => detail('on_sale')),
+      http.put('*/api/v1/admin/events/event-1', () =>
+        HttpResponse.json({ error }, { status: code }),
+      ),
+    );
+    renderApp('/admin/events/event-1');
+
+    await screen.findByRole('tab', { name: 'Details' });
+    enter('Name', 'Blues night');
+    await press('Save changes');
+    await press('Yes, save changes');
+
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.getByLabelText('Name')).toHaveValue('Blues night');
+  });
+
+  it('locks the form and drops the edit when the event was cancelled meanwhile', async () => {
+    let status = 'on_sale';
+    server.use(
+      http.get('*/api/v1/admin/events/event-1', () => detail(status)),
+      http.put('*/api/v1/admin/events/event-1', () => {
+        status = 'cancelled';
+        return HttpResponse.json(
+          { error: 'the event is cancelled or has ended' },
+          { status: 409 },
+        );
+      }),
+    );
+    renderApp('/admin/events/event-1');
+
+    await screen.findByRole('tab', { name: 'Details' });
+    enter('Name', 'Blues night');
+    await press('Save changes');
+    await press('Yes, save changes');
+
+    expect(
+      await screen.findByText('The event is cancelled or has ended.'),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByLabelText('Name')).toHaveValue('Jazz night'),
+    );
+    expect(screen.getByLabelText('Name')).toHaveAttribute('readonly');
+    expect(
+      screen.queryByRole('button', { name: 'Save changes' }),
     ).not.toBeInTheDocument();
   });
 });

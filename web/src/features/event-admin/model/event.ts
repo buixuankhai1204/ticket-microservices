@@ -34,3 +34,4 @@ export const adminEventDetailSchema = z
   .transform(({ event }) => event);
 
 export type AdminEvent = z.infer<typeof adminEventItemSchema>;
+export type AdminEventDetail = z.infer<typeof adminEventDetailSchema>;

@@ -8,6 +8,7 @@ import {
 import { z } from 'zod';
 import { request } from '@/shared/api/http';
 import type { LifecycleAction } from '../model/actions';
+import type { EventDetailsRequest } from '../model/details';
 import { adminEventDetailSchema, adminEventPageSchema } from '../model/event';
 import type { AdminEventStatus, EventListFilter } from '../model/filters';
 
@@ -72,6 +73,17 @@ export function useAdminEvent(eventId: string | undefined) {
           })
       : skipToken,
     staleTime: 0,
+  });
+}
+
+export function updateEventDetails(
+  eventId: string,
+  details: EventDetailsRequest,
+) {
+  return request(`/admin/events/${encodeURIComponent(eventId)}`, {
+    method: 'PUT',
+    body: details,
+    schema: adminEventDetailSchema,
   });
 }
 

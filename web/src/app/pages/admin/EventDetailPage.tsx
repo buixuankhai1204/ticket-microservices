@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { useAdminEvent } from '@/features/event-admin/api/events';
 import { AdminStatusBadge } from '@/features/event-admin/components/AdminStatusBadge';
+import { EventDetailsForm } from '@/features/event-admin/components/EventDetailsForm';
 import { LifecycleActions } from '@/features/event-admin/components/LifecycleActions';
 import { allowedActions } from '@/features/event-admin/model/actions';
 import { eventsKey, isMissingEvent } from '@/features/events/api/events';
@@ -13,10 +14,12 @@ import { NoAccess } from '@/shared/ui/NoAccess';
 import { PageHeading } from '@/shared/ui/PageHeading';
 import { RefreshError } from '@/shared/ui/RefreshError';
 import { LoadingState } from '@/shared/ui/Skeleton';
+import { Tabs } from '@/shared/ui/Tabs';
 
 export function EventDetailPage() {
   const { eventId = '' } = useParams();
   const client = useQueryClient();
+  const [params, setParams] = useSearchParams();
   const { data: event, error, refetch } = useAdminEvent(eventId);
 
   if (hasStatus(error, 403)) {
@@ -38,14 +41,22 @@ export function EventDetailPage() {
     );
   }
   if (!event) {
-    return error ? (
-      <ErrorState error={error} onRetry={() => refetch()} />
-    ) : (
-      <LoadingState label="Loading the event" />
+    return (
+      <div className="flex flex-col gap-4">
+        <PageHeading title="Event" />
+        {error ? (
+          <ErrorState error={error} onRetry={() => refetch()} />
+        ) : (
+          <LoadingState label="Loading the event" />
+        )}
+      </div>
     );
   }
 
   const ended = hasEnded(event);
+  const refreshPublicEvents = () => {
+    void client.invalidateQueries({ queryKey: eventsKey });
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -69,9 +80,26 @@ export function EventDetailPage() {
         key={event.id}
         eventId={event.id}
         actions={allowedActions(event.status, ended)}
-        onChanged={() => {
-          void client.invalidateQueries({ queryKey: eventsKey });
-        }}
+        onChanged={refreshPublicEvents}
+      />
+      <Tabs
+        key={`tabs-${event.id}`}
+        label="Event sections"
+        value={params.get('tab') ?? ''}
+        onChange={(tab) => setParams({ tab })}
+        tabs={[
+          {
+            value: 'details',
+            label: 'Details',
+            content: (
+              <EventDetailsForm
+                event={event}
+                ended={ended}
+                onChanged={refreshPublicEvents}
+              />
+            ),
+          },
+        ]}
       />
     </div>
   );
