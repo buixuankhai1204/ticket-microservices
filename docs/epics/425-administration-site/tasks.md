@@ -523,3 +523,8 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
   after a newer one is not ordered and stays a documented limit. Needs re-approval through `/epic-run`.
   T20a (#478) gains the lock; `earn_stars` and `revoke_stars` gain the same call under T20b or a new
   small task (decided at re-approval).
+- 2026-12-14, D13 revised after the PR #478 concurrency re-review (two MAJOR findings, decided by the user).
+  Earn: a holder confirmed after a reschedule of the same event was consumed gets the latest reschedule
+  notice of that event queued, once (`ON CONFLICT`). Revoke: a cancelled holder's pending
+  `event_rescheduled` email for the event is withdrawn in the same transaction, under the event lock.
+  Both are in T20a's scope (the revoke and earn use cases gain these calls). Needs re-approval through `/epic-run`.
