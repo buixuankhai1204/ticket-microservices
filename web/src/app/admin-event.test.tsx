@@ -398,9 +398,19 @@ describe('admin event page', () => {
       await actor.click(
         await screen.findByRole('button', { name: 'Cancel event' }),
       );
-      await actor.type(screen.getByLabelText('Reason'), 'The band is ill');
+      const reason = screen.getByLabelText('Reason');
+      const name = screen.getByLabelText('Event name');
+      await actor.type(name, 'Jazz night');
+      await actor.type(reason, 'The band is ill');
+      await waitFor(() => expect(confirmButton()).toBeEnabled());
+      await actor.clear(reason);
       expect(confirmButton()).toBeDisabled();
-      await actor.type(screen.getByLabelText('Event name'), 'Jazz night');
+      await actor.type(reason, 'The band is ill');
+      expect(confirmButton()).toBeEnabled();
+      await actor.clear(name);
+      expect(confirmButton()).toBeDisabled();
+      await actor.type(name, 'Jazz night');
+      expect(confirmButton()).toBeEnabled();
     }
 
     it('needs a reason and the name, then counts the open bookings down', async () => {
