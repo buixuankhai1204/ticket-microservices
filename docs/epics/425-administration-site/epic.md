@@ -6,8 +6,8 @@ status: running
 merge_policy: auto
 services: [event-service, booking-service, user-service, web]
 approved_by: buixuankhai1204
-approved_at: 2026-12-14T06:13:58Z
-approved_spec_sha: c77cc8d0fcf63de085d0befbed46e7223c0b9655
+approved_at: 2026-12-14T06:34:51Z
+approved_spec_sha: 864a543e48f24fbbdcbc86d7c98f23647c119d56
 ---
 
 # Administration site
@@ -187,9 +187,7 @@ Defaults taken without asking. The reviewer can overturn any of them.
   least 20 slots per tick: at the default 30 s `BOOKING_REAPER_INTERVAL` that is at least 40 bookings a
   minute (3,000 in about 75 minutes, 12,000 in about 5 hours), and up to 200 a minute when no other
   work competes. The rate scales with the interval.
-- A18: A booking the reaper cannot cancel or load is quarantined (`reap_quarantined_at`) and skipped
-  by later ticks until an operator repairs and clears it; the reaper error counter and the drain gauge
-  show it.
+- A18: A pending booking the reaper cannot cancel or load is quarantined (`reap_quarantined_at`, set in its own transaction, pending rows only) and skipped by the pending claims until an operator repairs it and clears the flag. Held and confirmed bookings are never quarantined and always stay on the expiry path, so a booking quarantined before an older binary held it still expires after a rolling deploy. A quarantined pending booking holds the owner's seat quota and keeps `bookings_stuck_pending` firing until cleared; the runbook covers it.
 - A8: Check-in is per booking (every seat of the booking at once) and does not check the event's
   date: the door decides when to open.
 - A9: The admin bookings list shows the customer as a user id; the booking panel loads the email
