@@ -127,12 +127,7 @@ impl ReapPendingBookingsUseCase {
                         .set_aside(claim, tick, booking_id, "unreadable booking", &err)
                         .await
                     {
-                        return report_failure(
-                            claim,
-                            "quarantine",
-                            Some(booking_id),
-                            &quarantine_err,
-                        );
+                        report_failure(claim, "quarantine", Some(booking_id), &quarantine_err);
                     }
                     continue;
                 }
@@ -165,7 +160,7 @@ impl ReapPendingBookingsUseCase {
                 }
             };
             if let Err(quarantine_err) = settled {
-                return report_failure(claim, "quarantine", Some(id), &quarantine_err);
+                report_failure(claim, "quarantine", Some(id), &quarantine_err);
             }
         }
     }

@@ -418,7 +418,8 @@ reaching closed events. A gauge that is falling, however slowly, does not page.
    pending booking is quarantined: a held or confirmed booking whose cancel or expiry fails stays on
    the normal expiry path. A quarantined pending booking keeps holding its owner's seat quota and
    keeps `bookings_stuck_pending` firing until an operator repairs it and clears the flag (the step
-   below). After a
+   below). The flag applies only to pending rows: the reaper expires and cancels held and confirmed
+   rows whatever the flag says, so a flag left by an older binary cannot stall a hold. After a
    lost commit, the reaper reads the booking again and counts it as reaped if the cancel landed. A
    pending booking that gets a late `SeatReserved` while quarantined is cancelled with reason
    `booking_quarantined`, so event-service releases the seat. List them:

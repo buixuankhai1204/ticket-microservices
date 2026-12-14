@@ -1898,3 +1898,34 @@ async fn a_cancel_whose_commit_landed_before_the_connection_failed_is_reaped_onc
             .unwrap();
     assert!(!quarantined);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_held_booking_quarantined_before_an_older_binary_held_it_is_still_expired_by_the_next_tick(
+) {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let booking = svc.api.create_booking_with_seats(&token, 1).await;
+    let booking_id: Uuid = id_of(&booking).parse().unwrap();
+    sqlx::query("UPDATE bookings SET reap_quarantined_at = now() WHERE id = $1")
+        .bind(booking_id)
+        .execute(&svc.db.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE bookings SET status = 'held', hold_expires_at = now() - interval '1 second' WHERE id = $1",
+    )
+    .bind(booking_id)
+    .execute(&svc.db.pool)
+    .await
+    .unwrap();
+
+    let tick = svc.app.reaper.reap_tick().await;
+
+    assert_eq!((tick.reaped, tick.quarantined), (1, 0));
+    let expired = svc.status_of(&token, &booking).await;
+    assert_eq!(
+        (&expired["status"], &expired["failure_reason"]),
+        (&json!("cancelled"), &json!("hold_expired"))
+    );
+}

@@ -311,7 +311,7 @@ impl BookingRepository for PostgresBookingRepository {
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
         let id: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM bookings WHERE status = 'held' AND reap_quarantined_at IS NULL \
+            "SELECT id FROM bookings WHERE status = 'held' \
              AND hold_expires_at <= $1 AND id <> ALL($2) \
              AND NOT EXISTS (SELECT 1 FROM event_closures c WHERE c.event_id = bookings.event_id) \
              ORDER BY hold_expires_at FOR UPDATE SKIP LOCKED LIMIT 1",
@@ -619,7 +619,8 @@ impl BookingRepository for PostgresBookingRepository {
         let conn = tx.conn();
         let id: Option<Uuid> = sqlx::query_scalar(
             "SELECT bookings.id FROM bookings JOIN event_closures USING (event_id) \
-             WHERE bookings.status IN ('pending', 'held', 'confirmed') AND bookings.reap_quarantined_at IS NULL \
+             WHERE ((bookings.status = 'pending' AND bookings.reap_quarantined_at IS NULL) \
+             OR bookings.status IN ('held', 'confirmed')) \
              AND bookings.id <> ALL($1) \
              ORDER BY bookings.created_at, bookings.id \
              FOR UPDATE OF bookings SKIP LOCKED LIMIT 1",
