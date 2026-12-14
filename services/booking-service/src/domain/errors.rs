@@ -49,11 +49,7 @@ pub enum BookingError {
     #[error("booking {booking_id} cannot be read: {reason}")]
     UnreadableBooking { booking_id: Uuid, reason: String },
     #[error("booking {booking_id} could not be loaded: {message}")]
-    ClaimedRowFailed {
-        booking_id: Uuid,
-        message: String,
-        sqlstate: Option<String>,
-    },
+    ClaimedRowFailed { booking_id: Uuid, message: String },
     /// `sqlstate` is the Postgres error code when the failure came from the
     /// database (`None` for a non-database repository failure, e.g. a
     /// pool-acquire timeout). Kept alongside the message so the Kafka consumer

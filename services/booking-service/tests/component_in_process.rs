@@ -1538,8 +1538,8 @@ async fn a_cancelled_events_open_bookings_end_cancelled_once_and_new_bookings_an
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
-async fn a_booking_that_cannot_be_cancelled_is_quarantined_and_the_rest_of_its_event_still_drains()
-{
+async fn a_booking_that_cannot_be_cancelled_is_skipped_and_retried_while_the_rest_of_its_event_drains(
+) {
     let svc = service().await;
     let token = token_for(Uuid::new_v4());
     let event = Uuid::new_v4();
@@ -1574,20 +1574,18 @@ async fn a_booking_that_cannot_be_cancelled_is_quarantined_and_the_rest_of_its_e
         Outcome::Applied
     );
 
-    let first = svc.app.reaper.reap_tick().await;
-    let second = svc.app.reaper.reap_tick().await;
+    let first = svc.app.reaper.reap_tick().await.reaped;
+    let second = svc.app.reaper.reap_tick().await.reaped;
+    let while_stuck = svc.status_of(&token, &open[0]).await;
+    sqlx::raw_sql("DROP TRIGGER refuse_cancel ON bookings")
+        .execute(&svc.db.pool)
+        .await
+        .unwrap();
+    let repaired = svc.app.reaper.reap_tick().await.reaped;
 
-    assert_eq!((first.reaped, first.quarantined), (2, 1));
-    assert_eq!((second.reaped, second.quarantined), (0, 0));
-    let quarantined: bool =
-        sqlx::query_scalar("SELECT reap_quarantined_at IS NOT NULL FROM bookings WHERE id = $1")
-            .bind(stuck)
-            .fetch_one(&svc.db.pool)
-            .await
-            .unwrap();
-    assert!(quarantined);
-    assert_eq!(svc.status_of(&token, &open[0]).await["status"], "pending");
-    for booking in &open[1..] {
+    assert_eq!((first, second, repaired), (2, 0, 1));
+    assert_eq!(while_stuck["status"], "pending");
+    for booking in &open {
         let reaped = svc.status_of(&token, booking).await;
         assert_eq!(
             (&reaped["status"], &reaped["failure_reason"]),
@@ -1640,7 +1638,6 @@ async fn a_reaper_whose_connection_drops_before_commit_leaves_the_booking_for_th
         .create_booking(&token, event, &[Uuid::new_v4()])
         .await;
     assert_eq!(status, 202);
-    let booking_id: Uuid = id_of(&booking).parse().unwrap();
     let closure = json!({
         "event_id": Uuid::new_v4(),
         "ticketed_event_id": event,
@@ -1669,15 +1666,8 @@ async fn a_reaper_whose_connection_drops_before_commit_leaves_the_booking_for_th
     let first = svc.app.reaper.reap_tick().await;
     let second = svc.app.reaper.reap_tick().await;
 
-    assert_eq!((first.reaped, first.quarantined), (0, 0));
-    assert_eq!((second.reaped, second.quarantined), (1, 0));
-    let quarantined: bool =
-        sqlx::query_scalar("SELECT reap_quarantined_at IS NOT NULL FROM bookings WHERE id = $1")
-            .bind(booking_id)
-            .fetch_one(&svc.db.pool)
-            .await
-            .unwrap();
-    assert!(!quarantined);
+    assert_eq!(first.reaped, 0);
+    assert_eq!(second.reaped, 1);
     let cancelled = svc.status_of(&token, &booking).await;
     assert_eq!(
         (&cancelled["status"], &cancelled["failure_reason"]),
@@ -1687,7 +1677,7 @@ async fn a_reaper_whose_connection_drops_before_commit_leaves_the_booking_for_th
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
-async fn a_held_booking_whose_expiry_fails_is_not_quarantined_and_expires_on_a_later_tick() {
+async fn a_held_booking_whose_expiry_fails_expires_on_a_later_tick() {
     let svc = service().await;
     let token = token_for(Uuid::new_v4());
     let booking = svc.api.create_booking_with_seats(&token, 1).await;
@@ -1715,17 +1705,10 @@ async fn a_held_booking_whose_expiry_fails_is_not_quarantined_and_expires_on_a_l
     .unwrap();
 
     let first = svc.app.reaper.reap_tick().await;
-    let quarantined: bool =
-        sqlx::query_scalar("SELECT reap_quarantined_at IS NOT NULL FROM bookings WHERE id = $1")
-            .bind(id_of(&booking).parse::<Uuid>().unwrap())
-            .fetch_one(&svc.db.pool)
-            .await
-            .unwrap();
     let second = svc.app.reaper.reap_tick().await;
 
-    assert_eq!((first.reaped, first.quarantined), (0, 0));
-    assert!(!quarantined);
-    assert_eq!((second.reaped, second.quarantined), (1, 0));
+    assert_eq!(first.reaped, 0);
+    assert_eq!(second.reaped, 1);
     let expired = svc.status_of(&token, &booking).await;
     assert_eq!(expired["failure_reason"], "hold_expired");
 }
@@ -1784,8 +1767,7 @@ impl TxBackend for LandsThenFails {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
-async fn a_cancel_whose_commit_landed_before_the_connection_failed_is_reaped_once_and_not_quarantined(
-) {
+async fn a_cancel_whose_commit_landed_before_the_connection_failed_is_reaped_once() {
     let svc = service().await;
     let token = token_for(Uuid::new_v4());
     let event = Uuid::new_v4();
@@ -1821,7 +1803,7 @@ async fn a_cancel_whose_commit_landed_before_the_connection_failed_is_reaped_onc
     let outcome = reaper.reap_tick().await;
 
     assert!(!armed.load(Ordering::SeqCst));
-    assert_eq!((outcome.reaped, outcome.quarantined), (1, 0));
+    assert_eq!(outcome.reaped, 1);
     let cancelled_events: Vec<Published> = published(&svc.db.pool)
         .await
         .into_iter()
@@ -1831,42 +1813,4 @@ async fn a_cancel_whose_commit_landed_before_the_connection_failed_is_reaped_onc
         })
         .collect();
     assert_eq!(cancelled_events.len(), 1);
-    let quarantined: bool =
-        sqlx::query_scalar("SELECT reap_quarantined_at IS NOT NULL FROM bookings WHERE id = $1")
-            .bind(booking_id)
-            .fetch_one(&svc.db.pool)
-            .await
-            .unwrap();
-    assert!(!quarantined);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
-async fn a_held_booking_quarantined_before_an_older_binary_held_it_is_still_expired_by_the_next_tick(
-) {
-    let svc = service().await;
-    let token = token_for(Uuid::new_v4());
-    let booking = svc.api.create_booking_with_seats(&token, 1).await;
-    let booking_id: Uuid = id_of(&booking).parse().unwrap();
-    sqlx::query("UPDATE bookings SET reap_quarantined_at = now() WHERE id = $1")
-        .bind(booking_id)
-        .execute(&svc.db.pool)
-        .await
-        .unwrap();
-    sqlx::query(
-        "UPDATE bookings SET status = 'held', hold_expires_at = now() - interval '1 second' WHERE id = $1",
-    )
-    .bind(booking_id)
-    .execute(&svc.db.pool)
-    .await
-    .unwrap();
-
-    let tick = svc.app.reaper.reap_tick().await;
-
-    assert_eq!((tick.reaped, tick.quarantined), (1, 0));
-    let expired = svc.status_of(&token, &booking).await;
-    assert_eq!(
-        (&expired["status"], &expired["failure_reason"]),
-        (&json!("cancelled"), &json!("hold_expired"))
-    );
 }

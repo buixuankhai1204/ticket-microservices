@@ -9,7 +9,6 @@ pub const REASON_RESERVATION_TIMEOUT: &str = "reservation_timeout";
 pub const REASON_USER_CANCELLED: &str = "user_cancelled";
 pub const REASON_HOLD_EXPIRED: &str = "hold_expired";
 pub const REASON_EVENT_CANCELLED: &str = "event_cancelled";
-pub const REASON_BOOKING_QUARANTINED: &str = "booking_quarantined";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BookingRequested {

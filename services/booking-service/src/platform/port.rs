@@ -165,8 +165,6 @@ pub trait BookingRepository: Send + Sync {
         tx: &mut Tx,
         excluded: &[Uuid],
     ) -> Result<Option<Booking>, BookingError>;
-    async fn quarantine_booking(&self, tx: &mut Tx, booking_id: Uuid)
-        -> Result<bool, BookingError>;
     async fn count_open_bookings_of_closed_events(&self, tx: &mut Tx) -> Result<i64, BookingError>;
 }
 

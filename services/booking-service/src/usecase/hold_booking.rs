@@ -2,10 +2,7 @@ use std::sync::Arc;
 
 use chrono::{TimeDelta, Utc};
 
-use crate::domain::{
-    BookingCancelled, BookingError, BookingHeld, BookingStatus, DomainEvent, SeatReserved,
-    REASON_BOOKING_QUARANTINED,
-};
+use crate::domain::{BookingError, BookingHeld, BookingStatus, DomainEvent, SeatReserved};
 use crate::platform::port::{BookingRepository, Transactor};
 
 pub struct HoldBookingUseCase {
@@ -45,23 +42,7 @@ impl HoldBookingUseCase {
             .find_for_update(&mut tx, ev.booking_id)
             .await?;
 
-        if booking.status == BookingStatus::Pending && booking.reap_quarantined {
-            booking.cancel(REASON_BOOKING_QUARANTINED)?;
-            self.booking_repository
-                .update_status(&mut tx, &booking)
-                .await?;
-            let cancelled = DomainEvent::BookingCancelled(BookingCancelled::new(
-                booking.id,
-                booking.user_id,
-                booking.event_id,
-                booking.seat_ids.clone(),
-                REASON_BOOKING_QUARANTINED.to_string(),
-                booking.updated_at,
-            ));
-            self.booking_repository
-                .write_outbox(&mut tx, &cancelled)
-                .await?;
-        } else if booking.status == BookingStatus::Pending {
+        if booking.status == BookingStatus::Pending {
             booking.hold(now, self.hold_ttl)?;
             booking.subtotal_minor = ev.total_price_minor;
             self.booking_repository
@@ -356,39 +337,5 @@ mod tests {
                 journal.steps()
             );
         }
-    }
-
-    #[tokio::test]
-    async fn a_late_seat_reserved_for_a_quarantined_booking_cancels_it_and_never_holds_it() {
-        let journal = Journal::default();
-        let mut booking = pending_booking();
-        booking.reap_quarantined = true;
-        let ev = seat_reserved(&booking);
-        let found = booking.clone();
-        let mut repo = MockBookingRepository::new();
-        repo.expect_mark_processed().returning(|_, _| Ok(false));
-        repo.expect_find_for_update()
-            .returning(move |_, _| Ok(found.clone()));
-        repo.expect_update_status()
-            .withf(|_, b| {
-                b.status == BookingStatus::Cancelled
-                    && b.failure_reason.as_deref() == Some(REASON_BOOKING_QUARANTINED)
-            })
-            .times(1)
-            .returning(|_, _| Ok(()));
-        repo.expect_update_pricing().times(0);
-        repo.expect_write_outbox()
-            .withf(|_, e| {
-                matches!(e, DomainEvent::BookingCancelled(c) if c.reason == REASON_BOOKING_QUARANTINED)
-            })
-            .times(1)
-            .returning(|_, _| Ok(()));
-
-        let processed = holding_for_ten_minutes(&journal, repo)
-            .execute(&ev)
-            .await
-            .unwrap();
-
-        assert!(!processed);
     }
 }

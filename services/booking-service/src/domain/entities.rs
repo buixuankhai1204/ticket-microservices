@@ -59,7 +59,6 @@ pub struct Booking {
     pub admin: AdminRecord,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
-    pub reap_quarantined: bool,
 }
 
 impl Booking {
@@ -95,7 +94,6 @@ impl Booking {
             admin: AdminRecord::default(),
             created_at: now,
             updated_at: now,
-            reap_quarantined: false,
         })
     }
 
@@ -127,7 +125,6 @@ impl Booking {
             admin,
             created_at,
             updated_at,
-            reap_quarantined: false,
         }
     }
 

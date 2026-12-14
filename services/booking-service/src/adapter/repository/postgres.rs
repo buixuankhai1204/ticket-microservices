@@ -23,7 +23,7 @@ macro_rules! booking_columns {
         "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, \
          subtotal_minor, discount_request_id, discount_status, discount_stars, \
          discount_percent, discount_minor, discount_reason, cancelled_by, cancel_note, \
-         checked_in_at, checked_in_by, created_at, updated_at, reap_quarantined_at \
+         checked_in_at, checked_in_by, created_at, updated_at \
          FROM bookings "
     };
 }
@@ -46,17 +46,10 @@ async fn load_claimed(conn: &mut PgConnection, id: Uuid) -> Result<Booking, Book
                     reason: err.to_string(),
                 }
             }
-            other => {
-                let sqlstate = other
-                    .as_database_error()
-                    .and_then(|d| d.code())
-                    .map(|c| c.into_owned());
-                BookingError::ClaimedRowFailed {
-                    booking_id: id,
-                    message: other.to_string(),
-                    sqlstate,
-                }
-            }
+            other => BookingError::ClaimedRowFailed {
+                booking_id: id,
+                message: other.to_string(),
+            },
         })?;
     Booking::try_from(row).map_err(|err| BookingError::UnreadableBooking {
         booking_id: id,
@@ -90,7 +83,6 @@ struct BookingRow {
     checked_in_by: Option<Uuid>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
-    reap_quarantined_at: Option<DateTime<Utc>>,
 }
 
 impl BookingRow {
@@ -118,8 +110,7 @@ impl TryFrom<BookingRow> for Booking {
 
     fn try_from(mut row: BookingRow) -> Result<Self, Self::Error> {
         let discount = row.discount()?;
-        let reap_quarantined = row.reap_quarantined_at.is_some();
-        let mut booking = Booking::from_persisted(
+        Ok(Booking::from_persisted(
             row.id,
             row.user_id,
             row.event_id,
@@ -137,9 +128,7 @@ impl TryFrom<BookingRow> for Booking {
             },
             row.created_at,
             row.updated_at,
-        );
-        booking.reap_quarantined = reap_quarantined;
-        Ok(booking)
+        ))
     }
 }
 
@@ -296,7 +285,7 @@ impl BookingRepository for PostgresBookingRepository {
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
         let id: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM bookings WHERE status = 'pending' AND reap_quarantined_at IS NULL \
+            "SELECT id FROM bookings WHERE status = 'pending' \
              AND created_at < now() - make_interval(secs => $1) AND id <> ALL($2) \
              AND NOT EXISTS (SELECT 1 FROM event_closures c WHERE c.event_id = bookings.event_id) \
              ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1",
@@ -629,8 +618,7 @@ impl BookingRepository for PostgresBookingRepository {
         let conn = tx.conn();
         let id: Option<Uuid> = sqlx::query_scalar(
             "SELECT bookings.id FROM bookings JOIN event_closures USING (event_id) \
-             WHERE ((bookings.status = 'pending' AND bookings.reap_quarantined_at IS NULL) \
-             OR bookings.status IN ('held', 'confirmed')) \
+             WHERE bookings.status IN ('pending', 'held', 'confirmed') \
              AND bookings.id <> ALL($1) \
              ORDER BY bookings.created_at, bookings.id \
              FOR UPDATE OF bookings SKIP LOCKED LIMIT 1",
@@ -644,25 +632,6 @@ impl BookingRepository for PostgresBookingRepository {
             Some(id) => load_claimed(conn, id).await.map(Some),
             None => Ok(None),
         }
-    }
-
-    async fn quarantine_booking(
-        &self,
-        tx: &mut Tx,
-        booking_id: Uuid,
-    ) -> Result<bool, BookingError> {
-        let conn = tx.conn();
-        let affected = sqlx::query(
-            "UPDATE bookings SET reap_quarantined_at = now() \
-             WHERE id = $1 AND status = 'pending' AND reap_quarantined_at IS NULL",
-        )
-        .bind(booking_id)
-        .execute(&mut *conn)
-        .await
-        .map_err(database_error)?
-        .rows_affected();
-
-        Ok(affected > 0)
     }
 
     async fn count_open_bookings_of_closed_events(&self, tx: &mut Tx) -> Result<i64, BookingError> {

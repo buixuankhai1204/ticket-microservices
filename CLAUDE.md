@@ -234,10 +234,11 @@ running stack. What is implemented today:
   alert).
 - **`kafka-exporter` and `blackbox-exporter`** report consumer-group lag, DLQ offsets and each
   Debezium connector's status. Prometheus + Grafana OSS run in the dev `docker-compose.yml` (config
-  under `monitoring/`) with the provisioned "Service RED Metrics" dashboard and ten Grafana alert
+  under `monitoring/`) with the provisioned "Service RED Metrics" dashboard and eleven Grafana alert
   rules (`monitoring/grafana/provisioning/alerting/`: 5xx and p95 on the booking and login routes,
   DB pool saturation, new dead letters, consumer lag, oversold seats, stuck pending bookings, stuck
-  seat holds, open bookings of cancelled events not draining, Debezium connector down). Kong doesn't
+  seat holds, open bookings of cancelled events not draining, reaper errors in the closed-event
+  phase, Debezium connector down). Kong doesn't
   front either; they're reached directly on their own host ports (`${PROMETHEUS_HOST_PORT:-9090}`,
   `${GRAFANA_HOST_PORT:-3000}`). Compose publishes every port on `127.0.0.1` (`HOST_BIND_IP`, and
   `KONG_PROXY_BIND_IP` for the proxy) and does not publish the Kong admin API; keep both rules for
