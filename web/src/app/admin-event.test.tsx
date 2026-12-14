@@ -96,6 +96,28 @@ function historyPage(
   });
 }
 
+function booking(id: string, status: string, checkedInAt: string | null) {
+  const priced = status !== 'pending';
+  return {
+    id,
+    user_id: `customer-of-${id}`,
+    event_id: 'event-1',
+    seat_ids: ['seat-1', 'seat-2'],
+    status,
+    failure_reason: null,
+    hold_expires_at: null,
+    subtotal_minor: priced ? 5000 : null,
+    total_minor: priced ? 4500 : null,
+    discount: null,
+    created_at: '2030-06-01T12:00:00Z',
+    updated_at: '2030-06-01T12:00:00Z',
+    cancelled_by: null,
+    cancel_note: null,
+    checked_in_at: checkedInAt,
+    checked_in_by: checkedInAt && 'admin-7',
+  };
+}
+
 const press = async (name: string) =>
   userEvent.click(await screen.findByRole('button', { name }));
 
@@ -191,7 +213,53 @@ describe('admin event page', () => {
     expect(router.state.location.search).toBe('?tab=history&history_offset=20');
   });
 
+  it('lists the bookings of the event by status and page', async () => {
+    let asked: Record<string, string> = {};
+    server.use(
+      http.get('*/api/v1/admin/events/event-1', () => detail('on_sale')),
+      http.get('*/api/v1/admin/bookings', ({ request }) => {
+        asked = Object.fromEntries(new URL(request.url).searchParams);
+        const offset = Number(asked.offset);
+        const data = asked.status
+          ? [booking('b1', 'confirmed', '2030-07-01T17:00:00Z')]
+          : [booking(`b2-${offset}`, 'pending', null)];
+        return HttpResponse.json({
+          data,
+          pagination: { limit: 20, offset, total: 21, has_more: offset === 0 },
+        });
+      }),
+    );
+    const { router } = renderApp('/admin/events/event-1?tab=bookings');
+    const user = userEvent.setup();
+    const row = async (id: string) =>
+      (await screen.findByRole('cell', { name: id })).closest('tr');
+
+    expect(await row('b2-0')).toHaveTextContent(
+      /customer-of-b2-0Pending2—.*2030.*—$/,
+    );
+    expect(asked).toEqual({ event_id: 'event-1', limit: '20', offset: '0' });
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await row('b2-20')).toBeVisible();
+    expect(router.state.location.search).toBe(
+      '?tab=bookings&booking_offset=20',
+    );
+
+    await user.click(screen.getByRole('radio', { name: 'Confirmed' }));
+    expect(await row('b1')).toHaveTextContent(/Confirmed2.*45\.00.*2030.*2030/);
+    expect(asked).toEqual({
+      event_id: 'event-1',
+      status: 'confirmed',
+      limit: '20',
+      offset: '0',
+    });
+    expect(router.state.location.search).toBe(
+      '?tab=bookings&booking_status=confirmed',
+    );
+  });
+
   it.each([
+    ['bookings', '?tab=bookings', 'bookings', false],
     ['seat figures', '', 'events/event-1/summary', false],
     ['booking figures', '', 'bookings/summary', true],
     ['history', '?tab=history', 'events/event-1/history', false],
