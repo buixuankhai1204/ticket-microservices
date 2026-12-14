@@ -538,3 +538,7 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
 - 2026-12-14, T20a adds `event_reschedule_notices` (a per-event latest-notice row) to the Data section of
   design.md, so the late-holder queue of D13 has the latest reschedule notice to send. The user chose this
   at the T20a review. Needs re-approval through `/epic-run`.
+- 2026-12-14, D13 updated after the T20a review of bc303558: the diagram now names the
+  event_reschedule_notices upsert, delete and read, the unusable-notice dead-letter branch, and the
+  late-holder rule (only while the new end is ahead; a withdrawn, never claimed row is re-armed). A
+  reschedule whose new start has passed is no longer refused (code fix, R41). Needs re-approval.
