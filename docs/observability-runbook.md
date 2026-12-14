@@ -408,15 +408,18 @@ reaching closed events. A gauge that is falling, however slowly, does not page.
 2. Is the reaper alive: `docker compose logs booking-service | grep 'booking reaper'`.
    `booking reaper started` is logged once at startup. A `booking reaper phase error` line names
    the phase (`stale` or `closed`), the error class (`transaction`, `claim`, `stuck booking`,
-   `unreadable booking` or `quarantine`), the booking id when one is known, and the error. Each
-   tick's `booking reaper tick` line counts the cancelled and the quarantined bookings. The counter
+   `claimed row`, `unreadable booking` or `quarantine`), the booking id when one is known, and the
+   error. Each tick's `booking reaper tick` line counts the cancelled and the quarantined bookings. The counter
    `booking_reaper_errors_total{phase,error_class}` counts the same failures.
 3. If `booking reaper phase error` lines name the `closed` phase, follow *Reaper errors in the
    closed-event phase* below.
 4. Pending bookings that are quarantined are skipped by every later tick, so one row that cannot be cancelled or
-   read cannot hold back the drain. The reaper quarantines a booking only when Postgres reports a
-   data or schema error (SQLSTATE class `22`, `23` or `42`) or the row cannot be decoded. A
-   connection, lock or failover error is retried on the next tick and is not quarantined. Only a
+   read cannot hold back the drain. The reaper quarantines a booking when Postgres reports an error
+   code outside the transient set, or the row cannot be decoded. The transient set is `40001`,
+   `40P01`, `55P03`, `55006`, `53300`, `57014`, `57P01`, `57P02`, `57P03` and every `08` code.
+   Those, and a failure with no database code, are retried on the next tick and are not
+   quarantined. A server-wide fault with another code, such as `53200` (out of memory), quarantines
+   the pending rows it hits, so clear their flags once the server is healthy. Only a
    pending booking is quarantined: a held or confirmed booking whose cancel or expiry fails stays on
    the normal expiry path. A quarantined pending booking keeps holding its owner's seat quota and
    keeps `bookings_stuck_pending` firing until an operator repairs it and clears the flag (the step
@@ -441,7 +444,7 @@ reaching closed events. A gauge that is falling, however slowly, does not page.
 `booking_reaper_errors_total{phase="closed"}` has kept rising for 10 minutes: the reaper cannot
 cancel or load a booking of a cancelled event, or cannot open or claim in that phase. It retries on
 every tick. A held or confirmed booking is never quarantined, so one that keeps failing takes one
-claim slot each time. A pending booking with a data or schema error is quarantined instead (step 4
+claim slot each time. A pending booking with a permanent database error is quarantined instead (step 4
 of the drain playbook above). The rest of the drain continues around it. Operator action is needed.
 
 1. Read the errors: `docker compose logs booking-service | grep 'booking reaper phase error'`.

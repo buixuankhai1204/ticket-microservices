@@ -372,9 +372,16 @@ fn refused(booking_id: Uuid) -> BookingError {
 fn is_deterministic(err: &BookingError) -> bool {
     matches!(
         err,
-        BookingError::Repository { sqlstate: Some(code), .. }
-            if code.starts_with("23") || code.starts_with("22") || code.starts_with("42")
+        BookingError::Repository { sqlstate: Some(code), .. } if !is_transient(code)
     )
+}
+
+fn is_transient(sqlstate: &str) -> bool {
+    sqlstate.starts_with("08")
+        || matches!(
+            sqlstate,
+            "40001" | "40P01" | "55P03" | "55006" | "53300" | "57014" | "57P01" | "57P02" | "57P03"
+        )
 }
 
 fn skip_booking(
@@ -516,6 +523,30 @@ mod tests {
             cap,
             closed_slots,
         )
+    }
+
+    #[test]
+    fn only_a_database_coded_failure_outside_the_transient_set_is_deterministic() {
+        let failure = |sqlstate: Option<&str>| BookingError::Repository {
+            message: "failed".to_string(),
+            sqlstate: sqlstate.map(str::to_string),
+        };
+        for code in [
+            "40001", "40P01", "55P03", "55006", "53300", "08006", "08P01", "57P01", "57P02",
+            "57P03", "57014",
+        ] {
+            assert!(
+                !is_deterministic(&failure(Some(code))),
+                "{code} is transient"
+            );
+        }
+        for code in ["P0001", "XX000", "0A000", "23514"] {
+            assert!(
+                is_deterministic(&failure(Some(code))),
+                "{code} is permanent"
+            );
+        }
+        assert!(!is_deterministic(&failure(None)));
     }
 
     #[tokio::test]
