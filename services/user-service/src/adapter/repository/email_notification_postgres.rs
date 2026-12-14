@@ -2,7 +2,9 @@ use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
-use crate::domain::{ClaimedEmail, EmailKind, EmailStatus, RescheduleNotice, UserError};
+use crate::domain::{
+    ClaimedEmail, EmailKind, EmailNotification, EmailStatus, RescheduleNotice, UserError,
+};
 use crate::platform::port::{database_error, EmailNotificationRepository, Tx};
 
 #[derive(Default)]
@@ -65,6 +67,15 @@ async fn finish_claim(
 
 #[async_trait]
 impl EmailNotificationRepository for PostgresEmailNotificationRepository {
+    async fn lock_event(&self, tx: &mut Tx, ticketed_event_id: Uuid) -> Result<(), UserError> {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+            .bind(ticketed_event_id.to_string())
+            .execute(&mut *tx.conn())
+            .await
+            .map_err(database_error)?;
+        Ok(())
+    }
+
     async fn withdraw_pending_for_event(
         &self,
         tx: &mut Tx,
@@ -89,22 +100,53 @@ impl EmailNotificationRepository for PostgresEmailNotificationRepository {
         ticketed_event_id: Uuid,
         source_event_id: Uuid,
         notice: &RescheduleNotice,
+        now: DateTime<Utc>,
     ) -> Result<u64, UserError> {
+        let conn = tx.conn();
+        let holders = sqlx::query_scalar::<_, Uuid>(
+            "SELECT DISTINCT user_id FROM membership_bookings \
+             WHERE ticketed_event_id = $1 AND status = 'confirmed' \
+             ORDER BY user_id",
+        )
+        .bind(ticketed_event_id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(database_error)?;
+        if holders.is_empty() {
+            return Ok(0);
+        }
+
+        let queued: Vec<EmailNotification> = holders
+            .into_iter()
+            .map(|user_id| {
+                EmailNotification::queued_reschedule(
+                    user_id,
+                    ticketed_event_id,
+                    source_event_id,
+                    notice.clone(),
+                    now,
+                )
+            })
+            .collect();
+        let ids: Vec<Uuid> = queued.iter().map(|e| e.id).collect();
+        let user_ids: Vec<Uuid> = queued.iter().map(|e| e.user_id).collect();
         let result = sqlx::query(
             "INSERT INTO email_notifications \
-                 (id, user_id, ticketed_event_id, kind, source_event_id, payload) \
-             SELECT gen_random_uuid(), holders.user_id, $1, $2, $3, $4 \
-             FROM ( \
-                 SELECT DISTINCT user_id FROM membership_bookings \
-                 WHERE ticketed_event_id = $1 AND status = 'confirmed' \
-             ) holders \
+                 (id, user_id, ticketed_event_id, kind, source_event_id, payload, \
+                  status, attempts, next_attempt_at, created_at) \
+             SELECT n.id, n.user_id, $3, $4, $5, $6, $7, 0, $8, $8 \
+             FROM UNNEST($1::uuid[], $2::uuid[]) AS n(id, user_id) \
              ON CONFLICT (source_event_id, user_id) DO NOTHING",
         )
+        .bind(ids)
+        .bind(user_ids)
         .bind(ticketed_event_id)
         .bind(EmailKind::EventRescheduled.as_str())
         .bind(source_event_id)
         .bind(sqlx::types::Json(notice))
-        .execute(&mut *tx.conn())
+        .bind(EmailStatus::Pending.as_str())
+        .bind(now)
+        .execute(&mut *conn)
         .await
         .map_err(database_error)?;
         Ok(result.rows_affected())

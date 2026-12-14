@@ -129,6 +129,29 @@ pub struct EmailNotification {
 }
 
 impl EmailNotification {
+    pub fn queued_reschedule(
+        user_id: Uuid,
+        ticketed_event_id: Uuid,
+        source_event_id: Uuid,
+        notice: RescheduleNotice,
+        now: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            user_id,
+            ticketed_event_id,
+            kind: EmailKind::EventRescheduled,
+            source_event_id,
+            payload: notice,
+            status: EmailStatus::Pending,
+            attempts: 0,
+            next_attempt_at: now,
+            last_error: None,
+            created_at: now,
+            sent_at: None,
+        }
+    }
+
     pub fn after_failure(&self, transient: bool, now: DateTime<Utc>) -> FailureOutcome {
         failure_outcome(self.attempts, transient, now)
     }

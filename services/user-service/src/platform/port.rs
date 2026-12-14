@@ -347,6 +347,8 @@ pub trait MembershipRepository: Send + Sync {
 #[cfg_attr(test, mockall::automock)]
 #[async_trait]
 pub trait EmailNotificationRepository: Send + Sync {
+    async fn lock_event(&self, tx: &mut Tx, ticketed_event_id: Uuid) -> Result<(), UserError>;
+
     async fn withdraw_pending_for_event(
         &self,
         tx: &mut Tx,
@@ -359,6 +361,7 @@ pub trait EmailNotificationRepository: Send + Sync {
         ticketed_event_id: Uuid,
         source_event_id: Uuid,
         notice: &RescheduleNotice,
+        now: DateTime<Utc>,
     ) -> Result<u64, UserError>;
 
     async fn claim_due(

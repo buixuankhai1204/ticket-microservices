@@ -38,7 +38,7 @@ pub use retry_renewal_now::RetryRenewalNowUseCase;
 pub use revoke_stars::RevokeStarsUseCase;
 pub use send_dunning_email::SendDunningEmailUseCase;
 pub use withdraw_redemption::{WithdrawRedemptionInput, WithdrawRedemptionUseCase};
-pub use withdraw_reschedule_emails::WithdrawRescheduleEmailsUseCase;
+pub use withdraw_reschedule_emails::{WithdrawEmailsOutcome, WithdrawRescheduleEmailsUseCase};
 
 #[cfg(test)]
 pub(crate) mod fixtures {

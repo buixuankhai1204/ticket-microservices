@@ -2,7 +2,12 @@ use std::sync::Arc;
 
 use crate::domain::{EventCancelled, UserError};
 use crate::platform::port::{EmailNotificationRepository, MembershipRepository, Transactor};
-use crate::usecase::queue_reschedule_emails::RescheduleEmailOutcome;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WithdrawEmailsOutcome {
+    Withdrawn { withdrawn: u64 },
+    Duplicate,
+}
 
 pub struct WithdrawRescheduleEmailsUseCase {
     db: Arc<dyn Transactor>,
@@ -23,10 +28,7 @@ impl WithdrawRescheduleEmailsUseCase {
         }
     }
 
-    pub async fn execute(
-        &self,
-        event: EventCancelled,
-    ) -> Result<RescheduleEmailOutcome, UserError> {
+    pub async fn execute(&self, event: EventCancelled) -> Result<WithdrawEmailsOutcome, UserError> {
         let mut tx = self.db.begin().await?;
 
         if !self
@@ -35,18 +37,18 @@ impl WithdrawRescheduleEmailsUseCase {
             .await?
         {
             tx.commit().await?;
-            return Ok(RescheduleEmailOutcome::Duplicate);
+            return Ok(WithdrawEmailsOutcome::Duplicate);
         }
 
+        self.email_repository
+            .lock_event(&mut tx, event.ticketed_event_id)
+            .await?;
         let withdrawn = self
             .email_repository
             .withdraw_pending_for_event(&mut tx, event.ticketed_event_id)
             .await?;
         tx.commit().await?;
-        Ok(RescheduleEmailOutcome::Applied {
-            withdrawn,
-            queued: 0,
-        })
+        Ok(WithdrawEmailsOutcome::Withdrawn { withdrawn })
     }
 }
 
@@ -60,15 +62,25 @@ mod tests {
     use crate::platform::port::{MockEmailNotificationRepository, MockMembershipRepository};
 
     struct Run {
-        result: Result<RescheduleEmailOutcome, UserError>,
+        result: Result<WithdrawEmailsOutcome, UserError>,
         log: CallLog,
+        locked: Captured<Uuid>,
         withdrawn_for: Captured<Uuid>,
+    }
+
+    fn event() -> EventCancelled {
+        EventCancelled {
+            event_id: Uuid::new_v4(),
+            ticketed_event_id: Uuid::new_v4(),
+            reason: "venue unavailable".to_string(),
+            cancelled_at: Utc::now(),
+        }
     }
 
     async fn run(duplicate: bool, event: &EventCancelled) -> Run {
         let db = FakeDb::new();
         let log = db.log();
-        let withdrawn_for = Captured::default();
+        let (locked, withdrawn_for) = (Captured::default(), Captured::default());
 
         let mut memberships = MockMembershipRepository::new();
         let l = log.clone();
@@ -78,6 +90,14 @@ mod tests {
         });
 
         let mut emails = MockEmailNotificationRepository::new();
+        let (l, captured) = (log.clone(), locked.clone());
+        emails
+            .expect_lock_event()
+            .returning(move |_, ticketed_event_id| {
+                l.note("lock_event");
+                captured.push(ticketed_event_id);
+                Ok(())
+            });
         let (l, captured) = (log.clone(), withdrawn_for.clone());
         emails
             .expect_withdraw_pending_for_event()
@@ -97,45 +117,41 @@ mod tests {
         Run {
             result,
             log,
+            locked,
             withdrawn_for,
         }
     }
 
     #[tokio::test]
-    async fn a_cancel_withdraws_the_events_pending_notices_once_and_a_redelivery_only_commits() {
-        let event = EventCancelled {
-            event_id: Uuid::new_v4(),
-            ticketed_event_id: Uuid::new_v4(),
-            reason: "venue unavailable".to_string(),
-            cancelled_at: Utc::now(),
-        };
+    async fn a_cancel_claims_the_event_locks_the_ticketed_event_then_withdraws_in_one_transaction()
+    {
+        let event = event();
 
-        let first = run(false, &event).await;
-        let redelivered = run(true, &event).await;
+        let run = run(false, &event).await;
 
         assert_eq!(
-            first.result.unwrap(),
-            RescheduleEmailOutcome::Applied {
-                withdrawn: 4,
-                queued: 0
-            }
+            run.result.unwrap(),
+            WithdrawEmailsOutcome::Withdrawn { withdrawn: 4 }
         );
         assert_eq!(
-            first.log.calls(),
+            run.log.calls(),
             [
                 "begin",
                 "claim_event",
+                "lock_event",
                 "withdraw_pending_for_event",
                 "commit"
             ]
         );
-        assert_eq!(first.withdrawn_for.only(), event.ticketed_event_id);
+        assert_eq!(run.locked.only(), event.ticketed_event_id);
+        assert_eq!(run.withdrawn_for.only(), event.ticketed_event_id);
+    }
 
-        assert_eq!(
-            redelivered.result.unwrap(),
-            RescheduleEmailOutcome::Duplicate
-        );
-        assert_eq!(redelivered.log.calls(), ["begin", "claim_event", "commit"]);
-        assert!(redelivered.withdrawn_for.all().is_empty());
+    #[tokio::test]
+    async fn a_redelivered_cancel_commits_without_locking_or_withdrawing() {
+        let run = run(true, &event()).await;
+
+        assert_eq!(run.result.unwrap(), WithdrawEmailsOutcome::Duplicate);
+        assert_eq!(run.log.calls(), ["begin", "claim_event", "commit"]);
     }
 }

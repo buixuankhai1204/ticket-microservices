@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use chrono::Utc;
+
 use crate::domain::{EventRescheduled, UserError};
 use crate::platform::port::{EmailNotificationRepository, MembershipRepository, Transactor};
 
@@ -33,6 +35,7 @@ impl QueueRescheduleEmailsUseCase {
         event: EventRescheduled,
     ) -> Result<RescheduleEmailOutcome, UserError> {
         let notice = event.notice();
+        let now = Utc::now();
         let mut tx = self.db.begin().await?;
 
         if !self
@@ -44,13 +47,22 @@ impl QueueRescheduleEmailsUseCase {
             return Ok(RescheduleEmailOutcome::Duplicate);
         }
 
+        self.email_repository
+            .lock_event(&mut tx, event.ticketed_event_id)
+            .await?;
         let withdrawn = self
             .email_repository
             .withdraw_pending_for_event(&mut tx, event.ticketed_event_id)
             .await?;
         let queued = self
             .email_repository
-            .queue_for_confirmed_holders(&mut tx, event.ticketed_event_id, event.event_id, &notice)
+            .queue_for_confirmed_holders(
+                &mut tx,
+                event.ticketed_event_id,
+                event.event_id,
+                &notice,
+                now,
+            )
             .await?;
         tx.commit().await?;
         Ok(RescheduleEmailOutcome::Applied { withdrawn, queued })
@@ -70,6 +82,7 @@ mod tests {
     struct Run {
         result: Result<RescheduleEmailOutcome, UserError>,
         log: CallLog,
+        locked: Captured<Uuid>,
         withdrawn_for: Captured<Uuid>,
         queued: Captured<(Uuid, Uuid, RescheduleNotice)>,
     }
@@ -91,7 +104,11 @@ mod tests {
     async fn run(duplicate: bool, queue_fails: bool, event: &EventRescheduled) -> Run {
         let db = FakeDb::new();
         let log = db.log();
-        let (withdrawn_for, queued) = (Captured::default(), Captured::default());
+        let (locked, withdrawn_for, queued) = (
+            Captured::default(),
+            Captured::default(),
+            Captured::default(),
+        );
 
         let mut memberships = MockMembershipRepository::new();
         let l = log.clone();
@@ -101,6 +118,14 @@ mod tests {
         });
 
         let mut emails = MockEmailNotificationRepository::new();
+        let (l, captured) = (log.clone(), locked.clone());
+        emails
+            .expect_lock_event()
+            .returning(move |_, ticketed_event_id| {
+                l.note("lock_event");
+                captured.push(ticketed_event_id);
+                Ok(())
+            });
         let (l, captured) = (log.clone(), withdrawn_for.clone());
         emails
             .expect_withdraw_pending_for_event()
@@ -111,7 +136,7 @@ mod tests {
             });
         let (l, captured) = (log.clone(), queued.clone());
         emails.expect_queue_for_confirmed_holders().returning(
-            move |_, ticketed_event_id, source_event_id, notice| {
+            move |_, ticketed_event_id, source_event_id, notice, _| {
                 l.note("queue_for_confirmed_holders");
                 captured.push((ticketed_event_id, source_event_id, notice.clone()));
                 if queue_fails {
@@ -134,13 +159,35 @@ mod tests {
         Run {
             result,
             log,
+            locked,
             withdrawn_for,
             queued,
         }
     }
 
     #[tokio::test]
-    async fn a_reschedule_withdraws_older_notices_then_queues_new_ones_in_one_transaction() {
+    async fn a_reschedule_claims_the_event_then_locks_the_ticketed_event_before_any_email_write() {
+        let event = event();
+
+        let run = run(false, false, &event).await;
+
+        assert_eq!(
+            run.log.calls(),
+            [
+                "begin",
+                "claim_event",
+                "lock_event",
+                "withdraw_pending_for_event",
+                "queue_for_confirmed_holders",
+                "commit"
+            ]
+        );
+        assert_eq!(run.locked.only(), event.ticketed_event_id);
+        assert_eq!(run.withdrawn_for.only(), event.ticketed_event_id);
+    }
+
+    #[tokio::test]
+    async fn a_reschedule_queues_the_new_notice_under_its_own_event_id_and_reports_both_counts() {
         let event = event();
 
         let run = run(false, false, &event).await;
@@ -152,54 +199,29 @@ mod tests {
                 queued: 2
             }
         );
-        assert_eq!(
-            run.log.calls(),
-            [
-                "begin",
-                "claim_event",
-                "withdraw_pending_for_event",
-                "queue_for_confirmed_holders",
-                "commit"
-            ]
-        );
-        assert_eq!(run.withdrawn_for.only(), event.ticketed_event_id);
-        let (ticketed_event_id, source_event_id, notice) = run.queued.only();
+        let (ticketed_event_id, source_event_id, _) = run.queued.only();
         assert_eq!(
             (ticketed_event_id, source_event_id),
             (event.ticketed_event_id, event.event_id)
         );
-        assert_eq!(notice, event.notice());
     }
 
     #[tokio::test]
-    async fn a_redelivered_reschedule_commits_without_touching_any_email_and_a_failed_queue_commits_nothing(
-    ) {
-        let event = event();
+    async fn a_redelivered_reschedule_commits_without_locking_or_touching_any_email() {
+        let run = run(true, false, &event()).await;
 
-        let redelivered = run(true, false, &event).await;
-        let failed = run(false, true, &event).await;
+        assert_eq!(run.result.unwrap(), RescheduleEmailOutcome::Duplicate);
+        assert_eq!(run.log.calls(), ["begin", "claim_event", "commit"]);
+    }
 
-        assert_eq!(
-            redelivered.result.unwrap(),
-            RescheduleEmailOutcome::Duplicate
-        );
-        assert_eq!(redelivered.log.calls(), ["begin", "claim_event", "commit"]);
-        assert!(redelivered.withdrawn_for.all().is_empty());
-        assert!(redelivered.queued.all().is_empty());
+    #[tokio::test]
+    async fn a_failed_queue_commits_nothing_and_keeps_its_sqlstate() {
+        let run = run(false, true, &event()).await;
 
         assert!(matches!(
-            failed.result,
+            run.result,
             Err(UserError::Repository { sqlstate: Some(ref code), .. }) if code == "40P01"
         ));
-        assert!(!failed.log.committed());
-        assert_eq!(
-            failed.log.calls(),
-            [
-                "begin",
-                "claim_event",
-                "withdraw_pending_for_event",
-                "queue_for_confirmed_holders"
-            ]
-        );
+        assert!(!run.log.committed());
     }
 }

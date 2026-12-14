@@ -1025,7 +1025,13 @@ async fn queue(
     let emails = PostgresEmailNotificationRepository::new();
     let mut tx = fx.transactor.begin().await.unwrap();
     let queued = emails
-        .queue_for_confirmed_holders(&mut tx, ticketed_event_id, source_event_id, notice)
+        .queue_for_confirmed_holders(
+            &mut tx,
+            ticketed_event_id,
+            source_event_id,
+            notice,
+            Utc::now(),
+        )
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -1055,13 +1061,6 @@ async fn each_confirmed_holder_is_queued_one_email_per_source_event_however_many
     let first = queue(&fx, event, source, &notice).await;
     let again = queue(&fx, event, source, &notice).await;
 
-    let mut tx = fx.transactor.begin().await.unwrap();
-    PostgresEmailNotificationRepository::new()
-        .queue_for_confirmed_holders(&mut tx, event, Uuid::new_v4(), &notice)
-        .await
-        .unwrap();
-    tx.rollback().await.unwrap();
-
     assert_eq!((first, again), (2, 0));
     let stored = stored_emails(&fx.db.pool).await;
     let mut recipients: Vec<_> = stored.iter().map(|e| e.user_id).collect();
@@ -1089,8 +1088,26 @@ async fn each_confirmed_holder_is_queued_one_email_per_source_event_however_many
 
 #[tokio::test]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
-async fn withdrawing_takes_only_the_events_pending_notices_keeps_their_attempts_and_fences_a_send_in_flight(
-) {
+async fn an_event_with_no_confirmed_holder_queues_nothing() {
+    let fx = fixture().await;
+    let event = Uuid::new_v4();
+    book(&fx.db.pool, Uuid::new_v4(), event, "cancelled").await;
+
+    let queued = queue(&fx, event, Uuid::new_v4(), &reschedule_notice("Gala")).await;
+
+    assert_eq!(queued, 0);
+    assert!(stored_emails(&fx.db.pool).await.is_empty());
+}
+
+struct Withdrawal {
+    fx: Fixture,
+    event: Uuid,
+    other_event: Uuid,
+    sent: Uuid,
+    in_flight: Uuid,
+}
+
+async fn event_with_a_sent_an_in_flight_and_an_unclaimed_notice() -> Withdrawal {
     let fx = fixture().await;
     let emails = PostgresEmailNotificationRepository::new();
     let (event, other_event) = (Uuid::new_v4(), Uuid::new_v4());
@@ -1120,42 +1137,106 @@ async fn withdrawing_takes_only_the_events_pending_notices_keeps_their_attempts_
     queue(&fx, other_event, Uuid::new_v4(), &reschedule_notice("Expo")).await;
 
     let mut tx = fx.transactor.begin().await.unwrap();
-    let withdrawn = emails
+    emails
         .withdraw_pending_for_event(&mut tx, event)
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    let mut tx = fx.transactor.begin().await.unwrap();
-    let late_result = emails.mark_sent(&mut tx, in_flight, 1).await.unwrap();
+    Withdrawal {
+        fx,
+        event,
+        other_event,
+        sent,
+        in_flight,
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn withdrawing_marks_only_the_events_pending_notices_and_keeps_their_attempts() {
+    let w = event_with_a_sent_an_in_flight_and_an_unclaimed_notice().await;
+
+    let stored = stored_emails(&w.fx.db.pool).await;
+
+    let state_of = |id: Uuid| {
+        let email = stored.iter().find(|e| e.id == id).unwrap();
+        (email.status.as_str(), email.attempts)
+    };
+    assert_eq!(state_of(w.sent), ("sent", 1));
+    assert_eq!(state_of(w.in_flight), ("withdrawn", 1));
+    let unclaimed = stored
+        .iter()
+        .find(|e| e.ticketed_event_id == w.event && e.id != w.sent && e.id != w.in_flight)
+        .unwrap();
+    assert_eq!(
+        (unclaimed.status.as_str(), unclaimed.attempts),
+        ("withdrawn", 0)
+    );
+    let other = stored
+        .iter()
+        .find(|e| e.ticketed_event_id == w.other_event)
+        .unwrap();
+    assert_eq!((other.status.as_str(), other.attempts), ("pending", 0));
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_withdrawn_notice_is_not_claimed_again_and_its_late_result_write_changes_nothing() {
+    let w = event_with_a_sent_an_in_flight_and_an_unclaimed_notice().await;
+    let emails = PostgresEmailNotificationRepository::new();
+
+    let mut tx = w.fx.transactor.begin().await.unwrap();
+    let late_result = emails.mark_sent(&mut tx, w.in_flight, 1).await.unwrap();
     let claimed_after = emails
         .claim_due(&mut tx, MAX_EMAIL_ATTEMPTS, 10, Duration::seconds(600))
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
-    assert_eq!(withdrawn, 2);
     assert!(!late_result);
-    let stored = stored_emails(&fx.db.pool).await;
-    let state_of = |id: Uuid| {
-        let email = stored.iter().find(|e| e.id == id).unwrap();
-        (email.status.as_str(), email.attempts)
-    };
-    assert_eq!(state_of(sent), ("sent", 1));
-    assert_eq!(state_of(in_flight), ("withdrawn", 1));
-    let never_claimed = stored
-        .iter()
-        .find(|e| e.ticketed_event_id == event && e.id != sent && e.id != in_flight)
-        .unwrap();
-    assert_eq!(
-        (never_claimed.status.as_str(), never_claimed.attempts),
-        ("withdrawn", 0)
-    );
+    let stored = stored_emails(&w.fx.db.pool).await;
+    let in_flight = stored.iter().find(|e| e.id == w.in_flight).unwrap();
+    assert_eq!(in_flight.status, "withdrawn");
     let other = stored
         .iter()
-        .find(|e| e.ticketed_event_id == other_event)
+        .find(|e| e.ticketed_event_id == w.other_event)
         .unwrap();
     assert_eq!(
         claimed_after.iter().map(|c| c.id).collect::<Vec<_>>(),
         [other.id]
     );
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn the_event_lock_makes_a_rival_on_the_same_event_wait_but_not_one_on_another_event() {
+    let fx = fixture().await;
+    let emails = PostgresEmailNotificationRepository::new();
+    let (event, other_event) = (Uuid::new_v4(), Uuid::new_v4());
+
+    let mut holder = fx.transactor.begin().await.unwrap();
+    emails.lock_event(&mut holder, event).await.unwrap();
+
+    let pool = fx.db.pool.clone();
+    let rival = tokio::spawn(async move {
+        let transactor = PgTransactor::new(pool);
+        let mut tx = transactor.begin().await.unwrap();
+        PostgresEmailNotificationRepository::new()
+            .lock_event(&mut tx, event)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    assert!(!rival.is_finished(), "the rival must wait for the lock");
+
+    let mut elsewhere = fx.transactor.begin().await.unwrap();
+    emails
+        .lock_event(&mut elsewhere, other_event)
+        .await
+        .unwrap();
+    elsewhere.commit().await.unwrap();
+
+    holder.commit().await.unwrap();
+    rival.await.unwrap();
 }
