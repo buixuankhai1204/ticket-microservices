@@ -1,0 +1,32 @@
+import { z } from 'zod';
+import { pageOf } from '@/shared/api/page';
+
+const eventSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  venue: z.string(),
+  starts_at: z.string(),
+  ends_at: z.string(),
+  created_at: z.string(),
+  status: z.enum(['draft', 'on_sale', 'paused', 'cancelled']),
+  cancel_reason: z.string().nullable(),
+});
+
+const seatCountsSchema = z.object({
+  capacity: z.number().int().nonnegative(),
+  available: z.number().int().nonnegative(),
+  reserved: z.number().int().nonnegative(),
+  booked: z.number().int().nonnegative(),
+});
+
+const adminEventItemSchema = z
+  .object({
+    event: eventSchema,
+    seats: seatCountsSchema,
+  })
+  .transform(({ event, seats }) => ({ ...event, seats }));
+
+export const adminEventPageSchema = pageOf(adminEventItemSchema);
+
+export type AdminEvent = z.infer<typeof adminEventItemSchema>;

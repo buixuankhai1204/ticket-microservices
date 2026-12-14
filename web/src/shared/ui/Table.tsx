@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Skeleton } from './Skeleton';
 
 interface TableProps {
   label: string;
@@ -25,5 +26,52 @@ export function Table({ label, columns, children }: TableProps) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+interface TableStateProps {
+  columnCount: number;
+}
+
+interface TableEmptyStateProps extends TableStateProps {
+  children: ReactNode;
+}
+
+interface TableLoadingStateProps extends TableStateProps {
+  label?: string;
+  rows?: number;
+}
+
+export function TableEmptyState({
+  columnCount,
+  children,
+}: TableEmptyStateProps) {
+  return (
+    <tr>
+      <td
+        colSpan={columnCount}
+        className="px-3 py-8 text-center text-slate-600"
+      >
+        {children}
+      </td>
+    </tr>
+  );
+}
+
+export function TableLoadingState({
+  columnCount,
+  label = 'Loading',
+  rows = 3,
+}: TableLoadingStateProps) {
+  return (
+    <tr>
+      <td colSpan={columnCount} className="px-3 py-4">
+        <output aria-label={label} className="flex flex-col gap-3">
+          {Array.from({ length: Math.max(1, rows) }, (_, index) => (
+            <Skeleton key={index} className="h-5 w-full" />
+          ))}
+        </output>
+      </td>
+    </tr>
   );
 }
