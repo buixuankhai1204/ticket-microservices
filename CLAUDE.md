@@ -391,8 +391,8 @@ partition holds. booking-service consumes the two answers in groups `booking-ser
 The event-reschedule emails (`docs/sagas/event-reschedule-emails.md`): `user-service` consumes `EventRescheduled` and
 `EventCancelled` from `event.events` (`KAFKA_EVENT_EVENTS_TOPIC`, one group, `user-service-event-events`) and queues or
 withdraws rows in `email_notifications`; it shares a per-event advisory lock with earning and revoking stars.
-event-service does not publish `EventRescheduled` yet, and replaying a dead-lettered reschedule is not ordered against
-later ones.
+event-service publishes `EventRescheduled` when an edit moves the dates of an on-sale or paused event; replaying a
+dead-lettered reschedule is not ordered against later ones.
 
 The event-cancellation saga (`docs/sagas/event-cancellation.md`): an event is `draft`, `on_sale`, `paused` or
 `cancelled`; only `on_sale` takes reservations, and every status change is recorded in `event_changes` in its
