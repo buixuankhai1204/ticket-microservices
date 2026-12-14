@@ -1,16 +1,17 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  queryOptions,
+  useQueries,
+  useQuery,
+} from '@tanstack/react-query';
 import { request } from '@/shared/api/http';
-import { adminEventPageSchema, type AdminEvent } from '../model/event';
+import { adminEventPageSchema } from '../model/event';
+import type { AdminEventStatus, EventListFilter } from '../model/filters';
 
 export const ADMIN_EVENTS_PAGE_SIZE = 20;
 export const adminEventsKey = ['admin', 'events'] as const;
 
-export type AdminEventStatus = AdminEvent['status'];
-
-export interface AdminEventsFilter {
-  status?: AdminEventStatus;
-  q?: string;
-  when?: 'upcoming' | 'past';
+export interface AdminEventsFilter extends EventListFilter {
   limit?: number;
   offset: number;
 }
@@ -20,18 +21,38 @@ export function listAdminEvents(
   signal?: AbortSignal,
 ) {
   return request('/admin/events', {
-    query: { ...filter, limit: filter.limit ?? ADMIN_EVENTS_PAGE_SIZE },
+    query: {
+      ...filter,
+      q: filter.q?.trim() || undefined,
+      limit: filter.limit ?? ADMIN_EVENTS_PAGE_SIZE,
+    },
     schema: adminEventPageSchema,
     cache: 'no-store',
     signal,
   });
 }
 
-export function useAdminEvents(filter: AdminEventsFilter) {
-  return useQuery({
+function adminEventsQuery(filter: AdminEventsFilter) {
+  return queryOptions({
     queryKey: [...adminEventsKey, 'list', filter],
     queryFn: ({ signal }) => listAdminEvents(filter, signal),
     placeholderData: keepPreviousData,
     staleTime: 0,
+  });
+}
+
+export function useAdminEvents(filter: AdminEventsFilter) {
+  return useQuery(adminEventsQuery(filter));
+}
+
+export function useAdminEventCounts(
+  statuses: (AdminEventStatus | undefined)[],
+  { q, when }: EventListFilter,
+) {
+  return useQueries({
+    queries: statuses.map((status) =>
+      adminEventsQuery({ status, q, when, limit: 1, offset: 0 }),
+    ),
+    combine: (results) => results.map(({ data }) => data?.pagination.total),
   });
 }

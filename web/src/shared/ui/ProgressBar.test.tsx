@@ -13,17 +13,17 @@ describe('ProgressBar', () => {
     expect(screen.getByText('6 / 10')).toBeInTheDocument();
   });
 
-  it('renders empty and bounded progress when capacity is invalid or exceeded', () => {
+  it('bounds the bar but reports the real count when capacity is invalid or exceeded', () => {
     const { rerender } = render(
       <ProgressBar label="Tickets sold" value={5} max={0} />,
     );
 
     expect(screen.getByRole('progressbar')).toHaveAttribute('value', '0');
-    expect(screen.getByText('0 / 0')).toBeInTheDocument();
+    expect(screen.getByText('5 / 0')).toBeInTheDocument();
 
     rerender(<ProgressBar label="Tickets sold" value={12} max={10} />);
 
     expect(screen.getByRole('progressbar')).toHaveAttribute('value', '10');
-    expect(screen.getByText('10 / 10')).toBeInTheDocument();
+    expect(screen.getByText('12 / 10')).toBeInTheDocument();
   });
 });
