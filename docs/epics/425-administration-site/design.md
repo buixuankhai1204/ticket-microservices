@@ -241,7 +241,7 @@ sequenceDiagram
         BS->>BDB: txn: claim one pending booking of a closed event that is not quarantined, or one held or confirmed booking of a closed event, FOR UPDATE OF bookings SKIP LOCKED → cancelled, reason event_cancelled + outbox(BookingCancelled)
         Note over BDB,K: Debezium tails the WAL, aggregate_type booking routes to booking.events
         BS->>K: BookingCancelled (booking.events, key=booking_id)
-        Note over BS,BDB: a pending booking that fails to cancel or to load is quarantined (reap_quarantined_at, set in its own transaction); the pending claims skip it until a person clears it, held or confirmed bookings are never quarantined
+        Note over BS,BDB: a pending booking that fails to cancel or to load is quarantined (reap_quarantined_at, set in its own transaction), the pending claims skip it until a person clears it, held or confirmed bookings are never quarantined
     end
     K->>ES: BookingCancelled
     ES->>ES: release the seats, a finalized reservation too for event_cancelled and admin_cancelled
@@ -687,6 +687,10 @@ Consumers of `EventCancelled`: `booking-service-EventCancelled` (closures and th
      cannot serve the holder lookup.
    - No retention job: `sent`, `skipped` and `withdrawn` rows stay; purging them is a follow-up.
    - The payload carries only the event's name, venue and dates; the address is read at send time.
+   - `event_reschedule_notices (ticketed_event_id UUID PK, source_event_id UUID NOT NULL, payload JSONB NOT NULL,
+     recorded_at TIMESTAMPTZ NOT NULL DEFAULT now())`, one row per ticketed event holding its latest
+     reschedule notice, so a holder confirmed after the reschedule can be queued it (D13). The reschedule
+     upserts it and a cancel deletes it, both under the event lock. Additive (expand), no backfill.
 4. No backfill: existing events are `on_sale` by default; existing bookings have no admin fields.
 5. No backfill for user-service either: only reschedules after T18 queue emails.
 6. No contract step in this epic.

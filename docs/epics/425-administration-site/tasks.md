@@ -535,3 +535,6 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
   gauge and the alert. A18, the D7 notes, the Data section and T9's Done-when now say only pending bookings
   are quarantined and held or confirmed bookings are never quarantined (rolling deploy). Needs re-approval
   through `/epic-run`.
+- 2026-12-14, T20a adds `event_reschedule_notices` (a per-event latest-notice row) to the Data section of
+  design.md, so the late-holder queue of D13 has the latest reschedule notice to send. The user chose this
+  at the T20a review. Needs re-approval through `/epic-run`.
