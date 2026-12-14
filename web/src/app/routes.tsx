@@ -94,6 +94,12 @@ const pages: RouteObject[] = [
             }),
           },
           {
+            path: 'events',
+            lazy: async () => ({
+              Component: (await import('./pages/admin/EventsPage')).EventsPage,
+            }),
+          },
+          {
             path: 'events/new',
             lazy: async () => ({
               Component: (await import('./pages/admin/CreateEventPage'))
