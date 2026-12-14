@@ -2,12 +2,12 @@
 id: 425-administration-site
 title: Administration site
 issue: 425
-status: in-review
+status: running
 merge_policy: auto
 services: [event-service, booking-service, user-service, web]
-approved_by:
-approved_at:
-approved_spec_sha:
+approved_by: buixuankhai1204
+approved_at: 2026-12-14T06:13:58Z
+approved_spec_sha: c77cc8d0fcf63de085d0befbed46e7223c0b9655
 ---
 
 # Administration site
