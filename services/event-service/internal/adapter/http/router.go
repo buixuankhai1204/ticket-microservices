@@ -31,6 +31,7 @@ func NewRouter(h *Handler, adminEvents *AdminEventsHandler, health *HealthHandle
 	mux.HandleFunc("POST /api/v1/admin/events/{eventID}/publish", admin.Require(adminEvents.PublishEvent))
 	mux.HandleFunc("POST /api/v1/admin/events/{eventID}/pause", admin.Require(adminEvents.PauseEvent))
 	mux.HandleFunc("POST /api/v1/admin/events/{eventID}/resume", admin.Require(adminEvents.ResumeEvent))
+	mux.HandleFunc("POST /api/v1/admin/events/{eventID}/cancel", admin.Require(adminEvents.CancelEvent))
 
 	return Chain(mux, mw...)
 }

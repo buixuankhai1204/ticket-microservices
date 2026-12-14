@@ -58,6 +58,23 @@ func TestSeatReservationOutcomesAreRoutedByBookingAndPublishedWithTheAgreedField
 	}
 }
 
+func TestAnEventCancellationIsKeyedByTheTicketedEventAndCarriesTheFieldsItsConsumersRead(t *testing.T) {
+	eventID := uuid.New()
+	cancelled := domain.NewEventCancelledEvent(eventID, "Venue flooded", time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC))
+
+	raw, err := json.Marshal(cancelled)
+
+	want := `{"event_id":"` + cancelled.ID.String() + `","ticketed_event_id":"` + eventID.String() +
+		`","reason":"Venue flooded","cancelled_at":"2030-01-02T03:04:05Z"}`
+	if err != nil || string(raw) != want {
+		t.Fatalf("payload = %s, %v, want %s", raw, err, want)
+	}
+	if cancelled.EventType() != "EventCancelled" || cancelled.AggregateType() != "event" || cancelled.AggregateID() != eventID {
+		t.Fatalf("routed as %s on %s keyed %s, want EventCancelled on event keyed by the ticketed event",
+			cancelled.EventType(), cancelled.AggregateType(), cancelled.AggregateID())
+	}
+}
+
 func TestASeatTotalTooLargeToHoldStaysAtTheMaximumInsteadOfTurningNegative(t *testing.T) {
 	seats := []domain.Seat{{PriceMinor: math.MaxInt64 - 1}, {PriceMinor: 2}, {PriceMinor: 5}}
 

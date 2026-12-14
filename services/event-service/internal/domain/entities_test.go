@@ -3,6 +3,7 @@ package domain_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -386,6 +387,46 @@ func TestAnEditReportsTheFieldsItChangedAndIsRefusedForCancelledOrEndedEvents(t 
 			}
 			if tc.wantErr != nil && (event.Name != "Gala" || !event.EndsAt.Equal(end)) {
 				t.Fatalf("event changed to %+v on a refusal", event)
+			}
+		})
+	}
+}
+
+func TestOnlyAnOnSaleOrPausedEventThatHasNotEndedIsCancelledAndOnlyWithAReason(t *testing.T) {
+	start, end := window()
+	longest := strings.Repeat("é", domain.MaxCancelReasonLength)
+	tests := []struct {
+		name    string
+		status  domain.EventStatus
+		now     time.Time
+		reason  string
+		want    string
+		wantErr error
+	}{
+		{"on sale, reason trimmed", domain.EventOnSale, start, "  Venue flooded\n", "Venue flooded", nil},
+		{"paused, 500 two-byte characters", domain.EventPaused, start, longest, longest, nil},
+		{"draft", domain.EventDraft, start, "Flood", "", domain.ErrInvalidTransition},
+		{"already cancelled", domain.EventCancelled, start, "Flood", "", domain.ErrInvalidTransition},
+		{"ending exactly now", domain.EventOnSale, end, "Flood", "", domain.ErrInvalidTransition},
+		{"blank reason", domain.EventOnSale, start, " \n ", "", domain.ErrInvalidCancelReason},
+		{"501 characters", domain.EventOnSale, start, longest + "a", "", domain.ErrInvalidCancelReason},
+		{"a NUL byte", domain.EventOnSale, start, "Flood\x00", "", domain.ErrInvalidCancelReason},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			event := domain.Event{Status: tc.status, EndsAt: end}
+
+			err := event.Cancel(tc.reason, tc.now)
+
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) || event.Status != tc.status || event.CancelReason != nil || event.StatusChangedAt != nil {
+					t.Fatalf("Cancel = %v, %+v, want %v and no change", err, event, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || event.Status != domain.EventCancelled || event.CancelReason == nil || *event.CancelReason != tc.want ||
+				event.StatusChangedAt == nil || !event.StatusChangedAt.Equal(tc.now) {
+				t.Fatalf("Cancel = %v, %+v, want cancelled with reason %q", err, event, tc.want)
 			}
 		})
 	}

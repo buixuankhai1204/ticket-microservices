@@ -390,8 +390,17 @@ partition holds. booking-service consumes the two answers in groups `booking-ser
 
 The event-reschedule emails (`docs/sagas/event-reschedule-emails.md`): `user-service` consumes `EventRescheduled` and
 `EventCancelled` from `event.events` (`KAFKA_EVENT_EVENTS_TOPIC`, one group, `user-service-event-events`) and queues or
-withdraws rows in `email_notifications`; it shares a per-event advisory lock with earning and revoking stars. The
-event-service producers are not built yet, and replaying a dead-lettered reschedule is not ordered against later ones.
+withdraws rows in `email_notifications`; it shares a per-event advisory lock with earning and revoking stars.
+event-service does not publish `EventRescheduled` yet, and replaying a dead-lettered reschedule is not ordered against
+later ones.
+
+The event-cancellation saga (`docs/sagas/event-cancellation.md`): an event is `draft`, `on_sale`, `paused` or
+`cancelled`; only `on_sale` takes reservations, and every status change is recorded in `event_changes` in its
+transaction. An admin cancels an on-sale or paused event that has not ended with a reason (1 to 500 characters), for
+good; `event-service` writes `EventCancelled` (`aggregate_type = "event"`, key `ticketed_event_id`, topic
+`event.events`) in that transaction. `booking-service` (group `booking-service-EventCancelled`) records the closure,
+refuses new bookings and confirmations for the event, and its reaper cancels the open bookings one per transaction with
+reason `event_cancelled`.
 
 The seat-reservation saga (`docs/sagas/seat-reservation.md`): `booking-service` publishes
 `BookingRequested` → `event-service` reserves the seat and publishes

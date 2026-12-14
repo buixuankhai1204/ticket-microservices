@@ -1,7 +1,8 @@
 # Saga: event-reschedule-emails
 
-> Status: the consumer and the dispatcher are **implemented** in user-service. The producers in
-> event-service are **planned** (`EventRescheduled` in T18, `EventCancelled` in T6). The design is
+> Status: the consumer and the dispatcher are **implemented** in user-service, and event-service publishes
+> `EventCancelled` ([event-cancellation](event-cancellation.md)). The `EventRescheduled` producer is
+> **planned** (T18). The design is
 > `docs/epics/425-administration-site/design.md` (D13, D14); this file is the contract that
 > `saga-consistency-reviewer` checks the code against.
 
@@ -39,7 +40,7 @@ reschedule upserts it and the cancel deletes it, both under the event lock.
 | Event | aggregate_type | Topic | Key | Producer | Consumer group(s) | Delivery | Payload |
 |---|---|---|---|---|---|---|---|
 | `EventRescheduled` | `event` | `event.events` | `ticketed_event_id` | event-service, outbox (planned: T18) | `user-service-event-events` | effectively once | `event_id`, `ticketed_event_id`, `name`, `venue`, `old_starts_at`, `old_ends_at`, `new_starts_at`, `new_ends_at`, `rescheduled_at` |
-| `EventCancelled` | `event` | `event.events` | `ticketed_event_id` | event-service, outbox (planned: T6) | `user-service-event-events`, `booking-service-EventCancelled` | effectively once | `event_id`, `ticketed_event_id`, `reason`, `cancelled_at` |
+| `EventCancelled` | `event` | `event.events` | `ticketed_event_id` | event-service, outbox | `user-service-event-events`, `booking-service-EventCancelled` | effectively once | `event_id`, `ticketed_event_id`, `reason`, `cancelled_at` |
 
 user-service handles both types in **one** group, so it sees a reschedule and a later cancel of one event
 in the order they were written. It dedupes on the `event_id` in the payload and routes on the
@@ -114,7 +115,7 @@ sequenceDiagram
     participant US as user-service
     participant UDB as user DB
 
-    ES->>K: EventCancelled (event.events, key=ticketed_event_id) (planned: T6)
+    ES->>K: EventCancelled (event.events, key=ticketed_event_id)
     K->>US: EventCancelled
     US->>UDB: txn: processed_events? → advisory lock on ticketed_event_id → withdraw pending emails → delete the event_reschedule_notices row
 ```
