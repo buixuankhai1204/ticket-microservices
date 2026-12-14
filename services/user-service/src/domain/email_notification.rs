@@ -100,12 +100,44 @@ impl RescheduleNotice {
     }
 }
 
-fn single_line(text: &str) -> String {
+pub(super) fn single_line(text: &str) -> String {
     text.chars()
-        .filter(|c| !c.is_control() && *c != '\u{2028}' && *c != '\u{2029}')
+        .filter(|c| !c.is_control() && !is_format_or_separator(*c))
         .collect::<String>()
         .trim()
         .to_string()
+}
+
+fn is_format_or_separator(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{034F}'
+            | '\u{0600}'..='\u{0605}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{3164}'
+            | '\u{FFA0}'
+            | '\u{061C}'
+            | '\u{06DD}'
+            | '\u{070F}'
+            | '\u{0890}'..='\u{0891}'
+            | '\u{08E2}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{110BD}'
+            | '\u{110CD}'
+            | '\u{13430}'..='\u{1343F}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0001}'
+            | '\u{E0020}'..='\u{E007F}'
+    )
 }
 
 fn utc(at: DateTime<Utc>) -> String {
@@ -129,6 +161,48 @@ pub struct EmailNotification {
 }
 
 impl EmailNotification {
+    pub fn queued_reschedule(
+        user_id: Uuid,
+        ticketed_event_id: Uuid,
+        source_event_id: Uuid,
+        notice: RescheduleNotice,
+        now: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            user_id,
+            ticketed_event_id,
+            kind: EmailKind::EventRescheduled,
+            source_event_id,
+            payload: notice,
+            status: EmailStatus::Pending,
+            attempts: 0,
+            next_attempt_at: now,
+            last_error: None,
+            created_at: now,
+            sent_at: None,
+        }
+    }
+
+    pub fn queued_for_late_holder(
+        user_id: Uuid,
+        ticketed_event_id: Uuid,
+        source_event_id: Uuid,
+        notice: RescheduleNotice,
+        now: DateTime<Utc>,
+    ) -> Option<Self> {
+        if notice.new_ends_at <= now {
+            return None;
+        }
+        Some(Self::queued_reschedule(
+            user_id,
+            ticketed_event_id,
+            source_event_id,
+            notice,
+            now,
+        ))
+    }
+
     pub fn after_failure(&self, transient: bool, now: DateTime<Utc>) -> FailureOutcome {
         failure_outcome(self.attempts, transient, now)
     }
@@ -264,5 +338,27 @@ mod tests {
         assert!(body.contains("Previous dates: 2031-05-01 19:00 UTC to 2031-05-01 22:30 UTC\n"));
         assert!(body.contains("New dates: 2031-06-02 20:15 UTC to 2031-06-02 23:00 UTC\n"));
         assert_eq!(body.lines().filter(|l| l.contains("Bcc:")).count(), 1);
+    }
+
+    #[test]
+    fn a_late_holder_is_queued_the_notice_only_while_the_new_end_is_still_ahead() {
+        let notice = notice("Show", "Hall");
+        let queue_at = |now| {
+            EmailNotification::queued_for_late_holder(
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                notice.clone(),
+                now,
+            )
+        };
+
+        let in_progress = queue_at(notice.new_starts_at + Duration::hours(1));
+        let just_before_end = queue_at(notice.new_ends_at - Duration::seconds(1));
+        let at_end = queue_at(notice.new_ends_at);
+
+        assert_eq!(in_progress.unwrap().status, EmailStatus::Pending);
+        assert_eq!(just_before_end.unwrap().status, EmailStatus::Pending);
+        assert!(at_end.is_none());
     }
 }

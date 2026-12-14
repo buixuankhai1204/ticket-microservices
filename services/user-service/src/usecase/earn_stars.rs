@@ -7,7 +7,7 @@ use crate::domain::{
     MembershipBooking, MembershipBookingStatus, StarTransaction, StarTransactionKind, UserError,
     STARS_PER_EVENT,
 };
-use crate::platform::port::{MembershipRepository, Transactor};
+use crate::platform::port::{EmailNotificationRepository, MembershipRepository, Transactor};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BookingStarEvent {
@@ -33,22 +33,26 @@ pub enum StarOutcome {
 pub struct EarnStarsUseCase {
     db: Arc<dyn Transactor>,
     membership_repository: Arc<dyn MembershipRepository>,
+    email_repository: Arc<dyn EmailNotificationRepository>,
 }
 
 impl EarnStarsUseCase {
     pub fn new(
         db: Arc<dyn Transactor>,
         membership_repository: Arc<dyn MembershipRepository>,
+        email_repository: Arc<dyn EmailNotificationRepository>,
     ) -> Self {
         Self {
             db,
             membership_repository,
+            email_repository,
         }
     }
 
     pub async fn execute(&self, event: BookingStarEvent) -> Result<StarOutcome, UserError> {
         let now = Utc::now();
         let mut tx = self.db.begin().await?;
+        self.email_repository.bound_lock_wait(&mut tx).await?;
 
         if !self
             .membership_repository
@@ -62,6 +66,10 @@ impl EarnStarsUseCase {
         let mut member = self
             .membership_repository
             .lock_member(&mut tx, event.user_id)
+            .await?;
+
+        self.email_repository
+            .lock_event(&mut tx, event.ticketed_event_id)
             .await?;
 
         if let Some(recorded) = self
@@ -97,6 +105,15 @@ impl EarnStarsUseCase {
             return Ok(StarOutcome::Unchanged);
         }
 
+        self.email_repository
+            .queue_latest_reschedule_for_holder(
+                &mut tx,
+                event.ticketed_event_id,
+                event.user_id,
+                now,
+            )
+            .await?;
+
         member.earn();
         self.membership_repository
             .save_member(&mut tx, &member)
@@ -124,7 +141,7 @@ mod tests {
     use super::*;
     use crate::domain::Membership;
     use crate::platform::port::testing::{CallLog, Captured, FakeDb};
-    use crate::platform::port::MockMembershipRepository;
+    use crate::platform::port::{MockEmailNotificationRepository, MockMembershipRepository};
 
     #[derive(Default)]
     struct Scripted {
@@ -141,6 +158,7 @@ mod tests {
         members: Captured<Membership>,
         bookings: Captured<MembershipBooking>,
         transactions: Captured<StarTransaction>,
+        queued_for: Captured<(Uuid, Uuid)>,
     }
 
     fn event() -> BookingStarEvent {
@@ -224,7 +242,28 @@ mod tests {
                 Ok(())
             });
 
-        let result = EarnStarsUseCase::new(db.transactor(), Arc::new(repository))
+        let mut emails = MockEmailNotificationRepository::new();
+        let l = log.clone();
+        emails.expect_bound_lock_wait().returning(move |_| {
+            l.note("bound_lock_wait");
+            Ok(())
+        });
+        let l = log.clone();
+        emails.expect_lock_event().returning(move |_, _| {
+            l.note("lock_event");
+            Ok(())
+        });
+        let queued_for = Captured::default();
+        let (l, captured) = (log.clone(), queued_for.clone());
+        emails
+            .expect_queue_latest_reschedule_for_holder()
+            .returning(move |_, ticketed_event_id, user_id, _| {
+                l.note("queue_latest_reschedule_for_holder");
+                captured.push((ticketed_event_id, user_id));
+                Ok(1)
+            });
+
+        let result = EarnStarsUseCase::new(db.transactor(), Arc::new(repository), Arc::new(emails))
             .execute(event.clone())
             .await;
         Run {
@@ -233,6 +272,7 @@ mod tests {
             members,
             bookings,
             transactions,
+            queued_for,
         }
     }
 
@@ -247,11 +287,14 @@ mod tests {
             run.log.calls(),
             [
                 "begin",
+                "bound_lock_wait",
                 "claim_event",
                 "lock_member",
+                "lock_event",
                 "find_booking",
                 "has_confirmed_booking",
                 "save_booking",
+                "queue_latest_reschedule_for_holder",
                 "save_member",
                 "record_transaction",
                 "commit"
@@ -276,6 +319,27 @@ mod tests {
                 Some(event.ticketed_event_id)
             )
         );
+    }
+
+    #[tokio::test]
+    async fn a_new_holder_is_queued_the_latest_reschedule_notice_and_a_second_booking_is_not() {
+        let event = event();
+
+        let new_holder = run(Scripted::default(), &event).await;
+        let second = run(
+            Scripted {
+                joined_before: true,
+                ..Scripted::default()
+            },
+            &event,
+        )
+        .await;
+
+        assert_eq!(
+            new_holder.queued_for.only(),
+            (event.ticketed_event_id, event.user_id)
+        );
+        assert!(second.queued_for.all().is_empty());
     }
 
     #[tokio::test]
@@ -317,7 +381,10 @@ mod tests {
             redelivered.result.as_ref().unwrap(),
             &StarOutcome::Duplicate
         );
-        assert_eq!(redelivered.log.calls(), ["begin", "claim_event", "commit"]);
+        assert_eq!(
+            redelivered.log.calls(),
+            ["begin", "bound_lock_wait", "claim_event", "commit"]
+        );
         for run in [second, cancelled, redelivered] {
             assert!(run.transactions.all().is_empty());
             assert!(run.log.committed());
@@ -339,7 +406,14 @@ mod tests {
         assert!(matches!(run.result, Err(UserError::BookingMismatch)));
         assert_eq!(
             run.log.calls(),
-            ["begin", "claim_event", "lock_member", "find_booking"]
+            [
+                "begin",
+                "bound_lock_wait",
+                "claim_event",
+                "lock_member",
+                "lock_event",
+                "find_booking"
+            ]
         );
         assert!(run.bookings.all().is_empty());
         assert!(run.members.all().is_empty());
