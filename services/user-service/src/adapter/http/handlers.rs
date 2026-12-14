@@ -57,7 +57,8 @@ fn map_error(err: UserError) -> (StatusCode, Json<ErrorResponse>) {
         UserError::Repository { .. }
         | UserError::Hashing(_)
         | UserError::Token(_)
-        | UserError::BookingMismatch => StatusCode::INTERNAL_SERVER_ERROR,
+        | UserError::BookingMismatch
+        | UserError::InvalidEventNotice(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     let error = if status.is_server_error() {
         tracing::error!(error = %err, "request failed");

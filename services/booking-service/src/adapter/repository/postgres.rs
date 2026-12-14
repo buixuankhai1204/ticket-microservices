@@ -64,6 +64,37 @@ async fn load_claimed(conn: &mut PgConnection, id: Uuid) -> Result<Booking, Book
     })
 }
 
+async fn oldest_open_booking_of_closed_events(
+    conn: &mut PgConnection,
+    excluded: &[Uuid],
+) -> Result<Option<Uuid>, BookingError> {
+    sqlx::query_scalar(
+        "SELECT oldest.id FROM event_closures c CROSS JOIN LATERAL (\
+         SELECT id, created_at FROM bookings \
+         WHERE event_id = c.event_id AND status IN ('pending', 'held', 'confirmed') \
+         AND (status <> 'pending' OR reap_quarantined_at IS NULL) \
+         AND id <> ALL($1) ORDER BY created_at, id LIMIT 1) AS oldest \
+         ORDER BY oldest.created_at, oldest.id LIMIT 1",
+    )
+    .bind(excluded.to_vec())
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(database_error)
+}
+
+async fn lock_open_booking(conn: &mut PgConnection, id: Uuid) -> Result<bool, BookingError> {
+    let locked: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM bookings WHERE id = $1 AND status IN ('pending', 'held', 'confirmed') \
+         AND (status <> 'pending' OR reap_quarantined_at IS NULL) FOR UPDATE SKIP LOCKED",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(database_error)?;
+
+    Ok(locked.is_some())
+}
+
 fn event_closure_lock_key(event_id: Uuid) -> String {
     format!("event-closure:{event_id}")
 }
@@ -627,23 +658,15 @@ impl BookingRepository for PostgresBookingRepository {
         excluded: &[Uuid],
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
-        let id: Option<Uuid> = sqlx::query_scalar(
-            "SELECT bookings.id FROM bookings JOIN event_closures USING (event_id) \
-             WHERE ((bookings.status = 'pending' AND bookings.reap_quarantined_at IS NULL) \
-             OR bookings.status IN ('held', 'confirmed')) \
-             AND bookings.id <> ALL($1) \
-             ORDER BY bookings.created_at, bookings.id \
-             FOR UPDATE OF bookings SKIP LOCKED LIMIT 1",
-        )
-        .bind(excluded.to_vec())
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(database_error)?;
-
-        match id {
-            Some(id) => load_claimed(conn, id).await.map(Some),
-            None => Ok(None),
+        let mut passed_over = excluded.to_vec();
+        while let Some(id) = oldest_open_booking_of_closed_events(conn, &passed_over).await? {
+            if lock_open_booking(conn, id).await? {
+                return load_claimed(conn, id).await.map(Some);
+            }
+            passed_over.push(id);
         }
+
+        Ok(None)
     }
 
     async fn quarantine_booking(

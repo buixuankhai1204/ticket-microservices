@@ -29,4 +29,8 @@ const adminEventItemSchema = z
 
 export const adminEventPageSchema = pageOf(adminEventItemSchema);
 
+export const adminEventDetailSchema = z
+  .object({ event: eventSchema })
+  .transform(({ event }) => event);
+
 export type AdminEvent = z.infer<typeof adminEventItemSchema>;

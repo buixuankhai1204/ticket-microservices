@@ -298,7 +298,7 @@ export function CreateEventForm({
         />
       )}
       <Button type="submit" className="self-start" disabled={busy}>
-        {busy ? 'Creating…' : 'Create event'}
+        {busy ? 'Saving…' : 'Save as draft'}
       </Button>
       <LeaveGuard unsaved={unsaved} />
     </form>

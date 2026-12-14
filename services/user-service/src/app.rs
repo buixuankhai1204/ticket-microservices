@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::adapter::http::AppState;
-use crate::adapter::messaging::kafka::BookingStarsHandler;
+use crate::adapter::messaging::kafka::{BookingStarsHandler, EventEventsHandler};
 use crate::adapter::repository::email_notification_postgres::PostgresEmailNotificationRepository;
 use crate::adapter::repository::membership_postgres::PostgresMembershipRepository;
 use crate::adapter::repository::postgres::PostgresUserRepository;
@@ -25,8 +25,9 @@ use crate::usecase::{
     CreateSubscriptionUseCase, DispatchEmailsUseCase, EarnStarsUseCase, EmailDispatchSettings,
     EnqueueDueRenewalsUseCase, GetMembershipUseCase, GetSubscriptionUseCase, GetUserProfileUseCase,
     ListStarTransactionsUseCase, ListSubscriptionsUseCase, ListUsersUseCase, LoginUserUseCase,
-    ProcessOutcome, ProcessRenewalAttemptUseCase, RedeemStarsUseCase, RegisterUserUseCase,
-    RetryRenewalNowUseCase, RevokeStarsUseCase, SendDunningEmailUseCase, WithdrawRedemptionUseCase,
+    ProcessOutcome, ProcessRenewalAttemptUseCase, QueueRescheduleEmailsUseCase, RedeemStarsUseCase,
+    RegisterUserUseCase, RetryRenewalNowUseCase, RevokeStarsUseCase, SendDunningEmailUseCase,
+    WithdrawRedemptionUseCase, WithdrawRescheduleEmailsUseCase,
 };
 
 pub struct AppConfig {
@@ -52,6 +53,8 @@ pub struct App {
     pub revoke_stars: Arc<RevokeStarsUseCase>,
     pub redeem_stars: Arc<RedeemStarsUseCase>,
     pub withdraw_redemption: Arc<WithdrawRedemptionUseCase>,
+    pub queue_reschedule_emails: Arc<QueueRescheduleEmailsUseCase>,
+    pub withdraw_reschedule_emails: Arc<WithdrawRescheduleEmailsUseCase>,
     pub dispatch_emails: Arc<DispatchEmailsUseCase>,
 }
 
@@ -104,10 +107,12 @@ impl App {
         let earn_stars = Arc::new(EarnStarsUseCase::new(
             db.clone(),
             membership_repository.clone(),
+            email_notification_repository.clone(),
         ));
         let revoke_stars = Arc::new(RevokeStarsUseCase::new(
             db.clone(),
             membership_repository.clone(),
+            email_notification_repository.clone(),
         ));
 
         let redeem_stars = Arc::new(RedeemStarsUseCase::new(
@@ -117,6 +122,17 @@ impl App {
         let withdraw_redemption = Arc::new(WithdrawRedemptionUseCase::new(
             db.clone(),
             membership_repository.clone(),
+        ));
+
+        let queue_reschedule_emails = Arc::new(QueueRescheduleEmailsUseCase::new(
+            db.clone(),
+            membership_repository.clone(),
+            email_notification_repository.clone(),
+        ));
+        let withdraw_reschedule_emails = Arc::new(WithdrawRescheduleEmailsUseCase::new(
+            db.clone(),
+            membership_repository.clone(),
+            email_notification_repository.clone(),
         ));
 
         let dispatch_emails = Arc::new(DispatchEmailsUseCase::new(
@@ -175,6 +191,8 @@ impl App {
             revoke_stars,
             redeem_stars,
             withdraw_redemption,
+            queue_reschedule_emails,
+            withdraw_reschedule_emails,
             dispatch_emails,
         }
     }
@@ -186,6 +204,13 @@ impl App {
             self.redeem_stars.clone(),
             self.withdraw_redemption.clone(),
             "",
+        )
+    }
+
+    pub fn event_events_handler(&self) -> EventEventsHandler {
+        EventEventsHandler::new(
+            self.queue_reschedule_emails.clone(),
+            self.withdraw_reschedule_emails.clone(),
         )
     }
 }

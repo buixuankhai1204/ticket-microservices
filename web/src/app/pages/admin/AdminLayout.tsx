@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useState } from 'react';
-import { Link, Outlet, useLocation } from 'react-router';
+import { Link, Outlet, useLocation, useMatch } from 'react-router';
+import { useAdminEvent } from '@/features/event-admin/api/events';
 import { useAdminAccess } from '@/shared/config/useAdminAccess';
 import { Breadcrumbs } from '@/shared/ui/Breadcrumbs';
 import { Button } from '@/shared/ui/Button';
@@ -57,6 +58,12 @@ function SectionNav({ current, onNavigate }: SectionNavProps) {
       ))}
     </nav>
   );
+}
+
+function AdminBreadcrumbs({ current }: { current?: AdminSection }) {
+  const id = useMatch('/admin/events/:eventId')?.params.eventId;
+  const { data } = useAdminEvent(id === 'new' ? undefined : id);
+  return <Breadcrumbs items={breadcrumbsFor(current, data?.name)} />;
 }
 
 export function AdminLayout() {
@@ -118,7 +125,7 @@ export function AdminLayout() {
                 </Dialog.Content>
               </Dialog.Portal>
             </Dialog.Root>
-            <Breadcrumbs items={breadcrumbsFor(current)} />
+            <AdminBreadcrumbs current={current} />
           </div>
           <Link
             to="/"

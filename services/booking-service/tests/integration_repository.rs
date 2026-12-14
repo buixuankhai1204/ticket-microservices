@@ -206,6 +206,61 @@ async fn the_reaper_claims_only_stale_pending_bookings_oldest_first_and_skips_lo
 
 #[tokio::test]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn closed_event_claims_go_oldest_first_across_events_and_lock_only_the_row_they_return() {
+    let fx = fixture().await;
+    let (first_event, second_event) = (Uuid::new_v4(), Uuid::new_v4());
+    let stored = [
+        (first_event, BookingStatus::Cancelled, 60),
+        (Uuid::new_v4(), BookingStatus::Held, 50),
+        (first_event, BookingStatus::Confirmed, 40),
+        (first_event, BookingStatus::Held, 30),
+        (second_event, BookingStatus::Pending, 20),
+        (second_event, BookingStatus::Confirmed, 10),
+    ]
+    .map(|(event, status, minutes)| {
+        let mut booking = booking_at(status, ago(minutes));
+        booking.event_id = event;
+        booking
+    });
+    for booking in &stored {
+        fx.store(booking).await;
+    }
+    let [_, _, oldest, second, third, newest] = stored.map(|booking| booking.id);
+    for event in [first_event, second_event] {
+        sqlx::query(
+            "INSERT INTO event_closures (event_id, reason, closed_at) VALUES ($1, 'flood', now())",
+        )
+        .bind(event)
+        .execute(&fx.db.pool)
+        .await
+        .unwrap();
+    }
+
+    let mut claims = Vec::new();
+    let mut open = Vec::new();
+    for _ in 0..3 {
+        let mut tx = fx.transactor.begin().await.unwrap();
+        let claimed = fx
+            .repo
+            .claim_open_booking_of_closed_event(&mut tx, &[])
+            .await
+            .unwrap();
+        claims.push(claimed.map(|booking| booking.id));
+        open.push(tx);
+    }
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let only_locked_or_excluded = fx
+        .repo
+        .claim_open_booking_of_closed_event(&mut tx, &[newest])
+        .await
+        .unwrap();
+
+    assert_eq!(claims, [Some(oldest), Some(second), Some(third)]);
+    assert!(only_locked_or_excluded.is_none());
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
 async fn a_hold_keeps_counting_toward_the_seat_limit_and_is_claimed_only_once_it_expired() {
     let fx = fixture().await;
     let now = Utc::now();
@@ -309,9 +364,10 @@ async fn pricing_writes_only_the_price_and_discount_columns_and_every_read_retur
     }
 }
 
-const CONCURRENT_INDEXES: [&str; 3] = [
+const CONCURRENT_INDEXES: [&str; 4] = [
     "bookings_created_at_id_idx",
     "bookings_event_id_created_at_id_idx",
+    "bookings_open_event_id_created_at_idx",
     "bookings_open_event_id_idx",
 ];
 

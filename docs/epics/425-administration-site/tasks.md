@@ -15,18 +15,21 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 | T7 | Add event closures and the admin booking columns | booking-service | migration | — | 1 | S | migration-reviewer | #434 |
 | T8 | Record cancelled events from EventCancelled | booking-service | consumer | T7 | 2 | M | saga-consistency-reviewer, security-reviewer | #435 |
 | T9 | Cancel the open bookings of a cancelled event | booking-service | job | T8 | 3 | M | migration-reviewer, concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer, scalability-reviewer | #436 |
-| T9b | Quarantine pending bookings the reaper cannot cancel, with rolling-deploy safety | booking-service | job | T9 | 3 | S | migration-reviewer, concurrency-reviewer, scalability-reviewer | TBD |
+| T9b | Quarantine pending bookings the reaper cannot cancel, with rolling-deploy safety | booking-service | job | T9 | 3 | S | migration-reviewer, concurrency-reviewer, scalability-reviewer | #480 |
 | T10 | Add the admin booking read API | booking-service | endpoint | T7 | 2 | M | security-reviewer, api-contract-reviewer, scalability-reviewer | #437 |
 | T11 | Cancel bookings for customers and check them in | booking-service | endpoint | T9, T10 | 4 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer | #438 |
 | T12a | Build the admin console shell | web | web | T4 | 4 | M | security-reviewer | #439 |
 | T12b1 | Add event-admin API, model and shared table primitives | web | web | T12a | 5 | S | security-reviewer | #464 |
 | T12b2 | Build the admin events list page | web | web | T12b1 | 5 | M | security-reviewer | #467 |
 | T12c | Build the admin overview | web | web | T12b2 | 6 | S | security-reviewer | #465 |
-| T13 | Build the event page with edit, publish, pause and resume | web | web | T5, T10, T12b | 6 | M | security-reviewer | #440 |
-| T14 | Build the bookings screen and cancelling a booking | web | web | T11, T13 | 7 | M | security-reviewer | #441 |
-| T15 | Build door check-in | web | web | T11, T13 | 7 | M | security-reviewer | #442 |
-| T16 | Cancel events from the console and show event status to buyers | web | web | T6, T13 | 7 | M | security-reviewer | #443 |
-| T17 | Cover the admin workflow end to end | web | web | T14, T15, T16 | 8 | S | security-reviewer | #444 |
+| T13a | Create drafts and build the event page with publish, pause and resume | web | web | T5, T10, T12b2 | 6 | M | security-reviewer | #440 |
+| T13b | Edit event details on the event page | web | web | T13a | 7 | M | security-reviewer | #483 |
+| T13c | Add the event page overview and history tabs | web | web | T13b | 8 | M | security-reviewer | #484 |
+| T13d | Add the event page bookings tab | web | web | T13c | 9 | M | security-reviewer | #485 |
+| T14 | Build the bookings screen and cancelling a booking | web | web | T11, T13d | 10 | M | security-reviewer | #441 |
+| T15 | Build door check-in | web | web | T11, T13c | 9 | M | security-reviewer | #442 |
+| T16 | Cancel events from the console and show event status to buyers | web | web | T6, T13c | 9 | M | security-reviewer | #443 |
+| T17 | Cover the admin workflow end to end | web | web | T14, T15, T16 | 11 | S | security-reviewer | #444 |
 | T18 | Publish EventRescheduled when an on-sale or paused event's dates change | event-service | saga-step | T5, T20b | 5 | S | saga-consistency-reviewer, concurrency-reviewer | #445 |
 | T19a | Add the email queue table, the email domain types and the log-only mailer | user-service | infra | — | 1 | S | migration-reviewer, security-reviewer | #446 |
 | T19b | Add the SMTP mailer | user-service | infra | T19a | 2 | M | security-reviewer | #451 |
@@ -66,15 +69,18 @@ flowchart LR
     T12a --> T12b1
     T12b1 --> T12b2
     T12b2 --> T12c
-    T5 --> T13
-    T10 --> T13
-    T12b2 --> T13
+    T5 --> T13a
+    T10 --> T13a
+    T12b2 --> T13a
+    T13a --> T13b
+    T13b --> T13c
+    T13c --> T13d
     T11 --> T14
-    T13 --> T14
+    T13d --> T14
     T11 --> T15
-    T13 --> T15
+    T13c --> T15
     T6 --> T16
-    T13 --> T16
+    T13c --> T16
     T14 --> T17
     T15 --> T17
     T16 --> T17
@@ -538,3 +544,13 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
 - 2026-12-14, T20a adds `event_reschedule_notices` (a per-event latest-notice row) to the Data section of
   design.md, so the late-holder queue of D13 has the latest reschedule notice to send. The user chose this
   at the T20a review. Needs re-approval through `/epic-run`.
+- 2026-12-14, D13 updated after the T20a review of bc303558: the diagram now names the
+  event_reschedule_notices upsert, delete and read, the unusable-notice dead-letter branch, and the
+  late-holder rule (only while the new end is ahead; a withdrawn, never claimed row is re-armed). A
+  reschedule whose new start has passed is no longer refused (code fix, R41). Needs re-approval.
+- 2026-12-14, T13 split (NEEDS_SPLIT, about 1,500 changed lines). No requirement or diagram changes.
+  T13a (#440): draft creation, the event page header, publish, pause and resume, 403 and 404 states
+  (R32 actions, R34, R38; D1, D4, D9.5-D9.7). T13b: Tabs, the Details form and the reschedule notice
+  (R32 details, R45; D5 except D5.7). T13c: Overview and History tabs and the booking summary (R32;
+  D9.8-D9.13, D9.17-D9.19). T13d: the Bookings tab, BookingsTable and SidePanel (R32; D9.14-D9.16).
+  Built in that order. T14 depends on T13d; T15 and T16 depend on T13c.

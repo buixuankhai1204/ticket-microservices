@@ -12,6 +12,7 @@ pub mod renewal_attempt;
 pub mod star_redemption;
 pub mod star_transaction;
 pub mod subscription;
+pub mod ticketed_events;
 
 pub use credentials::{normalize_email, validate_email, validate_password, LoginThrottle};
 pub use email_notification::{
@@ -41,3 +42,4 @@ pub use renewal_attempt::{
 pub use star_redemption::{RejectionReason, StarRedemption, StarRedemptionStatus};
 pub use star_transaction::{StarTransaction, StarTransactionKind};
 pub use subscription::{BillingInterval, Plan, Subscription, SubscriptionStatus};
+pub use ticketed_events::{EventCancelled, EventRescheduled};

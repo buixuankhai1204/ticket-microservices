@@ -145,6 +145,38 @@ impl TestApp {
         }
     }
 
+    async fn deliver_ticketed(
+        &self,
+        event_type: &str,
+        payload: &Value,
+    ) -> Result<(), HandlerError> {
+        let handler = self.app.event_events_handler();
+        let bytes = serde_json::to_vec(payload).unwrap();
+        match handler.parse(event_type, None, Some(&bytes)) {
+            Parsed::Event(event) => handler.handle(&event).await,
+            _ => panic!("{event_type} was not parsed into an event"),
+        }
+    }
+
+    async fn confirm_booking(&self, user_id: Uuid, ticketed_event_id: Uuid) -> Value {
+        let booking = booking_event_payload(Uuid::new_v4(), user_id, ticketed_event_id);
+        let result = self
+            .deliver("BookingConfirmed", Uuid::new_v4(), &booking)
+            .await;
+        assert!(result.is_ok());
+        booking
+    }
+
+    async fn reschedule_emails(&self) -> Vec<(Uuid, Uuid, String)> {
+        sqlx::query_as(
+            "SELECT source_event_id, user_id, status FROM email_notifications \
+             WHERE kind = 'event_rescheduled'",
+        )
+        .fetch_all(&self.db.pool)
+        .await
+        .unwrap()
+    }
+
     async fn membership(&self, account: &Account) -> (Value, Vec<(String, i64)>) {
         let (_, membership) = self
             .api
@@ -1589,4 +1621,94 @@ async fn a_claimant_whose_lease_expired_cannot_overwrite_the_newer_claim() {
     app.app.dispatch_emails.deliver(&current).await.unwrap();
     let sent = app.stored_email(id).await;
     assert_eq!((sent.status.as_str(), sent.sent), ("sent", true));
+}
+
+fn event_rescheduled(event_id: Uuid, ticketed_event_id: Uuid) -> Value {
+    json!({
+        "event_id": event_id,
+        "ticketed_event_id": ticketed_event_id,
+        "name": "Gala",
+        "venue": "Hall",
+        "old_starts_at": "2031-05-01T19:00:00Z",
+        "old_ends_at": "2031-05-01T22:00:00Z",
+        "new_starts_at": "2031-06-02T20:15:00Z",
+        "new_ends_at": "2031-06-02T23:00:00Z",
+        "rescheduled_at": "2031-04-01T09:00:00Z"
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_reschedule_queues_one_email_per_confirmed_holder_and_a_redelivery_queues_no_more() {
+    let app = spawn_app().await;
+    let two_bookings = app.api.signup().await;
+    let one_booking = app.api.signup().await;
+    let cancelled_only = app.api.signup().await;
+    let ticketed_event_id = Uuid::new_v4();
+    for user_id in [two_bookings.id, two_bookings.id, one_booking.id] {
+        app.confirm_booking(user_id, ticketed_event_id).await;
+    }
+    let booking = app
+        .confirm_booking(cancelled_only.id, ticketed_event_id)
+        .await;
+    let result = app
+        .deliver("BookingCancelled", Uuid::new_v4(), &booking)
+        .await;
+    assert!(result.is_ok());
+    let event_id = Uuid::new_v4();
+    let rescheduled = event_rescheduled(event_id, ticketed_event_id);
+
+    for _ in 0..2 {
+        let result = app.deliver_ticketed("EventRescheduled", &rescheduled).await;
+        assert!(result.is_ok());
+    }
+
+    let mut queued = app.reschedule_emails().await;
+    queued.sort();
+    let mut expected =
+        [two_bookings.id, one_booking.id].map(|user_id| (event_id, user_id, "pending".to_string()));
+    expected.sort();
+    assert_eq!(queued, expected);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_newer_reschedule_replaces_the_pending_emails_and_a_cancel_withdraws_them_all() {
+    let app = spawn_app().await;
+    let holder = app.api.signup().await;
+    let ticketed_event_id = Uuid::new_v4();
+    app.confirm_booking(holder.id, ticketed_event_id).await;
+    let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+    for event_id in [first, second] {
+        let rescheduled = event_rescheduled(event_id, ticketed_event_id);
+        let result = app.deliver_ticketed("EventRescheduled", &rescheduled).await;
+        assert!(result.is_ok());
+    }
+    let statuses = |emails: Vec<(Uuid, Uuid, String)>| {
+        [first, second].map(|source| {
+            emails
+                .iter()
+                .filter(|(event_id, ..)| *event_id == source)
+                .map(|(.., status)| status.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(
+        statuses(app.reschedule_emails().await),
+        [["withdrawn"], ["pending"]]
+    );
+
+    let cancelled = json!({
+        "event_id": Uuid::new_v4(),
+        "ticketed_event_id": ticketed_event_id,
+        "reason": "The venue is flooded",
+        "cancelled_at": "2031-04-02T09:00:00Z"
+    });
+    let result = app.deliver_ticketed("EventCancelled", &cancelled).await;
+    assert!(result.is_ok());
+
+    assert_eq!(
+        statuses(app.reschedule_emails().await),
+        [["withdrawn"], ["withdrawn"]]
+    );
 }

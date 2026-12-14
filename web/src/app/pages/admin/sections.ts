@@ -44,9 +44,11 @@ export function activeSection(pathname: string): AdminSection | undefined {
 
 export function breadcrumbsFor(
   section: AdminSection | undefined,
+  page?: string,
 ): { label: string; to?: string }[] {
   if (!section || section.to === '/admin') {
     return [{ label: 'Admin' }];
   }
-  return [{ label: 'Admin', to: '/admin' }, { label: section.label }];
+  const trail = [{ label: 'Admin', to: '/admin' }, section];
+  return page ? [...trail, { label: page }] : trail;
 }
