@@ -9,6 +9,7 @@ const event = (name: string, month: number): TicketEvent => ({
   venue: 'Hall',
   starts_at: new Date(2030, month, 15, 19).toISOString(),
   ends_at: new Date(2030, month, 15, 21).toISOString(),
+  status: 'on_sale',
 });
 
 describe('result order', () => {

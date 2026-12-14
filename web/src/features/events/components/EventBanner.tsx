@@ -5,6 +5,7 @@ import { PageHeading } from '@/shared/ui/PageHeading';
 import type { TicketEvent } from '../api/events';
 import { hasEnded } from '../model/ended';
 import { CalendarButton } from './CalendarButton';
+import { EventStatusBadge } from './EventStatusBadge';
 import { PosterArt } from '@/shared/ui/PosterArt';
 import { ShareButton } from './ShareButton';
 
@@ -31,6 +32,11 @@ export function EventBanner({ event }: { event: TicketEvent }) {
           <DateBlock iso={event.starts_at} />
           <div className="flex min-w-0 flex-1 basis-56 flex-col gap-3">
             <PageHeading title={event.name} />
+            {event.status !== 'on_sale' && (
+              <div>
+                <EventStatusBadge event={event} />
+              </div>
+            )}
             <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
               <dt className="font-semibold">Venue</dt>
               <dd className="break-words">
@@ -47,7 +53,7 @@ export function EventBanner({ event }: { event: TicketEvent }) {
               <dd>{formatEventTime(event.ends_at)}</dd>
             </dl>
             <div className="flex flex-wrap gap-2">
-              {!hasEnded(event) && (
+              {!hasEnded(event) && event.status !== 'cancelled' && (
                 <CalendarButton event={event} variant="inverse" />
               )}
               <ShareButton event={event} variant="outlineInverse" />

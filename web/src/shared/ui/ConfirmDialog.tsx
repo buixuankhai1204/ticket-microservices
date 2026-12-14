@@ -9,6 +9,8 @@ interface ConfirmDialogProps {
   confirmLabel: string;
   dismissLabel: string;
   busy?: boolean;
+  confirmDisabled?: boolean;
+  children?: ReactNode;
   onConfirm: () => void;
   onDismiss: () => void;
 }
@@ -20,6 +22,8 @@ export function ConfirmDialog({
   confirmLabel,
   dismissLabel,
   busy = false,
+  confirmDisabled = false,
+  children,
   onConfirm,
   onDismiss,
 }: ConfirmDialogProps) {
@@ -46,7 +50,7 @@ export function ConfirmDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 bg-slate-900/50" />
         <Dialog.Content
-          className="fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-white p-5 shadow-xl"
+          className="fixed top-1/2 left-1/2 max-h-[calc(100vh-2rem)] overflow-y-auto w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-white p-5 shadow-xl"
           onOpenAutoFocus={() => {
             opener.current = document.activeElement;
           }}
@@ -56,13 +60,18 @@ export function ConfirmDialog({
           <Dialog.Description className="mt-2 text-sm text-slate-700">
             {description}
           </Dialog.Description>
+          {children}
           <div className="mt-5 flex flex-wrap justify-end gap-2">
             <Dialog.Close asChild>
               <Button variant="secondary" disabled={busy}>
                 {dismissLabel}
               </Button>
             </Dialog.Close>
-            <Button variant="danger" disabled={busy} onClick={onConfirm}>
+            <Button
+              variant="danger"
+              disabled={busy || confirmDisabled}
+              onClick={onConfirm}
+            >
               {confirmLabel}
             </Button>
           </div>

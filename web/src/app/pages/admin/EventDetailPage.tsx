@@ -1,17 +1,26 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router';
+import {
+  adminBookingsKey,
+  useBookingSummary,
+} from '@/features/booking-admin/api/adminBookings';
 import { useAdminEvent } from '@/features/event-admin/api/events';
 import { AdminStatusBadge } from '@/features/event-admin/components/AdminStatusBadge';
+import { CancelEventDialog } from '@/features/event-admin/components/CancelEventDialog';
 import { EventDetailsForm } from '@/features/event-admin/components/EventDetailsForm';
 import { EventHistory } from '@/features/event-admin/components/EventHistory';
 import { LifecycleActions } from '@/features/event-admin/components/LifecycleActions';
-import { allowedActions } from '@/features/event-admin/model/actions';
+import {
+  allowedActions,
+  canCancel,
+} from '@/features/event-admin/model/actions';
 import { eventsKey, isMissingEvent } from '@/features/events/api/events';
 import { hasEnded } from '@/features/events/model/ended';
 import { hasStatus } from '@/shared/api/errors';
 import { formatEventTime } from '@/shared/lib/dates';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { NoAccess } from '@/shared/ui/NoAccess';
+import { Notice } from '@/shared/ui/Notice';
 import { PageHeading } from '@/shared/ui/PageHeading';
 import { RefreshError } from '@/shared/ui/RefreshError';
 import { LoadingState } from '@/shared/ui/Skeleton';
@@ -23,6 +32,8 @@ export function EventDetailPage() {
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
   const { data: event, error, refetch } = useAdminEvent(eventId);
+  const cancelled = event?.status === 'cancelled';
+  const bookings = useBookingSummary(event?.id, { draining: cancelled });
 
   if (hasStatus(error, 403)) {
     return (
@@ -78,12 +89,34 @@ export function EventDetailPage() {
         <span className="break-words">{event.venue}</span>
       </div>
       {ended && <p className="text-sm">This event has ended.</p>}
-      <LifecycleActions
-        key={event.id}
-        eventId={event.id}
-        actions={allowedActions(event.status, ended)}
-        onChanged={refreshPublicEvents}
-      />
+      {cancelled && !!bookings.data?.open_bookings && (
+        <Notice tone="warning">
+          Cancelling bookings: {bookings.data.open_bookings} left
+        </Notice>
+      )}
+      <div className="flex flex-wrap items-start gap-2">
+        <LifecycleActions
+          key={event.id}
+          eventId={event.id}
+          actions={allowedActions(event.status, ended)}
+          onChanged={refreshPublicEvents}
+        />
+        <CancelEventDialog
+          key={`cancel-${event.id}`}
+          eventId={event.id}
+          eventName={event.name}
+          allowed={canCancel(event.status, ended)}
+          bookings={{
+            data: bookings.data?.by_status,
+            pending: bookings.isPending,
+          }}
+          onAsk={() => void bookings.refetch()}
+          onChanged={() => {
+            refreshPublicEvents();
+            void client.invalidateQueries({ queryKey: adminBookingsKey });
+          }}
+        />
+      </div>
       <Tabs
         key={`tabs-${event.id}`}
         label="Event sections"

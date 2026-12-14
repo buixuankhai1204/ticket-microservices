@@ -9,6 +9,9 @@ const failureReasons: Record<string, string> = {
   confirm_failed: 'The booking could not be confirmed.',
   hold_expired: 'Your seat hold ran out before the booking was confirmed.',
   user_cancelled: 'You cancelled this booking.',
+  event_cancelled: 'The event was cancelled, so this booking was too.',
+  sales_paused: 'Ticket sales for this event are paused.',
+  admin_cancelled: 'The organiser cancelled this booking.',
 };
 
 export function describeFailure(reason: string | null | undefined): string {
@@ -18,8 +21,15 @@ export function describeFailure(reason: string | null | undefined): string {
   return failureReasons[reason] ?? `The booking was cancelled (${reason}).`;
 }
 
+function isCancelledEvent(error: unknown): boolean {
+  return error instanceof ApiError && error.message === 'event cancelled';
+}
+
 export function describeBookingError(error: unknown): string {
   if (hasStatus(error, 409)) {
+    if (isCancelledEvent(error)) {
+      return 'This event has been cancelled, so it can no longer be booked.';
+    }
     return 'You can hold at most 10 seats for one event, counting your earlier bookings.';
   }
   return describeError(error);
@@ -28,6 +38,9 @@ export function describeBookingError(error: unknown): string {
 export function describeConfirmError(error: unknown): string {
   if (error instanceof ApiError && error.message === 'discount pending') {
     return 'Your stars are still being applied. Confirm once they are applied, or remove them.';
+  }
+  if (hasStatus(error, 409) && isCancelledEvent(error)) {
+    return 'This event has been cancelled, so this booking cannot be confirmed.';
   }
   return hasStatus(error, 409)
     ? 'This booking can no longer be confirmed.'

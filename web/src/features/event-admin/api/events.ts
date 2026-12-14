@@ -185,3 +185,11 @@ export function changeEventStatus(eventId: string, action: LifecycleAction) {
     schema: z.object({ status: z.string() }),
   });
 }
+
+export function cancelEvent(eventId: string, reason: string) {
+  return request(`/admin/events/${encodeURIComponent(eventId)}/cancel`, {
+    method: 'POST',
+    body: { reason },
+    schema: z.object({ status: z.string() }),
+  });
+}

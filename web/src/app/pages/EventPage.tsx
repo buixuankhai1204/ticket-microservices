@@ -1,6 +1,10 @@
 import { useParams } from 'react-router';
 import { EventMenu } from '@/features/addons/components/EventMenu';
-import { isMissingEvent, useEvent } from '@/features/events/api/events';
+import {
+  isMissingEvent,
+  useEvent,
+  type TicketEvent,
+} from '@/features/events/api/events';
 import { EventAbout } from '@/features/events/components/EventAbout';
 import { EventBanner } from '@/features/events/components/EventBanner';
 import { MoreAtVenue } from '@/features/events/components/MoreAtVenue';
@@ -11,6 +15,19 @@ import { Notice } from '@/shared/ui/Notice';
 import { LoadingState } from '@/shared/ui/Skeleton';
 import { EventSeats } from './event/EventSeats';
 import { NotFoundPage } from './NotFoundPage';
+
+function whyNotBookable(event: TicketEvent): string | null {
+  if (event.status === 'cancelled') {
+    return 'This event has been cancelled, so it cannot be booked.';
+  }
+  if (hasEnded(event)) {
+    return 'This event has ended, so it can no longer be booked.';
+  }
+  if (event.status === 'paused') {
+    return 'Ticket sales are paused, so this event cannot be booked right now.';
+  }
+  return null;
+}
 
 export function EventPage() {
   const { eventId = '' } = useParams();
@@ -27,12 +44,19 @@ export function EventPage() {
     );
   }
 
+  const notBookable = whyNotBookable(event);
+
   return (
     <div className="flex flex-col gap-6">
       <EventBanner event={event} />
-      {hasEnded(event) ? (
+      {notBookable ? (
         <Notice tone="warning">
-          This event has ended, so it can no longer be booked.
+          <p>{notBookable}</p>
+          {event.status === 'cancelled' && event.cancel_reason && (
+            <p className="mt-1 break-words whitespace-pre-wrap">
+              Reason: {event.cancel_reason}
+            </p>
+          )}
         </Notice>
       ) : (
         <>
