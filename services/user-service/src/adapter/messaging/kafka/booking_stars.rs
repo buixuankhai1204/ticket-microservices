@@ -139,7 +139,7 @@ fn is_retryable_sqlstate(code: &str) -> bool {
     )
 }
 
-fn classify(error: UserError) -> HandlerError {
+pub(super) fn classify(error: UserError) -> HandlerError {
     match error {
         UserError::Repository {
             message,

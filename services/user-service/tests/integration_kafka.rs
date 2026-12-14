@@ -9,8 +9,16 @@ use common::kafka::{
     set_max_message_bytes, unique, Record,
 };
 use serde::Deserialize;
+use serde_json::json;
 use tokio_util::sync::CancellationToken;
-use user_service::adapter::messaging::kafka::{HandlerError, Parsed, SagaConsumer, SagaHandler};
+use user_service::adapter::messaging::kafka::{
+    EventEventsHandler, HandlerError, Parsed, SagaConsumer, SagaHandler, EVENT_EVENTS_GROUP,
+};
+use user_service::adapter::repository::email_notification_postgres::PostgresEmailNotificationRepository;
+use user_service::adapter::repository::membership_postgres::PostgresMembershipRepository;
+use user_service::platform::port::PgTransactor;
+use user_service::usecase::{QueueRescheduleEmailsUseCase, WithdrawRescheduleEmailsUseCase};
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Deserialize)]
 struct Probe {
@@ -305,4 +313,95 @@ async fn shutting_down_during_a_retry_backoff_stops_at_once_and_leaves_the_messa
             .await
             .is_empty()
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Docker (or TEST_KAFKA_BROKERS)"]
+async fn unusable_event_messages_are_dead_lettered_and_the_next_cancellation_is_applied() {
+    let brokers = kafka_brokers();
+    let topic = unique("it.event.events");
+    let dlq = format!("{topic}.dlq");
+    create_topic(brokers, &topic, None).await;
+    create_topic(brokers, &dlq, None).await;
+    let db = common::new_database().await;
+    let transactor = Arc::new(PgTransactor::new(db.pool.clone()));
+    let memberships = Arc::new(PostgresMembershipRepository::new());
+    let emails = Arc::new(PostgresEmailNotificationRepository::new());
+    let handler = EventEventsHandler::new(
+        Arc::new(QueueRescheduleEmailsUseCase::new(
+            transactor.clone(),
+            memberships.clone(),
+            emails.clone(),
+        )),
+        Arc::new(WithdrawRescheduleEmailsUseCase::new(
+            transactor,
+            memberships,
+            emails,
+        )),
+    );
+    let shutdown = CancellationToken::new();
+    let consumer = SagaConsumer::new(brokers, &topic, 3, handler).expect("create consumer");
+    let join = tokio::spawn(consumer.run(shutdown.clone()));
+    let event_id = Uuid::new_v4();
+    let cancelled = json!({
+        "event_id": event_id,
+        "ticketed_event_id": Uuid::new_v4(),
+        "reason": "The venue is flooded",
+        "cancelled_at": "2031-04-02T09:00:00Z"
+    })
+    .to_string();
+    let nameless = json!({
+        "event_id": Uuid::new_v4(),
+        "ticketed_event_id": Uuid::new_v4(),
+        "name": "",
+        "venue": "Hall",
+        "old_starts_at": "2031-05-01T19:00:00Z",
+        "old_ends_at": "2031-05-01T22:00:00Z",
+        "new_starts_at": "2031-06-02T20:15:00Z",
+        "new_ends_at": "2031-06-02T23:00:00Z",
+        "rescheduled_at": "2031-04-01T09:00:00Z"
+    })
+    .to_string();
+    let rescheduled = [("event_type", "EventRescheduled")];
+    for (key, payload, headers) in [
+        ("poison", "{not json", &rescheduled[..]),
+        ("untyped", cancelled.as_str(), &[]),
+        ("nameless", nameless.as_str(), &rescheduled[..]),
+        (
+            "good",
+            cancelled.as_str(),
+            &[("event_type", "EventCancelled")],
+        ),
+    ] {
+        produce(brokers, &topic, key, Some(payload.as_bytes()), headers).await;
+    }
+
+    eventually(Duration::from_secs(60), "four commits", || async {
+        (committed_offset(brokers, EVENT_EVENTS_GROUP, &topic).await == 4).then_some(())
+    })
+    .await;
+
+    let dead = read_all(brokers, &dlq).await;
+    let reasons: Vec<(&[u8], &str)> = dead
+        .iter()
+        .map(|record| {
+            let reason = record.header("x-dlq-reason").unwrap();
+            (record.key.as_slice(), reason.split(':').next().unwrap())
+        })
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            (&b"poison"[..], "parse"),
+            (&b"untyped"[..], "parse"),
+            (&b"nameless"[..], "permanent"),
+        ]
+    );
+    let applied: Vec<Uuid> = sqlx::query_scalar("SELECT event_id FROM processed_events")
+        .fetch_all(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(applied, [event_id]);
+    shutdown.cancel();
+    let _ = join.await;
 }

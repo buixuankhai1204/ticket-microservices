@@ -20,8 +20,11 @@ this also holds on port 8081.
 ## Kafka
 
 The service consumes `booking.events` in group `user-service-booking-events` (`BookingConfirmed` earns
-stars, `BookingCancelled` revokes them). `KAFKA_BROKERS` is required; `KAFKA_BOOKING_EVENTS_TOPIC`
-defaults to `booking.events` and `KAFKA_CONSUMER_MAX_ATTEMPTS` to `20`.
+stars, `BookingCancelled` revokes them) and `event.events` in group `user-service-event-events`
+(`EventRescheduled` queues emails to ticket holders, `EventCancelled` withdraws the pending ones; see
+`docs/sagas/event-reschedule-emails.md`). `KAFKA_BROKERS` is required; `KAFKA_BOOKING_EVENTS_TOPIC`
+defaults to `booking.events`, `KAFKA_EVENT_EVENTS_TOPIC` to `event.events` and
+`KAFKA_CONSUMER_MAX_ATTEMPTS` to `20`.
 
 ## Testing
 

@@ -7,7 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Four services exist besides `product-service`: `user-service` (Rust/axum — register, login, profile, list; publishes
 `UserCreated` + `UserLoggedIn` through the outbox; consumes `booking.events` in group `user-service-booking-events` to
 earn and revoke membership stars and to decide star redemptions, answering `StarsRedeemed` / `StarRedemptionRejected` on
-`membership.events` through the outbox; sends queued `email_notifications` through a `Mailer` port from a dispatcher loop
+`membership.events` through the outbox; consumes `event.events` in group `user-service-event-events` to queue an email to
+each ticket holder of a rescheduled event and withdraw pending ones on a newer reschedule or a cancel; sends queued `email_notifications` through a `Mailer` port from a dispatcher loop
 that claims up to `EMAIL_DISPATCH_BATCH` (20) due emails every `EMAIL_DISPATCH_INTERVAL` (30 s) under an
 `EMAIL_CLAIM_LEASE_SECS` (600) lease, sends each outside any transaction, retries transient failures with backoff and
 gives up after 10 attempts; with no SMTP configured the log-only mailer logs the id and kind and marks the email
@@ -383,6 +384,11 @@ once; the request id is the event id, and a request that arrives after its withd
 nothing. The user-service consumer's one group handles four `booking.events` types, so the per-booking order of the
 partition holds. booking-service consumes the two answers in groups `booking-service-StarsRedeemed` and
 `booking-service-StarRedemptionRejected` (`KAFKA_MEMBERSHIP_EVENTS_TOPIC`) and applies or rejects the discount.
+
+The event-reschedule emails (`docs/sagas/event-reschedule-emails.md`): `user-service` consumes `EventRescheduled` and
+`EventCancelled` from `event.events` (`KAFKA_EVENT_EVENTS_TOPIC`, one group, `user-service-event-events`) and queues or
+withdraws rows in `email_notifications`; it shares a per-event advisory lock with earning and revoking stars. The
+event-service producers are not built yet, and replaying a dead-lettered reschedule is not ordered against later ones.
 
 The seat-reservation saga (`docs/sagas/seat-reservation.md`): `booking-service` publishes
 `BookingRequested` → `event-service` reserves the seat and publishes
