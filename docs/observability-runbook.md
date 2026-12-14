@@ -391,7 +391,8 @@ cancelled them.
    `SELECT id, status, created_at, hold_expires_at FROM bookings WHERE (status='pending' AND created_at < now() - interval '120 seconds') OR (status='held' AND hold_expires_at < now())`.
 2. Is the reaper alive: `docker compose logs booking-service | grep -E 'reaper (started|tick)|cancelled stale'`.
 3. If the reaper is alive and the rows stay pending, the cancel path is failing too: look for
-   `ERROR` lines from it.
+   `ERROR` lines from it. For `booking reaper phase error` lines, follow *Repeating booking reaper
+   errors* below.
 4. Either way, bisect one booking through the saga (section 5) to find the hop that never
    happened.
 
@@ -411,8 +412,7 @@ reaching closed events. A gauge that is falling, however slowly, does not page.
    `claimed row`, `unreadable booking` or `quarantine`), the booking id when one is known, and the
    error. Each tick's `booking reaper tick` line counts the cancelled and the quarantined bookings. The counter
    `booking_reaper_errors_total{phase,error_class}` counts the same failures.
-3. If `booking reaper phase error` lines name the `closed` phase, follow *Reaper errors in the
-   closed-event phase* below.
+3. If `booking reaper phase error` lines repeat, follow *Repeating booking reaper errors* below.
 4. Pending bookings that are quarantined are skipped by every later tick, so one row that cannot be cancelled or
    read cannot hold back the drain. The reaper quarantines a booking when Postgres reports an error
    code outside the transient set, or the row cannot be decoded. The transient set is `40001`,
@@ -439,21 +439,28 @@ reaching closed events. A gauge that is falling, however slowly, does not page.
 6. If the closure itself has not reached booking-service, no booking is claimed yet: check the lag
    of `booking-service-EventCancelled` and `event.events.dlq` (section 6, "Consumer lag not draining").
 
-### Reaper errors in the closed-event phase (page)
+### Repeating booking reaper errors (page)
 
-`booking_reaper_errors_total{phase="closed"}` has kept rising for 10 minutes: the reaper cannot
-cancel or load a booking of a cancelled event, or cannot open or claim in that phase. It retries on
-every tick. A held or confirmed booking is never quarantined, so one that keeps failing takes one
-claim slot each time. A pending booking with a permanent database error is quarantined instead (step 4
-of the drain playbook above). The rest of the drain continues around it. Operator action is needed.
+`booking_reaper_errors_total` has kept rising for 10 minutes in one phase. The `stale` phase times
+out pending bookings and expires seat holds. The `closed` phase cancels the bookings of cancelled
+events. The reaper cannot cancel or load a booking, or cannot open or claim in that phase, and it
+retries on every tick. A held or confirmed booking is never quarantined, so one that keeps failing
+takes one claim slot each time. In the `stale` phase, 80 expired holds that keep failing fill its
+share of the 100 claims per tick: healthy expired holds behind them then get only the claims the
+`closed` phase leaves unused, and from 100 failing holds they never expire. Failing rows in the
+`closed` phase can hold back the drain in the same way. A pending booking with a permanent database error is
+quarantined instead (step 4 of the drain playbook above). Operator action is needed.
 
 1. Read the errors: `docker compose logs booking-service | grep 'booking reaper phase error'`.
 2. For `stuck booking`, `claimed row` and `unreadable booking` lines, take the `booking_id` and
    repair the cause on that row (a bad value, a trigger, a lock). The next tick takes a held or
-   confirmed booking again. A quarantined pending booking also needs its flag cleared.
-3. `transaction` and `claim` lines without a `booking_id` point at the database itself: check
+   confirmed booking again. A quarantined pending booking also needs its flag cleared. Do not set
+   the status by hand: that publishes no `BookingCancelled`, so the seats stay held.
+3. In the `stale` phase, list the holds that are waiting:
+   `SELECT id, event_id, hold_expires_at FROM bookings WHERE status = 'held' AND hold_expires_at < now() ORDER BY hold_expires_at`.
+4. `transaction` and `claim` lines without a `booking_id` point at the database itself: check
    `booking-service` readiness and Postgres.
-4. Confirm the counter stops rising. The alert resolves after 5 minutes without a new error.
+5. Confirm the counter stops rising. The alert resolves after 5 minutes without a new error.
 
 ### Seat holds stuck (page)
 
@@ -547,7 +554,7 @@ What is accurate to say:
   not just CPU or errors. Three watch the asynchronous path that HTTP metrics cannot see (new dead
   letters, consumer lag, Debezium connector health). Two watch the HTTP routes (5xx and p95
   latency on the booking and login routes). One watches database pool saturation. One watches the
-  booking reaper's errors in the closed-event phase, a booking of a cancelled event that it cannot
+  booking reaper's errors that keep coming back, a booking that it cannot
   cancel or load.
 - Every request has an id from the gateway through each service's JSON access log, and every
   consumed message is logged with its `event_id` and `aggregate_id`.

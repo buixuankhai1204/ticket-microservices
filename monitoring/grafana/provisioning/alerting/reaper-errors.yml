@@ -7,7 +7,7 @@ groups:
     interval: 1m
     rules:
       - uid: reaper-closed-phase-errors
-        title: Reaper errors in the closed-event phase
+        title: Repeating booking reaper errors
         condition: C
         for: 10m
         noDataState: OK
@@ -16,14 +16,15 @@ groups:
         labels:
           severity: page
         annotations:
-          summary: "{{ $values.B }} booking reaper error(s) in the closed-event phase in the last 5 minutes: operator action is needed"
+          summary: "{{ $values.B }} booking reaper error(s) in the {{ $labels.phase }} phase in the last 5 minutes: operator action is needed"
           description: >-
-            The reaper cannot cancel or load a booking of a cancelled event, and has kept
-            failing for 10 minutes. It retries every tick and a failing booking takes one
-            claim slot each time. Find its booking_id in the booking-service
-            "booking reaper phase error" log lines, repair the cause (a bad row, a trigger
-            or a lock), then confirm the counter stops rising. See the runbook section
-            "Reaper errors in the closed-event phase".
+            The reaper has kept failing for 10 minutes in one phase. The stale phase times out
+            pending bookings and expires seat holds, the closed phase cancels the bookings of
+            cancelled events. It retries every tick and a failing held or confirmed booking takes
+            one claim slot each time, so enough of them stop healthy ones from being reached.
+            Find the booking_id in the booking-service "booking reaper phase error" log lines,
+            repair the cause (a bad row, a trigger or a lock), then confirm the counter stops
+            rising. See the runbook section "Repeating booking reaper errors".
         data:
           - refId: A
             relativeTimeRange:
@@ -35,7 +36,7 @@ groups:
               datasource:
                 type: prometheus
                 uid: prometheus
-              expr: 'sum(increase(booking_reaper_errors_total{phase="closed"}[5m]))'
+              expr: 'sum by (phase) (increase(booking_reaper_errors_total{phase=~"stale|closed"}[5m]))'
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
