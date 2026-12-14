@@ -687,6 +687,10 @@ Consumers of `EventCancelled`: `booking-service-EventCancelled` (closures and th
      cannot serve the holder lookup.
    - No retention job: `sent`, `skipped` and `withdrawn` rows stay; purging them is a follow-up.
    - The payload carries only the event's name, venue and dates; the address is read at send time.
+   - `event_reschedule_notices (ticketed_event_id UUID PK, source_event_id UUID NOT NULL, payload JSONB NOT NULL,
+     recorded_at TIMESTAMPTZ NOT NULL DEFAULT now())`, one row per ticketed event holding its latest
+     reschedule notice, so a holder confirmed after the reschedule can be queued it (D13). The reschedule
+     upserts it and a cancel deletes it, both under the event lock. Additive (expand), no backfill.
 4. No backfill: existing events are `on_sale` by default; existing bookings have no admin fields.
 5. No backfill for user-service either: only reschedules after T18 queue emails.
 6. No contract step in this epic.
