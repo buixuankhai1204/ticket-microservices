@@ -15,7 +15,7 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 | T7 | Add event closures and the admin booking columns | booking-service | migration | — | 1 | S | migration-reviewer | #434 |
 | T8 | Record cancelled events from EventCancelled | booking-service | consumer | T7 | 2 | M | saga-consistency-reviewer, security-reviewer | #435 |
 | T9 | Cancel the open bookings of a cancelled event | booking-service | job | T8 | 3 | M | migration-reviewer, concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer, scalability-reviewer | #436 |
-| T9b | Quarantine pending bookings the reaper cannot cancel, with rolling-deploy safety | booking-service | job | T9 | 3 | S | migration-reviewer, concurrency-reviewer, scalability-reviewer | TBD |
+| T9b | Quarantine pending bookings the reaper cannot cancel, with rolling-deploy safety | booking-service | job | T9 | 3 | S | migration-reviewer, concurrency-reviewer, scalability-reviewer | #480 |
 | T10 | Add the admin booking read API | booking-service | endpoint | T7 | 2 | M | security-reviewer, api-contract-reviewer, scalability-reviewer | #437 |
 | T11 | Cancel bookings for customers and check them in | booking-service | endpoint | T9, T10 | 4 | M | concurrency-reviewer, saga-consistency-reviewer, security-reviewer, api-contract-reviewer | #438 |
 | T12a | Build the admin console shell | web | web | T4 | 4 | M | security-reviewer | #439 |
