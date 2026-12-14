@@ -23,7 +23,7 @@ macro_rules! booking_columns {
         "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, \
          subtotal_minor, discount_request_id, discount_status, discount_stars, \
          discount_percent, discount_minor, discount_reason, cancelled_by, cancel_note, \
-         checked_in_at, checked_in_by, created_at, updated_at \
+         checked_in_at, checked_in_by, created_at, updated_at, reap_quarantined_at \
          FROM bookings "
     };
 }
@@ -34,15 +34,24 @@ macro_rules! select_bookings {
     };
 }
 
-fn decode_claimed(row: Option<BookingRow>) -> Result<Option<Booking>, BookingError> {
-    row.map(|row| {
-        let booking_id = row.id;
-        Booking::try_from(row).map_err(|err| BookingError::UnreadableBooking {
-            booking_id,
-            reason: err.to_string(),
-        })
+async fn load_claimed(conn: &mut PgConnection, id: Uuid) -> Result<Booking, BookingError> {
+    let row = sqlx::query_as::<_, BookingRow>(select_bookings!("WHERE id = $1"))
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|err| match err {
+            sqlx::Error::ColumnDecode { .. } | sqlx::Error::Decode(_) => {
+                BookingError::UnreadableBooking {
+                    booking_id: id,
+                    reason: err.to_string(),
+                }
+            }
+            other => database_error(other),
+        })?;
+    Booking::try_from(row).map_err(|err| BookingError::UnreadableBooking {
+        booking_id: id,
+        reason: err.to_string(),
     })
-    .transpose()
 }
 
 fn event_closure_lock_key(event_id: Uuid) -> String {
@@ -71,6 +80,7 @@ struct BookingRow {
     checked_in_by: Option<Uuid>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+    reap_quarantined_at: Option<DateTime<Utc>>,
 }
 
 impl BookingRow {
@@ -98,7 +108,8 @@ impl TryFrom<BookingRow> for Booking {
 
     fn try_from(mut row: BookingRow) -> Result<Self, Self::Error> {
         let discount = row.discount()?;
-        Ok(Booking::from_persisted(
+        let reap_quarantined = row.reap_quarantined_at.is_some();
+        let mut booking = Booking::from_persisted(
             row.id,
             row.user_id,
             row.event_id,
@@ -116,7 +127,9 @@ impl TryFrom<BookingRow> for Booking {
             },
             row.created_at,
             row.updated_at,
-        ))
+        );
+        booking.reap_quarantined = reap_quarantined;
+        Ok(booking)
     }
 }
 
@@ -272,8 +285,11 @@ impl BookingRepository for PostgresBookingRepository {
         excluded: &[Uuid],
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
-        let row = sqlx::query_as::<_, BookingRow>(
-            select_bookings!("WHERE status = 'pending' AND created_at < now() - make_interval(secs => $1) AND reap_quarantined_at IS NULL AND id <> ALL($2) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1"),
+        let id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM bookings WHERE status = 'pending' AND reap_quarantined_at IS NULL \
+             AND created_at < now() - make_interval(secs => $1) AND id <> ALL($2) \
+             AND NOT EXISTS (SELECT 1 FROM event_closures c WHERE c.event_id = bookings.event_id) \
+             ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1",
         )
         .bind(older_than_secs as f64)
         .bind(excluded.to_vec())
@@ -281,7 +297,10 @@ impl BookingRepository for PostgresBookingRepository {
         .await
         .map_err(database_error)?;
 
-        decode_claimed(row)
+        match id {
+            Some(id) => load_claimed(conn, id).await.map(Some),
+            None => Ok(None),
+        }
     }
 
     async fn claim_oldest_expired_hold(
@@ -291,8 +310,11 @@ impl BookingRepository for PostgresBookingRepository {
         excluded: &[Uuid],
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
-        let row = sqlx::query_as::<_, BookingRow>(
-            select_bookings!("WHERE status = 'held' AND reap_quarantined_at IS NULL AND hold_expires_at <= $1 AND id <> ALL($2) ORDER BY hold_expires_at FOR UPDATE SKIP LOCKED LIMIT 1"),
+        let id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM bookings WHERE status = 'held' AND reap_quarantined_at IS NULL \
+             AND hold_expires_at <= $1 AND id <> ALL($2) \
+             AND NOT EXISTS (SELECT 1 FROM event_closures c WHERE c.event_id = bookings.event_id) \
+             ORDER BY hold_expires_at FOR UPDATE SKIP LOCKED LIMIT 1",
         )
         .bind(now)
         .bind(excluded.to_vec())
@@ -300,7 +322,10 @@ impl BookingRepository for PostgresBookingRepository {
         .await
         .map_err(database_error)?;
 
-        decode_claimed(row)
+        match id {
+            Some(id) => load_claimed(conn, id).await.map(Some),
+            None => Ok(None),
+        }
     }
 
     async fn count_oversold_seats(&self, tx: &mut Tx) -> Result<i64, BookingError> {
@@ -592,19 +617,22 @@ impl BookingRepository for PostgresBookingRepository {
         excluded: &[Uuid],
     ) -> Result<Option<Booking>, BookingError> {
         let conn = tx.conn();
-        let row = sqlx::query_as::<_, BookingRow>(select_bookings!(
-            "JOIN event_closures USING (event_id) \
-             WHERE status IN ('pending', 'held', 'confirmed') AND reap_quarantined_at IS NULL \
+        let id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT bookings.id FROM bookings JOIN event_closures USING (event_id) \
+             WHERE bookings.status IN ('pending', 'held', 'confirmed') AND bookings.reap_quarantined_at IS NULL \
              AND bookings.id <> ALL($1) \
-             ORDER BY created_at, id \
-             FOR UPDATE OF bookings SKIP LOCKED LIMIT 1"
-        ))
+             ORDER BY bookings.created_at, bookings.id \
+             FOR UPDATE OF bookings SKIP LOCKED LIMIT 1",
+        )
         .bind(excluded.to_vec())
         .fetch_optional(&mut *conn)
         .await
         .map_err(database_error)?;
 
-        decode_claimed(row)
+        match id {
+            Some(id) => load_claimed(conn, id).await.map(Some),
+            None => Ok(None),
+        }
     }
 
     async fn quarantine_booking(&self, tx: &mut Tx, booking_id: Uuid) -> Result<(), BookingError> {

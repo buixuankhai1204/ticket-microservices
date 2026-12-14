@@ -1539,9 +1539,9 @@ async fn a_stale_booking_that_cannot_be_updated_does_not_hold_back_a_cancelled_e
     svc.backdate(&poison).await;
     sqlx::raw_sql(&format!(
         "CREATE FUNCTION refuse_update() RETURNS trigger LANGUAGE plpgsql AS $$ \
-         BEGIN RAISE EXCEPTION 'poisoned booking'; END $$; \
+         BEGIN RAISE EXCEPTION 'poisoned booking' USING ERRCODE = '23514'; END $$; \
          CREATE TRIGGER refuse_poisoned_update BEFORE UPDATE ON bookings FOR EACH ROW \
-         WHEN (OLD.id = '{}'::uuid) EXECUTE FUNCTION refuse_update();",
+         WHEN (OLD.id = '{}'::uuid AND NEW.status = 'cancelled') EXECUTE FUNCTION refuse_update();",
         id_of(&poison)
     ))
     .execute(&svc.db.pool)
@@ -1580,6 +1580,13 @@ async fn a_stale_booking_that_cannot_be_updated_does_not_hold_back_a_cancelled_e
         );
     }
     assert_eq!(svc.status_of(&token, &poison).await["status"], "pending");
+    let quarantined: bool =
+        sqlx::query_scalar("SELECT reap_quarantined_at IS NOT NULL FROM bookings WHERE id = $1")
+            .bind(id_of(&poison).parse::<Uuid>().unwrap())
+            .fetch_one(&svc.db.pool)
+            .await
+            .unwrap();
+    assert!(quarantined);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1601,7 +1608,7 @@ async fn a_booking_that_cannot_be_cancelled_is_quarantined_and_the_rest_of_its_e
     let stuck: Uuid = id_of(&open[0]).parse().unwrap();
     sqlx::raw_sql(&format!(
         "CREATE FUNCTION refuse_cancel() RETURNS trigger LANGUAGE plpgsql AS $$ \
-         BEGIN RAISE EXCEPTION 'cannot cancel'; END $$; \
+         BEGIN RAISE EXCEPTION 'cannot cancel' USING ERRCODE = '23514'; END $$; \
          CREATE TRIGGER refuse_cancel BEFORE UPDATE ON bookings FOR EACH ROW \
          WHEN (OLD.id = '{stuck}'::uuid AND NEW.status = 'cancelled') \
          EXECUTE FUNCTION refuse_cancel();"
@@ -1640,4 +1647,93 @@ async fn a_booking_that_cannot_be_cancelled_is_quarantined_and_the_rest_of_its_e
             (&json!("cancelled"), &json!("event_cancelled"))
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_stale_pending_booking_of_a_cancelled_event_ends_with_event_cancelled_not_a_timeout() {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let event = Uuid::new_v4();
+    let (status, stale) = svc
+        .api
+        .create_booking(&token, event, &[Uuid::new_v4()])
+        .await;
+    assert_eq!(status, 202);
+    svc.backdate(&stale).await;
+    let closure = json!({
+        "event_id": Uuid::new_v4(),
+        "ticketed_event_id": event,
+        "reason": "venue flooded",
+        "cancelled_at": chrono::Utc::now(),
+    });
+    assert_eq!(
+        svc.deliver_json("EventCancelled", &closure).await,
+        Outcome::Applied
+    );
+
+    let reaped = svc.app.reaper.reap_tick().await.reaped;
+
+    assert_eq!(reaped, 1);
+    let cancelled = svc.status_of(&token, &stale).await;
+    assert_eq!(
+        (&cancelled["status"], &cancelled["failure_reason"]),
+        (&json!("cancelled"), &json!("event_cancelled"))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_reaper_whose_connection_drops_before_commit_leaves_the_booking_for_the_next_tick() {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let event = Uuid::new_v4();
+    let (status, booking) = svc
+        .api
+        .create_booking(&token, event, &[Uuid::new_v4()])
+        .await;
+    assert_eq!(status, 202);
+    let booking_id: Uuid = id_of(&booking).parse().unwrap();
+    let closure = json!({
+        "event_id": Uuid::new_v4(),
+        "ticketed_event_id": event,
+        "reason": "venue flooded",
+        "cancelled_at": chrono::Utc::now(),
+    });
+    assert_eq!(
+        svc.deliver_json("EventCancelled", &closure).await,
+        Outcome::Applied
+    );
+    sqlx::raw_sql(
+        "CREATE SEQUENCE drop_before_commit; \
+         CREATE FUNCTION drop_reaper_before_commit() RETURNS trigger LANGUAGE plpgsql AS $$ \
+         BEGIN \
+           IF nextval('drop_before_commit') = 1 THEN PERFORM pg_terminate_backend(pg_backend_pid()); END IF; \
+           RETURN NULL; \
+         END $$; \
+         CREATE CONSTRAINT TRIGGER drop_before_commit AFTER UPDATE ON bookings \
+         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.status = 'cancelled') \
+         EXECUTE FUNCTION drop_reaper_before_commit();",
+    )
+    .execute(&svc.db.pool)
+    .await
+    .unwrap();
+
+    let first = svc.app.reaper.reap_tick().await;
+    let second = svc.app.reaper.reap_tick().await;
+
+    assert_eq!((first.reaped, first.quarantined), (0, 0));
+    assert_eq!((second.reaped, second.quarantined), (1, 0));
+    let quarantined: bool =
+        sqlx::query_scalar("SELECT reap_quarantined_at IS NOT NULL FROM bookings WHERE id = $1")
+            .bind(booking_id)
+            .fetch_one(&svc.db.pool)
+            .await
+            .unwrap();
+    assert!(!quarantined);
+    let cancelled = svc.status_of(&token, &booking).await;
+    assert_eq!(
+        (&cancelled["status"], &cancelled["failure_reason"]),
+        (&json!("cancelled"), &json!("event_cancelled"))
+    );
 }

@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::domain::{
-    Booking, BookingCancelled, BookingError, DomainEvent, REASON_EVENT_CANCELLED,
+    Booking, BookingCancelled, BookingError, BookingStatus, DomainEvent, REASON_EVENT_CANCELLED,
     REASON_HOLD_EXPIRED, REASON_RESERVATION_TIMEOUT,
 };
 use crate::platform::port::{BookingRepository, Transactor, Tx};
@@ -68,20 +68,26 @@ impl ReapPendingBookingsUseCase {
     }
 
     pub async fn reap_tick(&self) -> TickOutcome {
+        self.reap_tick_until(&CancellationToken::new()).await
+    }
+
+    async fn reap_tick_until(&self, shutdown: &CancellationToken) -> TickOutcome {
         let mut tick = Tick::default();
 
         let stale_budget = self.max_per_tick.saturating_sub(self.closed_event_slots);
-        self.reap_up_to(Claim::StaleOrExpired, stale_budget, &mut tick)
+        self.reap_up_to(Claim::StaleOrExpired, stale_budget, shutdown, &mut tick)
             .await;
         self.reap_up_to(
             Claim::OpenOfClosedEvent,
             self.max_per_tick - tick.claimed,
+            shutdown,
             &mut tick,
         )
         .await;
         self.reap_up_to(
             Claim::StaleOrExpired,
             self.max_per_tick - tick.claimed,
+            shutdown,
             &mut tick,
         )
         .await;
@@ -92,10 +98,16 @@ impl ReapPendingBookingsUseCase {
         }
     }
 
-    async fn reap_up_to(&self, claim: Claim, budget: usize, tick: &mut Tick) {
+    async fn reap_up_to(
+        &self,
+        claim: Claim,
+        budget: usize,
+        shutdown: &CancellationToken,
+        tick: &mut Tick,
+    ) {
         let mut claimed = 0;
 
-        while claimed < budget {
+        while claimed < budget && !shutdown.is_cancelled() {
             let mut tx = match self.transactor.begin().await {
                 Ok(tx) => tx,
                 Err(err) => return report_phase_error(claim, "transaction", &err),
@@ -111,8 +123,17 @@ impl ReapPendingBookingsUseCase {
                     let booking_id = *booking_id;
                     claimed += 1;
                     tick.claimed += 1;
-                    self.set_aside(claim, tick, booking_id, "unreadable booking", &err)
-                        .await;
+                    if let Err(quarantine_err) = self
+                        .set_aside(claim, tick, booking_id, "unreadable booking", &err)
+                        .await
+                    {
+                        return report_failure(
+                            claim,
+                            "quarantine",
+                            Some(booking_id),
+                            &quarantine_err,
+                        );
+                    }
                     continue;
                 }
             };
@@ -127,17 +148,79 @@ impl ReapPendingBookingsUseCase {
             tick.claimed += 1;
 
             let id = booking.id;
-            match self.cancel(&mut tx, &booking, reason).await {
+            let settled = match self.cancel(&mut tx, &booking, reason).await {
                 Ok(()) => match tx.commit().await {
-                    Ok(()) => tick.reaped += 1,
-                    Err(err) => self.set_aside(claim, tick, id, "transaction", &err).await,
+                    Ok(()) => {
+                        tick.reaped += 1;
+                        Ok(())
+                    }
+                    Err(err) => {
+                        self.settle_commit(claim, tick, &booking, reason, &err)
+                            .await
+                    }
                 },
                 Err(err) => {
                     drop(tx);
-                    self.set_aside(claim, tick, id, "stuck booking", &err).await;
+                    self.fail_row(claim, tick, id, "stuck booking", &err).await
                 }
+            };
+            if let Err(quarantine_err) = settled {
+                return report_failure(claim, "quarantine", Some(id), &quarantine_err);
             }
         }
+    }
+
+    async fn fail_row(
+        &self,
+        claim: Claim,
+        tick: &mut Tick,
+        booking_id: Uuid,
+        error_class: &'static str,
+        err: &BookingError,
+    ) -> Result<(), BookingError> {
+        if is_deterministic(err) {
+            return self
+                .set_aside(claim, tick, booking_id, error_class, err)
+                .await;
+        }
+        skip_booking(claim, tick, booking_id, error_class, err);
+        Ok(())
+    }
+
+    async fn settle_commit(
+        &self,
+        claim: Claim,
+        tick: &mut Tick,
+        booking: &Booking,
+        reason: &'static str,
+        err: &BookingError,
+    ) -> Result<(), BookingError> {
+        match self.landed(booking.id, reason).await {
+            Ok(true) => {
+                tick.reaped += 1;
+                Ok(())
+            }
+            Ok(false) => {
+                self.fail_row(claim, tick, booking.id, "transaction", err)
+                    .await
+            }
+            Err(read_err) => {
+                report_failure(claim, "transaction", Some(booking.id), &read_err);
+                skip_booking(claim, tick, booking.id, "transaction", err);
+                Ok(())
+            }
+        }
+    }
+
+    async fn landed(&self, booking_id: Uuid, reason: &str) -> Result<bool, BookingError> {
+        let mut tx = self.transactor.begin().await?;
+        let booking = self
+            .booking_repository
+            .find_by_id(&mut tx, booking_id)
+            .await?;
+        tx.commit().await?;
+        Ok(booking.status == BookingStatus::Cancelled
+            && booking.failure_reason.as_deref() == Some(reason))
     }
 
     async fn set_aside(
@@ -147,24 +230,15 @@ impl ReapPendingBookingsUseCase {
         booking_id: Uuid,
         error_class: &'static str,
         err: &BookingError,
-    ) {
+    ) -> Result<(), BookingError> {
         skip_booking(claim, tick, booking_id, error_class, err);
-        self.quarantine(claim, booking_id, tick).await;
-    }
-
-    async fn quarantine(&self, claim: Claim, booking_id: Uuid, tick: &mut Tick) {
-        let written = async {
-            let mut tx = self.transactor.begin().await?;
-            self.booking_repository
-                .quarantine_booking(&mut tx, booking_id)
-                .await?;
-            tx.commit().await
-        }
-        .await;
-        match written {
-            Ok(()) => tick.quarantined += 1,
-            Err(err) => report_failure(claim, "quarantine", Some(booking_id), &err),
-        }
+        let mut tx = self.transactor.begin().await?;
+        self.booking_repository
+            .quarantine_booking(&mut tx, booking_id)
+            .await?;
+        tx.commit().await?;
+        tick.quarantined += 1;
+        Ok(())
     }
 
     async fn cancel(
@@ -242,7 +316,7 @@ impl ReapPendingBookingsUseCase {
                     return;
                 }
                 _ = ticker.tick() => {
-                    let outcome = self.reap_tick().await;
+                    let outcome = self.reap_tick_until(&shutdown).await;
                     if outcome != TickOutcome::default() {
                         tracing::info!(
                             reaped = outcome.reaped,
@@ -254,6 +328,14 @@ impl ReapPendingBookingsUseCase {
             }
         }
     }
+}
+
+fn is_deterministic(err: &BookingError) -> bool {
+    matches!(
+        err,
+        BookingError::Repository { sqlstate: Some(code), .. }
+            if code.starts_with("23") || code.starts_with("22") || code.starts_with("42")
+    )
 }
 
 fn skip_booking(
@@ -294,7 +376,6 @@ fn report_failure(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
 
     use uuid::Uuid;
@@ -327,6 +408,13 @@ mod tests {
         BookingError::Repository {
             message: "row cannot be updated".to_string(),
             sqlstate: None,
+        }
+    }
+
+    fn deterministic_failure() -> BookingError {
+        BookingError::Repository {
+            message: "check violation".to_string(),
+            sqlstate: Some("23514".to_string()),
         }
     }
 
@@ -605,7 +693,7 @@ mod tests {
     async fn a_stale_booking_that_cannot_be_cancelled_does_not_block_the_closed_event_drain() {
         let journal = Journal::default();
         let mut repo = MockBookingRepository::new();
-        repo.expect_quarantine_booking().returning(|_, _| Ok(()));
+        repo.expect_quarantine_booking().times(0);
         let j = journal.clone();
         repo.expect_claim_oldest_stale_pending()
             .returning(move |_, _, _| {
@@ -643,121 +731,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_stale_row_that_always_fails_is_skipped_and_the_rest_of_the_tick_still_reaps() {
-        let poison = stale_booking();
-        let poison_id = poison.id;
-        let next = stale_booking();
-        let pending = Arc::new(Mutex::new(vec![poison, next]));
-        let mut repo = MockBookingRepository::new();
-        repo.expect_quarantine_booking().returning(|_, _| Ok(()));
-        let rows = Arc::clone(&pending);
-        repo.expect_claim_oldest_stale_pending()
-            .returning(move |_, _, excluded| {
-                Ok(rows
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .find(|b| !excluded.contains(&b.id))
-                    .cloned())
-            });
-        let mut holds = vec![expired_hold()].into_iter();
-        repo.expect_claim_oldest_expired_hold()
-            .returning(move |_, _, _| Ok(holds.next()));
-        repo.expect_claim_open_booking_of_closed_event()
-            .returning(|_, _| Ok(None));
-        let rows = Arc::clone(&pending);
-        repo.expect_update_status().returning(move |_, b| {
-            if b.id == poison_id {
-                return Err(stuck_row());
-            }
-            rows.lock().unwrap().retain(|row| row.id != b.id);
-            Ok(())
-        });
-        repo.expect_write_outbox().returning(|_, _| Ok(()));
-
-        let reaped = reaper(&Journal::default(), repo, 100, CLOSED_EVENT_SLOTS_PER_TICK)
-            .reap_tick()
-            .await
-            .reaped;
-
-        assert_eq!(reaped, 2);
-        assert_eq!(
-            pending
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|b| b.id)
-                .collect::<Vec<_>>(),
-            vec![poison_id]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_closed_booking_that_always_fails_is_skipped_and_the_rest_of_its_event_and_the_stale_pass_still_run(
-    ) {
-        let event = Uuid::new_v4();
-        let failing = booking_for(event);
-        let failing_id = failing.id;
-        let other = booking_for(event);
-        let stale = stale_booking();
-        let pending = Arc::new(Mutex::new(vec![failing, other, stale]));
-        let closed_seen = Arc::new(AtomicBool::new(false));
-        let mut repo = MockBookingRepository::new();
-        repo.expect_quarantine_booking().returning(|_, _| Ok(()));
-        let (rows, seen) = (Arc::clone(&pending), Arc::clone(&closed_seen));
-        repo.expect_claim_oldest_stale_pending()
-            .returning(move |_, _, excluded| {
-                if !seen.load(Ordering::SeqCst) {
-                    return Ok(None);
-                }
-                Ok(rows
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .find(|b| b.event_id != event && !excluded.contains(&b.id))
-                    .cloned())
-            });
-        repo.expect_claim_oldest_expired_hold()
-            .returning(|_, _, _| Ok(None));
-        let (rows, seen) = (Arc::clone(&pending), Arc::clone(&closed_seen));
-        repo.expect_claim_open_booking_of_closed_event()
-            .returning(move |_, excluded| {
-                seen.store(true, Ordering::SeqCst);
-                Ok(rows
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .find(|b| b.event_id == event && !excluded.contains(&b.id))
-                    .cloned())
-            });
-        let rows = Arc::clone(&pending);
-        repo.expect_update_status().returning(move |_, b| {
-            if b.id == failing_id {
-                return Err(stuck_row());
-            }
-            rows.lock().unwrap().retain(|row| row.id != b.id);
-            Ok(())
-        });
-        repo.expect_write_outbox().returning(|_, _| Ok(()));
-
-        let reaped = reaper(&Journal::default(), repo, 100, CLOSED_EVENT_SLOTS_PER_TICK)
-            .reap_tick()
-            .await
-            .reaped;
-
-        assert_eq!(reaped, 2);
-        assert_eq!(
-            pending
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|b| b.id)
-                .collect::<Vec<_>>(),
-            vec![failing_id]
-        );
-    }
-
-    #[tokio::test]
     async fn failing_rows_past_the_phase_budget_are_quarantined_and_the_healthy_row_is_reached_on_the_next_tick(
     ) {
         let poisoned: Vec<Booking> = (0..3).map(|_| stale_booking()).collect();
@@ -786,7 +759,7 @@ mod tests {
         let cancelled = Arc::clone(&rows);
         repo.expect_update_status().returning(move |_, b| {
             if failing.contains(&b.id) {
-                return Err(stuck_row());
+                return Err(deterministic_failure());
             }
             cancelled.lock().unwrap().retain(|(row, _)| row.id != b.id);
             Ok(())
@@ -861,5 +834,71 @@ mod tests {
                 quarantined: 1
             }
         );
+    }
+
+    #[tokio::test]
+    async fn rows_that_keep_failing_are_skipped_for_the_tick_and_both_phases_still_drain_the_rest()
+    {
+        let event = Uuid::new_v4();
+        let failing_stale = stale_booking();
+        let healthy_stale = stale_booking();
+        let failing_closed = booking_for(event);
+        let healthy_closed = booking_for(event);
+        let poisoned = vec![failing_stale.id, failing_closed.id];
+        let left = poisoned.clone();
+        let pending = Arc::new(Mutex::new(vec![
+            failing_stale,
+            healthy_stale,
+            failing_closed,
+            healthy_closed,
+        ]));
+        let mut repo = MockBookingRepository::new();
+        let rows = Arc::clone(&pending);
+        repo.expect_claim_oldest_stale_pending()
+            .returning(move |_, _, excluded| {
+                Ok(rows
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find(|b| b.event_id != event && !excluded.contains(&b.id))
+                    .cloned())
+            });
+        let mut holds = vec![expired_hold()].into_iter();
+        repo.expect_claim_oldest_expired_hold()
+            .returning(move |_, _, _| Ok(holds.next()));
+        let rows = Arc::clone(&pending);
+        repo.expect_claim_open_booking_of_closed_event()
+            .returning(move |_, excluded| {
+                Ok(rows
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find(|b| b.event_id == event && !excluded.contains(&b.id))
+                    .cloned())
+            });
+        let rows = Arc::clone(&pending);
+        repo.expect_update_status().returning(move |_, b| {
+            if poisoned.contains(&b.id) {
+                return Err(stuck_row());
+            }
+            rows.lock().unwrap().retain(|row| row.id != b.id);
+            Ok(())
+        });
+        repo.expect_write_outbox().returning(|_, _| Ok(()));
+        repo.expect_quarantine_booking().times(0);
+
+        let outcome = reaper(&Journal::default(), repo, 100, CLOSED_EVENT_SLOTS_PER_TICK)
+            .reap_tick()
+            .await;
+
+        assert_eq!(
+            outcome,
+            TickOutcome {
+                reaped: 3,
+                quarantined: 0
+            }
+        );
+        let remaining: Vec<Uuid> = pending.lock().unwrap().iter().map(|b| b.id).collect();
+        assert_eq!(remaining, left);
     }
 }

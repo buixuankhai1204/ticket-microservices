@@ -412,7 +412,12 @@ reaching closed events. A gauge that is falling, however slowly, does not page.
    tick's `booking reaper tick` line counts the cancelled and the quarantined bookings. The counter
    `booking_reaper_errors_total{phase,error_class}` counts the same failures.
 3. Quarantined bookings are skipped by every later tick, so one row that cannot be cancelled or
-   read cannot hold back the drain. List them:
+   read cannot hold back the drain. The reaper quarantines a booking only when Postgres reports a
+   data or schema error (SQLSTATE class `22`, `23` or `42`) or the row cannot be decoded. A
+   connection, lock or failover error is retried on the next tick and is not quarantined. After a
+   lost commit, the reaper reads the booking again and counts it as reaped if the cancel landed. A
+   pending booking that gets a late `SeatReserved` while quarantined is cancelled with reason
+   `booking_quarantined`, so event-service releases the seat. List them:
    `docker compose exec -T postgres-booking psql -U booking_service -d booking_service -c "SELECT id, event_id, status, reap_quarantined_at FROM bookings WHERE reap_quarantined_at IS NOT NULL ORDER BY reap_quarantined_at"`.
    Find the cause in the `booking reaper phase error` lines for that `booking_id`, and repair it
    (a trigger, a bad row, a lock). Then clear the flag so the reaper takes the booking again:
