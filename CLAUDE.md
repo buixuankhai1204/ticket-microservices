@@ -642,6 +642,9 @@ turn. All five only gate actions Claude takes inside a Claude Code session — n
 commits made directly in a terminal; a real `.git/hooks/pre-commit` would be needed for that
 and hasn't been added.
 
+`verifier`, `code-reviewer`, `security-reviewer` and `concurrency-reviewer` run on Haiku (`model: haiku`
+in their definitions) to keep usage down; the other agents keep their own setting.
+
 There is deliberately no "service builder" subagent — the scaffold skills already cover
 guided generation with the repo's conventions as context.
 

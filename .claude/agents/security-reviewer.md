@@ -2,7 +2,7 @@
 name: security-reviewer
 description: Read-only security audit of service code — SQL injection, hardcoded secrets, JWT/authorization trust boundary, IDOR, unsafe Kafka event handling, log/trace leakage, and Kong gateway config footguns. Use PROACTIVELY after implementing any endpoint that touches auth, user input, or raw SQL, after wiring a Kafka consumer, and before opening a PR.
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: haiku
 color: red
 ---
 
