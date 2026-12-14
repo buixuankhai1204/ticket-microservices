@@ -261,6 +261,60 @@ async fn closed_event_claims_go_oldest_first_across_events_and_lock_only_the_row
 
 #[tokio::test]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_quarantine_flag_hides_a_pending_row_from_both_pending_claims_but_no_held_or_confirmed_row(
+) {
+    let fx = fixture().await;
+    let closed_event = Uuid::new_v4();
+    let mut stored = [
+        (BookingStatus::Pending, 50),
+        (BookingStatus::Held, 40),
+        (BookingStatus::Confirmed, 30),
+    ]
+    .map(|(status, minutes)| booking_at(status, ago(minutes)));
+    for booking in &mut stored {
+        booking.event_id = closed_event;
+        fx.store(booking).await;
+    }
+    let [_, held, confirmed] = stored.map(|booking| booking.id);
+    let flagged_stale = booking_at(BookingStatus::Pending, ago(20));
+    let stale = booking_at(BookingStatus::Pending, ago(10));
+    fx.store(&flagged_stale).await;
+    fx.store(&stale).await;
+    sqlx::query("UPDATE bookings SET reap_quarantined_at = now() WHERE id <> $1")
+        .bind(stale.id)
+        .execute(&fx.db.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO event_closures (event_id, reason, closed_at) VALUES ($1, 'flood', now())",
+    )
+    .bind(closed_event)
+    .execute(&fx.db.pool)
+    .await
+    .unwrap();
+
+    let mut tx = fx.transactor.begin().await.unwrap();
+    let mut claimed = Vec::new();
+    while let Some(booking) = fx
+        .repo
+        .claim_open_booking_of_closed_event(&mut tx, &claimed)
+        .await
+        .unwrap()
+    {
+        claimed.push(booking.id);
+    }
+    let claimed_stale = fx
+        .repo
+        .claim_oldest_stale_pending(&mut tx, 60, &[])
+        .await
+        .unwrap();
+
+    assert_eq!(claimed, [held, confirmed]);
+    assert_eq!(claimed_stale.map(|booking| booking.id), Some(stale.id));
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
 async fn a_hold_keeps_counting_toward_the_seat_limit_and_is_claimed_only_once_it_expired() {
     let fx = fixture().await;
     let now = Utc::now();
