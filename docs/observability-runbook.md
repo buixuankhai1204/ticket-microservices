@@ -411,7 +411,11 @@ reaching closed events. A gauge that is falling, however slowly, does not page.
    `unreadable booking` or `quarantine`), the booking id when one is known, and the error. Each
    tick's `booking reaper tick` line counts the cancelled and the quarantined bookings. The counter
    `booking_reaper_errors_total{phase,error_class}` counts the same failures.
-3. Quarantined bookings are skipped by every later tick, so one row that cannot be cancelled or
+   A held or confirmed booking with a deterministic failure is not quarantined. It is retried each
+   tick, so a steady `booking_reaper_errors_total{phase="closed"}` rate with `stuck booking` lines for
+   the same `booking_id` means an operator must repair the row's cause. No Grafana alert rule
+   watches that counter yet; this runbook step is the check.
+3. Pending bookings that are quarantined are skipped by every later tick, so one row that cannot be cancelled or
    read cannot hold back the drain. The reaper quarantines a booking only when Postgres reports a
    data or schema error (SQLSTATE class `22`, `23` or `42`) or the row cannot be decoded. A
    connection, lock or failover error is retried on the next tick and is not quarantined. Only a
@@ -432,7 +436,7 @@ reaching closed events. A gauge that is falling, however slowly, does not page.
    `docker compose exec -T postgres-booking psql -U booking_service -d booking_service -c "SELECT pid, now()-query_start AS age, state, wait_event_type, left(query,80) FROM pg_stat_activity WHERE datname=current_database() ORDER BY age DESC LIMIT 10"`.
    Look for an `idle in transaction` session or a long `UPDATE` on `bookings`.
 5. If the closure itself has not reached booking-service, no booking is claimed yet: check the lag
-   of `booking-service-EventCancelled` and `event.events.dlq` (section 5, the consumer groups).
+   of `booking-service-EventCancelled` and `event.events.dlq` (section 6, "Consumer lag not draining").
 
 ### Seat holds stuck (page)
 

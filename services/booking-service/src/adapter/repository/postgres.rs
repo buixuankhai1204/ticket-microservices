@@ -46,7 +46,17 @@ async fn load_claimed(conn: &mut PgConnection, id: Uuid) -> Result<Booking, Book
                     reason: err.to_string(),
                 }
             }
-            other => database_error(other),
+            other => {
+                let sqlstate = other
+                    .as_database_error()
+                    .and_then(|d| d.code())
+                    .map(|c| c.into_owned());
+                BookingError::ClaimedRowFailed {
+                    booking_id: id,
+                    message: other.to_string(),
+                    sqlstate,
+                }
+            }
         })?;
     Booking::try_from(row).map_err(|err| BookingError::UnreadableBooking {
         booking_id: id,

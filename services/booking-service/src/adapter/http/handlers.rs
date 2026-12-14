@@ -66,6 +66,7 @@ fn map_error(err: BookingError) -> (StatusCode, Json<ErrorResponse>) {
         | BookingError::InvalidDiscountStatus(_)
         | BookingError::IncompleteDiscount
         | BookingError::UnreadableBooking { .. }
+        | BookingError::ClaimedRowFailed { .. }
         | BookingError::Repository { .. } => StatusCode::INTERNAL_SERVER_ERROR,
     };
     let error = if status.is_server_error() {
