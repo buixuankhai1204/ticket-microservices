@@ -83,9 +83,9 @@ its own transaction. A booking that fails to load or to cancel is rolled back, l
 `booking_reaper_errors_total{phase="closed"}`, skipped for the rest of the tick and taken again on the next.
 A row another transaction holds is passed over.
 
-A booking of a closed event that is already a stale pending one or an expired hold may be cancelled by the
-first phase, with reason `reservation_timeout` or `hold_expired`. A confirmed booking is claimed only by the
-drain, so its finalized seats are always released with `event_cancelled`.
+Both claims of the first phase, stale pending and expired hold, skip bookings of a closed event. A stale or
+expired booking of a closed event is therefore cancelled by the reaper only in the drain, with reason
+`event_cancelled`, never `reservation_timeout` or `hold_expired`.
 
 ## 5. Failure sequences
 
