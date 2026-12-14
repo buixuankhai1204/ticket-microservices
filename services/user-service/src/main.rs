@@ -250,6 +250,8 @@ async fn main() {
     let kafka_brokers = env::var("KAFKA_BROKERS").expect("KAFKA_BROKERS must be set");
     let booking_events_topic =
         env::var("KAFKA_BOOKING_EVENTS_TOPIC").unwrap_or_else(|_| "booking.events".to_string());
+    let event_events_topic =
+        env::var("KAFKA_EVENT_EVENTS_TOPIC").unwrap_or_else(|_| "event.events".to_string());
     let consumer_max_attempts: u32 = env_parse("KAFKA_CONSUMER_MAX_ATTEMPTS", 20);
     let max_connections: u32 = env_parse("DB_MAX_CONNECTIONS", 10);
 
@@ -357,6 +359,14 @@ async fn main() {
     )
     .expect("failed to create the booking.events consumer");
     let booking_consumer_task = tokio::spawn(booking_consumer.run(shutdown.clone()));
+    let event_consumer = SagaConsumer::new(
+        &kafka_brokers,
+        &event_events_topic,
+        consumer_max_attempts,
+        application.event_events_handler(),
+    )
+    .expect("failed to create the event.events consumer");
+    let event_consumer_task = tokio::spawn(event_consumer.run(shutdown.clone()));
     let email_dispatcher_task = spawn_email_dispatcher(
         application.dispatch_emails.clone(),
         email_dispatch_interval,
@@ -404,6 +414,9 @@ async fn main() {
     shutdown.cancel();
     if let Err(e) = booking_consumer_task.await {
         tracing::error!(error = %e, "booking.events consumer task failed");
+    }
+    if let Err(e) = event_consumer_task.await {
+        tracing::error!(error = %e, "event.events consumer task failed");
     }
     if let Err(e) = email_dispatcher_task.await {
         tracing::error!(error = %e, "email dispatcher task failed");

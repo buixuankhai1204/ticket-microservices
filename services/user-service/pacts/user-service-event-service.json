@@ -1,0 +1,196 @@
+{
+  "consumer": {
+    "name": "user-service"
+  },
+  "interactions": [
+    {
+      "contents": {
+        "content": {
+          "cancelled_at": "2031-04-02T09:00:00Z",
+          "event_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "reason": "The venue is flooded",
+          "ticketed_event_id": "0d6f4b1a-93c2-4e55-8f3a-2b7c5d9e1a44"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "an on-sale event was cancelled",
+      "matchingRules": {
+        "body": {
+          "$.cancelled_at": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+              }
+            ]
+          },
+          "$.event_id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            ]
+          },
+          "$.reason": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.ticketed_event_id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json",
+        "event_type": "EventCancelled",
+        "topic": "event.events"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "an event is on sale"
+        }
+      ],
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "contents": {
+        "content": {
+          "event_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "name": "Gala",
+          "new_ends_at": "2031-06-02T23:00:00Z",
+          "new_starts_at": "2031-06-02T20:15:00Z",
+          "old_ends_at": "2031-05-01T22:00:00Z",
+          "old_starts_at": "2031-05-01T19:00:00Z",
+          "rescheduled_at": "2031-04-01T09:00:00Z",
+          "ticketed_event_id": "0d6f4b1a-93c2-4e55-8f3a-2b7c5d9e1a44",
+          "venue": "Hall"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "an on-sale event was rescheduled",
+      "matchingRules": {
+        "body": {
+          "$.event_id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            ]
+          },
+          "$.name": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.new_ends_at": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+              }
+            ]
+          },
+          "$.new_starts_at": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+              }
+            ]
+          },
+          "$.old_ends_at": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+              }
+            ]
+          },
+          "$.old_starts_at": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+              }
+            ]
+          },
+          "$.rescheduled_at": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+              }
+            ]
+          },
+          "$.ticketed_event_id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            ]
+          },
+          "$.venue": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "contentType": "application/json",
+        "event_type": "EventRescheduled",
+        "topic": "event.events"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "an event is on sale"
+        }
+      ],
+      "type": "Asynchronous/Messages"
+    }
+  ],
+  "metadata": {
+    "pactRust": {
+      "consumer": "1.4.12",
+      "models": "1.3.18"
+    },
+    "pactSpecification": {
+      "version": "4.0"
+    }
+  },
+  "provider": {
+    "name": "event-service"
+  }
+}

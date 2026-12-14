@@ -3,7 +3,9 @@ use std::time::Duration;
 use chrono::NaiveDate;
 use pact_consumer::prelude::*;
 use user_service::adapter::email::HttpEmailGateway;
-use user_service::adapter::messaging::kafka::{parse_booking_event, BookingStarCommand, Parsed};
+use user_service::adapter::messaging::kafka::{
+    parse_booking_event, parse_event_event, BookingStarCommand, Parsed, TicketedEventCommand,
+};
 use user_service::adapter::payment::HttpPaymentGateway;
 use user_service::domain::{
     ChargeRequest, DunningEmail, EmailGateway, PaymentError, PaymentGateway, PaymentMethodError,
@@ -466,4 +468,77 @@ fn a_star_redemption_request_from_the_booking_service_is_understood_by_the_star_
         Parsed::Skip => panic!("{event_type} was skipped by the consumer"),
         Parsed::Poison(reason) => panic!("{event_type} is poison to the consumer: {reason}"),
     }
+}
+
+#[test]
+fn reschedules_and_cancellations_from_the_event_service_are_understood_by_the_email_consumer() {
+    std::env::set_var("PACT_DO_NOT_TRACK", "true");
+    let mut pact = PactBuilder::new_v4("user-service", "event-service");
+    pact.with_output_dir(PACT_DIR)
+        .message_interaction("an on-sale event was rescheduled", |mut i| {
+            i.given("an event is on sale");
+            i.metadata("contentType", "application/json");
+            i.metadata("event_type", "EventRescheduled");
+            i.metadata("topic", "event.events");
+            i.json_body(json_pattern!({
+                "event_id": term!(UUID_PATTERN, EVENT_ID),
+                "ticketed_event_id": term!(UUID_PATTERN, TICKETED_EVENT_ID),
+                "name": like!("Gala"),
+                "venue": like!("Hall"),
+                "old_starts_at": term!(TIMESTAMP_PATTERN, "2031-05-01T19:00:00Z"),
+                "old_ends_at": term!(TIMESTAMP_PATTERN, "2031-05-01T22:00:00Z"),
+                "new_starts_at": term!(TIMESTAMP_PATTERN, "2031-06-02T20:15:00Z"),
+                "new_ends_at": term!(TIMESTAMP_PATTERN, "2031-06-02T23:00:00Z"),
+                "rescheduled_at": term!(TIMESTAMP_PATTERN, "2031-04-01T09:00:00Z")
+            }));
+            i
+        })
+        .message_interaction("an on-sale event was cancelled", |mut i| {
+            i.given("an event is on sale");
+            i.metadata("contentType", "application/json");
+            i.metadata("event_type", "EventCancelled");
+            i.metadata("topic", "event.events");
+            i.json_body(json_pattern!({
+                "event_id": term!(UUID_PATTERN, EVENT_ID),
+                "ticketed_event_id": term!(UUID_PATTERN, TICKETED_EVENT_ID),
+                "reason": like!("The venue is flooded"),
+                "cancelled_at": term!(TIMESTAMP_PATTERN, "2031-04-02T09:00:00Z")
+            }));
+            i
+        });
+    let commands: Vec<TicketedEventCommand> = pact
+        .messages()
+        .map(|message| {
+            let event_type = message.contents.metadata["event_type"].as_str().unwrap();
+            let body = message.contents.contents.value().unwrap();
+            match parse_event_event(event_type, Some(&body)) {
+                Parsed::Event(command) => command,
+                Parsed::Skip => panic!("{event_type} was skipped by the consumer"),
+                Parsed::Poison(reason) => {
+                    panic!("{event_type} is poison to the consumer: {reason}")
+                }
+            }
+        })
+        .collect();
+
+    let [TicketedEventCommand::Reschedule(rescheduled), TicketedEventCommand::Cancel(cancelled)] =
+        commands.as_slice()
+    else {
+        panic!("unexpected commands: {commands:?}");
+    };
+    let ticketed_event_id = Uuid::parse_str(TICKETED_EVENT_ID).unwrap();
+    assert_eq!(rescheduled.event_id, Uuid::parse_str(EVENT_ID).unwrap());
+    assert_eq!(rescheduled.ticketed_event_id, ticketed_event_id);
+    assert!(rescheduled.validate().is_ok());
+    let notice = rescheduled.notice();
+    assert_eq!(
+        (notice.name.as_str(), notice.venue.as_str()),
+        ("Gala", "Hall")
+    );
+    assert_eq!(
+        notice.new_starts_at.to_rfc3339(),
+        "2031-06-02T20:15:00+00:00"
+    );
+    assert_eq!(cancelled.event_id, Uuid::parse_str(EVENT_ID).unwrap());
+    assert_eq!(cancelled.ticketed_event_id, ticketed_event_id);
 }
