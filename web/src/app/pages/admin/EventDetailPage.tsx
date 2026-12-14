@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { useAdminEvent } from '@/features/event-admin/api/events';
 import { AdminStatusBadge } from '@/features/event-admin/components/AdminStatusBadge';
 import { EventDetailsForm } from '@/features/event-admin/components/EventDetailsForm';
+import { EventHistory } from '@/features/event-admin/components/EventHistory';
 import { LifecycleActions } from '@/features/event-admin/components/LifecycleActions';
 import { allowedActions } from '@/features/event-admin/model/actions';
 import { eventsKey, isMissingEvent } from '@/features/events/api/events';
@@ -15,6 +16,7 @@ import { PageHeading } from '@/shared/ui/PageHeading';
 import { RefreshError } from '@/shared/ui/RefreshError';
 import { LoadingState } from '@/shared/ui/Skeleton';
 import { Tabs } from '@/shared/ui/Tabs';
+import { EventOverview } from './EventOverview';
 
 export function EventDetailPage() {
   const { eventId = '' } = useParams();
@@ -89,6 +91,11 @@ export function EventDetailPage() {
         onChange={(tab) => setParams({ tab })}
         tabs={[
           {
+            value: 'overview',
+            label: 'Overview',
+            content: <EventOverview eventId={event.id} />,
+          },
+          {
             value: 'details',
             label: 'Details',
             content: (
@@ -98,6 +105,11 @@ export function EventDetailPage() {
                 onChanged={refreshPublicEvents}
               />
             ),
+          },
+          {
+            value: 'history',
+            label: 'History',
+            content: <EventHistory eventId={event.id} />,
           },
         ]}
       />
