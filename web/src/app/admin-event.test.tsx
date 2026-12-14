@@ -27,6 +27,78 @@ function detail(status: string, endsAt = jazzNight.ends_at) {
   });
 }
 
+const seatSummary = {
+  sections: [
+    {
+      name: 'Floor',
+      capacity: 60,
+      available: 30,
+      reserved: 1,
+      booked: 29,
+      booked_value_minor: 145000,
+    },
+    {
+      name: 'Balcony',
+      capacity: 40,
+      available: 40,
+      reserved: 0,
+      booked: 0,
+      booked_value_minor: 0,
+    },
+  ],
+  totals: {
+    capacity: 100,
+    available: 70,
+    reserved: 1,
+    booked: 29,
+    booked_value_minor: 145000,
+  },
+};
+
+const bookingSummary = {
+  by_status: { pending: 1, held: 0, confirmed: 12, cancelled: 2 },
+  confirmed_seats: 29,
+  ticket_value_minor: 145000,
+  discount_minor: 5000,
+  net_minor: 140000,
+  checked_in_bookings: 3,
+  checked_in_seats: 7,
+  open_bookings: 13,
+};
+
+function change(
+  id: string,
+  action: string,
+  from: string | null,
+  to: string | null,
+  changed: string[] = [],
+) {
+  return {
+    id,
+    action,
+    actor_id: 'admin-7',
+    from_status: from,
+    to_status: to,
+    reason: null,
+    changed_fields: changed,
+    occurred_at: '2030-06-01T12:00:00Z',
+  };
+}
+
+function historyPage(
+  data: ReturnType<typeof change>[],
+  offset = 0,
+  total = data.length,
+) {
+  return HttpResponse.json({
+    data,
+    pagination: { limit: 20, offset, total, has_more: offset + 20 < total },
+  });
+}
+
+const press = async (name: string) =>
+  userEvent.click(await screen.findByRole('button', { name }));
+
 describe('admin event page', () => {
   beforeEach(() => {
     sessionStore.signIn(testToken());
@@ -34,7 +106,113 @@ describe('admin event page', () => {
       http.get('*/config.json', () =>
         HttpResponse.json({ adminUserIds: TEST_USER_ID }),
       ),
+      http.get('*/api/v1/admin/events/event-1/summary', () =>
+        HttpResponse.json(seatSummary),
+      ),
+      http.get('*/api/v1/admin/events/event-1/history', () => historyPage([])),
+      http.get('*/api/v1/admin/bookings/summary', () =>
+        HttpResponse.json(bookingSummary),
+      ),
     );
+  });
+
+  it('opens on the figures and the sections of the event', async () => {
+    let asked: string | null = null;
+    server.use(
+      http.get('*/api/v1/admin/events/event-1', () => detail('on_sale')),
+      http.get('*/api/v1/admin/bookings/summary', ({ request }) => {
+        asked = new URL(request.url).searchParams.get('event_id');
+        return HttpResponse.json(bookingSummary);
+      }),
+    );
+    renderApp('/admin/events/event-1');
+
+    const figure = async (label: string) =>
+      (await screen.findByText(label)).nextElementSibling;
+    expect(await screen.findByText('29%')).toBeVisible();
+    expect(screen.getByText('29 / 100')).toBeVisible();
+    expect(await figure('Ticket value')).toHaveTextContent('1,450.00');
+    expect(await figure('Discounts')).toHaveTextContent('50.00');
+    expect(await figure('Net value')).toHaveTextContent('1,400.00');
+    expect(await figure('Checked in of confirmed seats')).toHaveTextContent(
+      '7 of 29',
+    );
+    expect(asked).toBe('event-1');
+    const rows = within(screen.getByRole('table', { name: 'Sections' }))
+      .getAllByRole('row')
+      .map((row) => row.textContent);
+    expect(rows).toEqual([
+      expect.stringContaining('Booked value'),
+      expect.stringMatching(/^Floor6030129.*1,450\.00$/),
+      expect.stringMatching(/^Balcony404000.*0\.00$/),
+      expect.stringMatching(/^Total10070129.*1,450\.00$/),
+    ]);
+  });
+
+  it('lists the history newest first, pages it and adds a new change', async () => {
+    let status = 'on_sale';
+    const changes = [
+      change('c2', 'updated', null, null, ['venue', 'starts_at']),
+      change('c1', 'published', 'draft', 'on_sale'),
+    ];
+    server.use(
+      http.get('*/api/v1/admin/events/event-1', () => detail(status)),
+      http.get('*/api/v1/admin/events/event-1/history', ({ request }) => {
+        const offset = Number(new URL(request.url).searchParams.get('offset'));
+        return offset === 0
+          ? historyPage(changes, 0, 21)
+          : historyPage([change('c0', 'created', null, 'draft')], offset, 21);
+      }),
+      http.post('*/api/v1/admin/events/event-1/pause', () => {
+        status = 'paused';
+        changes.unshift(change('c3', 'paused', 'on_sale', 'paused'));
+        return HttpResponse.json({ status });
+      }),
+    );
+    const { router } = renderApp('/admin/events/event-1?tab=history');
+    const user = userEvent.setup();
+    const entries = () =>
+      within(screen.getByRole('list', { name: 'History' })).getAllByRole(
+        'listitem',
+      );
+
+    await screen.findByRole('list', { name: 'History' });
+    expect(entries()).toHaveLength(2);
+    expect(entries()[0]).toHaveTextContent('Changed: venue, start');
+    expect(entries()[0]).toHaveTextContent('by admin admin-7');
+    expect(entries()[1]).toHaveTextContent('Status: Draft to On sale');
+
+    await press('Pause sales');
+    await press('Yes, pause sales');
+    await waitFor(() => expect(entries()[0]).toHaveTextContent('Sales paused'));
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(entries()[0]).toHaveTextContent('Created'));
+    expect(router.state.location.search).toBe('?tab=history&history_offset=20');
+  });
+
+  it.each([
+    ['seat figures', '', 'events/event-1/summary', false],
+    ['booking figures', '', 'bookings/summary', true],
+    ['history', '?tab=history', 'events/event-1/history', false],
+  ])('says there is no access to the %s on a 403', async (...row) => {
+    const [, tab, path, seatFiguresStay] = row;
+    server.use(
+      http.get('*/api/v1/admin/events/event-1', () => detail('on_sale')),
+      http.get(`*/api/v1/admin/${path}`, () =>
+        HttpResponse.json({ error: 'forbidden' }, { status: 403 }),
+      ),
+    );
+    renderApp(`/admin/events/event-1${tab}`);
+
+    expect(await screen.findByText(/no access/)).toBeVisible();
+    if (seatFiguresStay) {
+      expect(await screen.findByText('29%')).toBeVisible();
+      expect(screen.getByRole('table', { name: 'Sections' })).toBeVisible();
+      expect(screen.getAllByText('Unavailable')).toHaveLength(4);
+    } else {
+      expect(screen.queryByText('29%')).not.toBeInTheDocument();
+    }
   });
 
   it('asks before publishing, pausing and resuming, then shows the new status', async () => {
@@ -55,9 +233,6 @@ describe('admin event page', () => {
       }),
     );
     renderApp('/admin/events/event-1');
-    const user = userEvent.setup();
-    const press = async (name: string) =>
-      user.click(await screen.findByRole('button', { name }));
 
     expect(
       await screen.findByRole('heading', { name: 'Jazz night' }),
@@ -148,7 +323,7 @@ describe('admin event page', () => {
         detail('draft', '2020-07-01T21:00:00Z'),
       ),
     );
-    renderApp('/admin/events/event-1');
+    renderApp('/admin/events/event-1?tab=details');
 
     expect(await screen.findByText('This event has ended.')).toBeVisible();
     expect(
@@ -163,8 +338,6 @@ describe('admin event page', () => {
   const emailNotice = /will be emailed the new dates/;
   const enter = (label: string, value: string) =>
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
-  const press = async (name: string) =>
-    userEvent.click(await screen.findByRole('button', { name }));
 
   it('saves new details and warns about emails only when the dates change', async () => {
     let saved = { ...jazzNight, status: 'on_sale' };
@@ -180,7 +353,7 @@ describe('admin event page', () => {
         return HttpResponse.json({ event: saved });
       }),
     );
-    renderApp('/admin/events/event-1');
+    renderApp('/admin/events/event-1?tab=details');
 
     await screen.findByRole('tab', { name: 'Details' });
     enter('Name', 'Blues night');
@@ -218,7 +391,7 @@ describe('admin event page', () => {
   ])('for a %s event with a new date, mentions emails: %s', async (...row) => {
     const [status, mentioned] = row;
     server.use(http.get('*/api/v1/admin/events/event-1', () => detail(status)));
-    renderApp('/admin/events/event-1');
+    renderApp('/admin/events/event-1?tab=details');
 
     await screen.findByRole('tab', { name: 'Details' });
     enter('Starts', '2099-06-01T18:00');
@@ -239,7 +412,7 @@ describe('admin event page', () => {
         HttpResponse.json({ error }, { status: code }),
       ),
     );
-    renderApp('/admin/events/event-1');
+    renderApp('/admin/events/event-1?tab=details');
 
     await screen.findByRole('tab', { name: 'Details' });
     enter('Name', 'Blues night');
@@ -262,7 +435,7 @@ describe('admin event page', () => {
         );
       }),
     );
-    renderApp('/admin/events/event-1');
+    renderApp('/admin/events/event-1?tab=details');
 
     await screen.findByRole('tab', { name: 'Details' });
     enter('Name', 'Blues night');
@@ -295,7 +468,7 @@ describe('admin event page', () => {
         return HttpResponse.json({ event: other.saved });
       }),
     );
-    renderApp('/admin/events/event-1');
+    renderApp('/admin/events/event-1?tab=details');
     return other;
   }
 

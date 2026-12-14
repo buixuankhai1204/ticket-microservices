@@ -17,9 +17,12 @@ import {
   type AdminEventDetail,
 } from '../model/event';
 import type { AdminEventStatus, EventListFilter } from '../model/filters';
+import { eventHistoryPageSchema } from '../model/history';
+import { eventSummarySchema } from '../model/summary';
 
 export const ADMIN_EVENTS_PAGE_SIZE = 20;
 export const MAX_UPCOMING_EVENTS = 500;
+export const EVENT_HISTORY_PAGE_SIZE = 20;
 export const adminEventsKey = ['admin', 'events'] as const;
 
 export interface AdminEventsFilter extends EventListFilter {
@@ -135,6 +138,34 @@ export async function fetchLatestAdminEvent(
 
 export function storeAdminEvent(client: QueryClient, event: AdminEventDetail) {
   client.setQueryData(adminEventKey(event.id), event);
+}
+
+export function useEventSummary(eventId: string) {
+  return useQuery({
+    queryKey: [...adminEventsKey, 'summary', eventId],
+    queryFn: ({ signal }) =>
+      request(`/admin/events/${encodeURIComponent(eventId)}/summary`, {
+        schema: eventSummarySchema,
+        cache: 'no-store',
+        signal,
+      }),
+    staleTime: 0,
+  });
+}
+
+export function useEventHistory(eventId: string, offset: number) {
+  return useQuery({
+    queryKey: [...adminEventsKey, 'history', eventId, offset],
+    queryFn: ({ signal }) =>
+      request(`/admin/events/${encodeURIComponent(eventId)}/history`, {
+        query: { limit: EVENT_HISTORY_PAGE_SIZE, offset },
+        schema: eventHistoryPageSchema,
+        cache: 'no-store',
+        signal,
+      }),
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+  });
 }
 
 export function updateEventDetails(
