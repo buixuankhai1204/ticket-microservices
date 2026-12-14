@@ -655,11 +655,14 @@ async fn concurrent_confirms_and_cancels_for_one_event_earn_and_revoke_exactly_o
     let fx = fixture().await;
     let transactor: Arc<dyn Transactor> = Arc::new(PgTransactor::new(fx.db.pool.clone()));
     let repository: Arc<dyn MembershipRepository> = Arc::new(PostgresMembershipRepository::new());
+    let emails: Arc<dyn EmailNotificationRepository> =
+        Arc::new(PostgresEmailNotificationRepository::new());
     let earn = Arc::new(EarnStarsUseCase::new(
         transactor.clone(),
         repository.clone(),
+        emails.clone(),
     ));
-    let revoke = Arc::new(RevokeStarsUseCase::new(transactor, repository));
+    let revoke = Arc::new(RevokeStarsUseCase::new(transactor, repository, emails));
     let (user_id, ticketed_event_id) = (Uuid::new_v4(), Uuid::new_v4());
     sqlx::query("INSERT INTO memberships (user_id) VALUES ($1)")
         .bind(user_id)

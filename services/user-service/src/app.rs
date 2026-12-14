@@ -104,10 +104,12 @@ impl App {
         let earn_stars = Arc::new(EarnStarsUseCase::new(
             db.clone(),
             membership_repository.clone(),
+            email_notification_repository.clone(),
         ));
         let revoke_stars = Arc::new(RevokeStarsUseCase::new(
             db.clone(),
             membership_repository.clone(),
+            email_notification_repository.clone(),
         ));
 
         let redeem_stars = Arc::new(RedeemStarsUseCase::new(

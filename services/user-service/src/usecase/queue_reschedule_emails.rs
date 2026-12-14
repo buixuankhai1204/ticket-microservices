@@ -34,8 +34,9 @@ impl QueueRescheduleEmailsUseCase {
         &self,
         event: EventRescheduled,
     ) -> Result<RescheduleEmailOutcome, UserError> {
-        let notice = event.notice();
         let now = Utc::now();
+        event.validate(now)?;
+        let notice = event.notice();
         let mut tx = self.db.begin().await?;
 
         if !self
@@ -179,6 +180,32 @@ mod tests {
             ]
         );
         assert_eq!(run.locked.only(), event.ticketed_event_id);
+    }
+
+    #[tokio::test]
+    async fn an_unusable_notice_is_refused_before_any_transaction_is_opened() {
+        let valid = event();
+        let mut oversize_name = valid.clone();
+        oversize_name.name = "x".repeat(201);
+        let mut blank_venue = valid.clone();
+        blank_venue.venue = " \r\n ".to_string();
+        let mut ends_before_it_starts = valid.clone();
+        ends_before_it_starts.new_ends_at = valid.new_starts_at;
+        let mut already_started = valid.clone();
+        already_started.new_starts_at = Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap();
+        already_started.new_ends_at = Utc.with_ymd_and_hms(2020, 1, 2, 0, 0, 0).unwrap();
+
+        for refused in [
+            oversize_name,
+            blank_venue,
+            ends_before_it_starts,
+            already_started,
+        ] {
+            let run = run(false, false, &refused).await;
+
+            assert!(matches!(run.result, Err(UserError::InvalidEventNotice(_))));
+            assert!(run.log.calls().is_empty());
+        }
     }
 
     #[tokio::test]

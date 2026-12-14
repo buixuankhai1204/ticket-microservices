@@ -7,7 +7,7 @@ use crate::domain::{
     MembershipBooking, MembershipBookingStatus, StarTransaction, StarTransactionKind, UserError,
     STARS_PER_EVENT,
 };
-use crate::platform::port::{MembershipRepository, Transactor};
+use crate::platform::port::{EmailNotificationRepository, MembershipRepository, Transactor};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BookingStarEvent {
@@ -33,16 +33,19 @@ pub enum StarOutcome {
 pub struct EarnStarsUseCase {
     db: Arc<dyn Transactor>,
     membership_repository: Arc<dyn MembershipRepository>,
+    email_repository: Arc<dyn EmailNotificationRepository>,
 }
 
 impl EarnStarsUseCase {
     pub fn new(
         db: Arc<dyn Transactor>,
         membership_repository: Arc<dyn MembershipRepository>,
+        email_repository: Arc<dyn EmailNotificationRepository>,
     ) -> Self {
         Self {
             db,
             membership_repository,
+            email_repository,
         }
     }
 
@@ -79,6 +82,9 @@ impl EarnStarsUseCase {
         let joined_before = self
             .membership_repository
             .has_confirmed_booking(&mut tx, event.user_id, event.ticketed_event_id)
+            .await?;
+        self.email_repository
+            .lock_event(&mut tx, event.ticketed_event_id)
             .await?;
         self.membership_repository
             .save_booking(
@@ -124,7 +130,7 @@ mod tests {
     use super::*;
     use crate::domain::Membership;
     use crate::platform::port::testing::{CallLog, Captured, FakeDb};
-    use crate::platform::port::MockMembershipRepository;
+    use crate::platform::port::{MockEmailNotificationRepository, MockMembershipRepository};
 
     #[derive(Default)]
     struct Scripted {
@@ -224,7 +230,14 @@ mod tests {
                 Ok(())
             });
 
-        let result = EarnStarsUseCase::new(db.transactor(), Arc::new(repository))
+        let mut emails = MockEmailNotificationRepository::new();
+        let l = log.clone();
+        emails.expect_lock_event().returning(move |_, _| {
+            l.note("lock_event");
+            Ok(())
+        });
+
+        let result = EarnStarsUseCase::new(db.transactor(), Arc::new(repository), Arc::new(emails))
             .execute(event.clone())
             .await;
         Run {
@@ -234,6 +247,16 @@ mod tests {
             bookings,
             transactions,
         }
+    }
+
+    #[tokio::test]
+    async fn a_confirmed_booking_locks_its_ticketed_event_before_the_booking_is_written() {
+        let run = run(Scripted::default(), &event()).await;
+
+        let calls = run.log.calls();
+        let position = |call: &str| calls.iter().position(|c| c == call).unwrap();
+        assert!(position("lock_member") < position("lock_event"));
+        assert!(position("lock_event") < position("save_booking"));
     }
 
     #[tokio::test]
@@ -251,6 +274,7 @@ mod tests {
                 "lock_member",
                 "find_booking",
                 "has_confirmed_booking",
+                "lock_event",
                 "save_booking",
                 "save_member",
                 "record_transaction",

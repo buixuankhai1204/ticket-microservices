@@ -100,7 +100,7 @@ impl RescheduleNotice {
     }
 }
 
-fn single_line(text: &str) -> String {
+pub(super) fn single_line(text: &str) -> String {
     text.chars()
         .filter(|c| !c.is_control() && *c != '\u{2028}' && *c != '\u{2029}')
         .collect::<String>()

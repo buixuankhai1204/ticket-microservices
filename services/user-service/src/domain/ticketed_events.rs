@@ -2,7 +2,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::email_notification::RescheduleNotice;
+use super::email_notification::{single_line, RescheduleNotice};
+use super::errors::UserError;
+
+const MAX_TEXT_CHARS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventRescheduled {
@@ -18,6 +21,31 @@ pub struct EventRescheduled {
 }
 
 impl EventRescheduled {
+    pub fn validate(&self, now: DateTime<Utc>) -> Result<(), UserError> {
+        for (field, text) in [("name", &self.name), ("venue", &self.venue)] {
+            let shown = single_line(text);
+            if shown.is_empty() {
+                return Err(UserError::InvalidEventNotice(format!("{field} is empty")));
+            }
+            if shown.chars().count() > MAX_TEXT_CHARS {
+                return Err(UserError::InvalidEventNotice(format!(
+                    "{field} is longer than {MAX_TEXT_CHARS} characters"
+                )));
+            }
+        }
+        if self.new_starts_at >= self.new_ends_at {
+            return Err(UserError::InvalidEventNotice(
+                "new dates end before they start".to_string(),
+            ));
+        }
+        if self.new_starts_at <= now {
+            return Err(UserError::InvalidEventNotice(
+                "new dates are not in the future".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
     pub fn notice(&self) -> RescheduleNotice {
         RescheduleNotice {
             name: self.name.clone(),
