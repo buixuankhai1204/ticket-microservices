@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Button } from './Button';
+import { useReturnFocus } from './useReturnFocus';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -23,16 +24,7 @@ export function ConfirmDialog({
   onConfirm,
   onDismiss,
 }: ConfirmDialogProps) {
-  const opener = useRef<Element | null>(null);
-  const giveFocusBack = (event: Event) => {
-    event.preventDefault();
-    const target = opener.current?.isConnected
-      ? opener.current
-      : document.querySelector('main');
-    if (target instanceof HTMLElement) {
-      target.focus();
-    }
-  };
+  const returnFocus = useReturnFocus();
 
   return (
     <Dialog.Root
@@ -47,10 +39,7 @@ export function ConfirmDialog({
         <Dialog.Overlay className="fixed inset-0 bg-slate-900/50" />
         <Dialog.Content
           className="fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-white p-5 shadow-xl"
-          onOpenAutoFocus={() => {
-            opener.current = document.activeElement;
-          }}
-          onCloseAutoFocus={giveFocusBack}
+          {...returnFocus}
         >
           <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
           <Dialog.Description className="mt-2 text-sm text-slate-700">

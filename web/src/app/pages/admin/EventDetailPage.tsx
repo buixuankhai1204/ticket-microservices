@@ -16,6 +16,7 @@ import { PageHeading } from '@/shared/ui/PageHeading';
 import { RefreshError } from '@/shared/ui/RefreshError';
 import { LoadingState } from '@/shared/ui/Skeleton';
 import { Tabs } from '@/shared/ui/Tabs';
+import { EventBookings } from './EventBookings';
 import { EventOverview } from './EventOverview';
 
 export function EventDetailPage() {
@@ -94,6 +95,11 @@ export function EventDetailPage() {
             value: 'overview',
             label: 'Overview',
             content: <EventOverview eventId={event.id} />,
+          },
+          {
+            value: 'bookings',
+            label: 'Bookings',
+            content: <EventBookings eventId={event.id} />,
           },
           {
             value: 'details',
