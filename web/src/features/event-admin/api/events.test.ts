@@ -51,4 +51,21 @@ describe('listAdminEvents', () => {
     });
     expect(page.pagination.offset).toBe(40);
   });
+
+  it('leaves a blank search out of the request', async () => {
+    let search = '';
+    server.use(
+      http.get('*/api/v1/admin/events', ({ request }) => {
+        search = new URL(request.url).search;
+        return HttpResponse.json({
+          data: [],
+          pagination: { limit: 20, offset: 0, total: 0, has_more: false },
+        });
+      }),
+    );
+
+    await listAdminEvents({ q: '   ', offset: 0 });
+
+    expect(new URLSearchParams(search).has('q')).toBe(false);
+  });
 });

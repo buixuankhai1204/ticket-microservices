@@ -6,29 +6,33 @@ use crate::domain::{
     MembershipBooking, MembershipBookingStatus, StarTransaction, StarTransactionKind, UserError,
     STARS_PER_EVENT,
 };
-use crate::platform::port::{MembershipRepository, Transactor};
+use crate::platform::port::{EmailNotificationRepository, MembershipRepository, Transactor};
 use crate::usecase::earn_stars::{BookingStarEvent, StarOutcome};
 use crate::usecase::withdraw_redemption::refund_redemption;
 
 pub struct RevokeStarsUseCase {
     db: Arc<dyn Transactor>,
     membership_repository: Arc<dyn MembershipRepository>,
+    email_repository: Arc<dyn EmailNotificationRepository>,
 }
 
 impl RevokeStarsUseCase {
     pub fn new(
         db: Arc<dyn Transactor>,
         membership_repository: Arc<dyn MembershipRepository>,
+        email_repository: Arc<dyn EmailNotificationRepository>,
     ) -> Self {
         Self {
             db,
             membership_repository,
+            email_repository,
         }
     }
 
     pub async fn execute(&self, event: BookingStarEvent) -> Result<StarOutcome, UserError> {
         let now = Utc::now();
         let mut tx = self.db.begin().await?;
+        self.email_repository.bound_lock_wait(&mut tx).await?;
 
         if !self
             .membership_repository
@@ -42,6 +46,10 @@ impl RevokeStarsUseCase {
         let mut member = self
             .membership_repository
             .lock_member(&mut tx, event.user_id)
+            .await?;
+
+        self.email_repository
+            .lock_event(&mut tx, event.ticketed_event_id)
             .await?;
 
         let recorded = self
@@ -106,6 +114,9 @@ impl RevokeStarsUseCase {
                 .has_confirmed_booking(&mut tx, event.user_id, event.ticketed_event_id)
                 .await?;
         if revokes {
+            self.email_repository
+                .withdraw_pending_for_user_event(&mut tx, event.ticketed_event_id, event.user_id)
+                .await?;
             member.revoke();
             self.membership_repository
                 .record_transaction(
@@ -139,7 +150,7 @@ mod tests {
     use super::*;
     use crate::domain::{Membership, StarRedemption, StarRedemptionStatus};
     use crate::platform::port::testing::{CallLog, Captured, FakeDb};
-    use crate::platform::port::MockMembershipRepository;
+    use crate::platform::port::{MockEmailNotificationRepository, MockMembershipRepository};
     use uuid::Uuid;
 
     struct Scripted {
@@ -173,6 +184,7 @@ mod tests {
         bookings: Captured<MembershipBooking>,
         redemptions: Captured<StarRedemption>,
         transactions: Captured<StarTransaction>,
+        withdrawn_for: Captured<(Uuid, Uuid)>,
     }
 
     fn event() -> BookingStarEvent {
@@ -276,9 +288,31 @@ mod tests {
                 Ok(())
             });
 
-        let result = RevokeStarsUseCase::new(db.transactor(), Arc::new(repository))
-            .execute(event.clone())
-            .await;
+        let mut emails = MockEmailNotificationRepository::new();
+        let l = log.clone();
+        emails.expect_bound_lock_wait().returning(move |_| {
+            l.note("bound_lock_wait");
+            Ok(())
+        });
+        let l = log.clone();
+        emails.expect_lock_event().returning(move |_, _| {
+            l.note("lock_event");
+            Ok(())
+        });
+        let withdrawn_for = Captured::default();
+        let (l, captured) = (log.clone(), withdrawn_for.clone());
+        emails.expect_withdraw_pending_for_user_event().returning(
+            move |_, ticketed_event_id, user_id| {
+                l.note("withdraw_pending_for_user_event");
+                captured.push((ticketed_event_id, user_id));
+                Ok(1)
+            },
+        );
+
+        let result =
+            RevokeStarsUseCase::new(db.transactor(), Arc::new(repository), Arc::new(emails))
+                .execute(event.clone())
+                .await;
         Run {
             result,
             log,
@@ -286,6 +320,7 @@ mod tests {
             bookings,
             redemptions,
             transactions,
+            withdrawn_for,
         }
     }
 
@@ -308,12 +343,15 @@ mod tests {
             run.log.calls(),
             [
                 "begin",
+                "bound_lock_wait",
                 "claim_event",
                 "lock_member",
+                "lock_event",
                 "find_booking",
                 "save_booking",
                 "find_redeemed_for_booking",
                 "has_confirmed_booking",
+                "withdraw_pending_for_user_event",
                 "record_transaction",
                 "save_member",
                 "commit"
@@ -333,6 +371,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_holder_who_no_longer_holds_the_event_has_their_pending_notice_withdrawn() {
+        let event = event();
+
+        let last_booking = run(Scripted::default(), &event).await;
+        let another_remains = run(
+            Scripted {
+                other_confirmed: true,
+                ..Scripted::default()
+            },
+            &event,
+        )
+        .await;
+
+        assert_eq!(
+            last_booking.withdrawn_for.only(),
+            (event.ticketed_event_id, event.user_id)
+        );
+        assert!(another_remains.withdrawn_for.all().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_booking_recorded_for_another_user_is_refused_and_nothing_is_written() {
         let run = run(
             Scripted {
@@ -346,7 +405,14 @@ mod tests {
         assert!(matches!(run.result, Err(UserError::BookingMismatch)));
         assert_eq!(
             run.log.calls(),
-            ["begin", "claim_event", "lock_member", "find_booking"]
+            [
+                "begin",
+                "bound_lock_wait",
+                "claim_event",
+                "lock_member",
+                "lock_event",
+                "find_booking"
+            ]
         );
         assert!(run.bookings.all().is_empty());
         assert!(run.members.all().is_empty());
@@ -383,8 +449,10 @@ mod tests {
             held_only.log.calls(),
             [
                 "begin",
+                "bound_lock_wait",
                 "claim_event",
                 "lock_member",
+                "lock_event",
                 "find_booking",
                 "save_booking",
                 "find_redeemed_for_booking",
@@ -488,7 +556,10 @@ mod tests {
             .calls()
             .contains(&"has_confirmed_booking".to_string()));
         assert!(already_cancelled.bookings.all().is_empty());
-        assert_eq!(redelivered.log.calls(), ["begin", "claim_event", "commit"]);
+        assert_eq!(
+            redelivered.log.calls(),
+            ["begin", "bound_lock_wait", "claim_event", "commit"]
+        );
         for run in [another_remains, never_seen, already_cancelled, redelivered] {
             assert!(run.members.all().is_empty());
             assert!(run.transactions.all().is_empty());
