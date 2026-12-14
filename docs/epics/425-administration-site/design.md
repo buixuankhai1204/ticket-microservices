@@ -434,6 +434,8 @@ sequenceDiagram
     K->>US: EventCancelled
     US->>UDB: txn: processed_events? → advisory lock on ticketed_event_id → withdraw the event's pending event_rescheduled emails
     Note over US,UDB: earn stars and revoke stars for a booking of the same ticketed event take the same advisory lock before they change its confirmed status, so the holder set read above is stable while the lock is held
+    Note over US,UDB: earn stars for a holder confirmed after a reschedule was consumed queues the latest reschedule notice of that event for that holder, once (ON CONFLICT)
+    Note over US,UDB: revoke stars for a cancelled holder withdraws that holder's pending event_rescheduled email for the event in the same transaction, under the lock
 ```
 
 ### D14 — Queued emails are sent
