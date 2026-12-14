@@ -48,8 +48,8 @@ const pages: RouteObject[] = [
           {
             index: true,
             lazy: async () => ({
-              Component: (await import('./pages/admin/AdminHomePage'))
-                .AdminHomePage,
+              Component: (await import('./pages/admin/OverviewPage'))
+                .OverviewPage,
             }),
           },
           {
