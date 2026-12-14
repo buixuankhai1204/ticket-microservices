@@ -73,11 +73,15 @@ python3 scripts/ticket-env.py gc [--dry-run]                     # see Lifecycle
 
 ## Lifecycle
 
+Destroy an environment as soon as the work it served is done: `down` removes its containers, networks
+and volumes. A stopped environment still holds containers and disk, so `stop` is only for a ticket a
+person has to pick up.
+
 | Who | Does |
 |---|---|
-| implementer | `up`, checks, `stop` before returning |
-| verifier | `up --fresh`, checks, `stop` |
-| orchestrator | `down` after the merge; leaves it stopped for a person on `needs-human` or a hand-over |
+| implementer | `up`, checks, `down` before returning |
+| verifier | `up --fresh`, checks, `down` |
+| orchestrator | `down` after the merge and at the end of the run, for anything left; `stop` only on `needs-human` or a hand-over, so a person keeps the data |
 | `gc`, before each wave or run | stops one idle for 24 h (`--stop-after`); removes one whose branch is gone from origin, or that sat stopped for 14 days (`--keep`), and images unused that long |
 
 At most `TICKET_ENV_MAX` environments run at once (default 3, the same as the implementer cap);

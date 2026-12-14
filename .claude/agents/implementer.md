@@ -87,8 +87,9 @@ the services.
 
 Run `up` again after each change you want to check (it rebuilds only what changed), with `--fresh`
 after editing a migration that already ran there. Add a service with `add` when a check shows you
-need it and say why in the PR. `stop` the environment before you return: that frees its memory and
-its place under the cap, and a fix round resumes it with `up`. If `up` is refused at the cap, the
+need it and say why in the PR. Destroy the environment with `down` before you return: its containers,
+networks and volumes go, and a fix round creates it again with `up`. Only when you return `BLOCKED`
+or `FAILED` and a person needs the data, `stop` it instead and name it in your report. If `up` is refused at the cap, the
 runtime checks are `skipped` with that reason, never `pass`. Never touch
 another environment or the default `docker compose` stack.
 

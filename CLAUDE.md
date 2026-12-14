@@ -490,9 +490,10 @@ State lives in the main checkout's git-ignored `.ticket-envs/`.
   checks every selection.
 - Ids: `<epic-id>-t<k>`, `<epic-id>-epic`, `issue-<n>`. The spec names the services: an
   `Environment` line per task in `tasks.md`, and in the triage and plan comments of an issue.
-- Lifecycle: the implementer runs `up` when a runtime check needs it and `stop` when done; the
-  verifier runs `up --fresh`, so it proves the change on clean data; the orchestrator runs `down`
-  after the merge and leaves it stopped, data kept, on `needs-human` or a hand-over. `gc` before each
+- Lifecycle: **destroy the containers once the task is done.** The implementer runs `up` when a
+  runtime check needs it and `down` before returning; the verifier runs `up --fresh`, so it proves the
+  change on clean data, then `down`; the orchestrator runs `down` after the merge for anything left.
+  Only a `needs-human` ticket or a hand-over is left stopped, data kept. `gc` before each
   wave or run stops idle ones and removes those whose branch is gone from origin.
 - Evidence: `status` (readiness, connectors, dead letters, consumer lag; exit 1 on a problem),
   `logs --grep <request or booking id>` across services, `token` for API calls. The verifier answers

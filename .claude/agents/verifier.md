@@ -45,8 +45,8 @@ eval "$(python3 scripts/ticket-env.py env <env id>)"
 ```
 
 Run `up` from the checkout path. `--fresh` wipes what the implementer left, so you prove the change
-on a clean database with every migration run from zero. Run `python3 scripts/ticket-env.py stop <env id>`
-when your checks are done. That one environment is the only state you change.
+on a clean database with every migration run from zero. Run `python3 scripts/ticket-env.py down <env id>`
+when your checks are done, after you have copied the evidence you need into your report. That one environment is the only state you change.
 
 After the runtime checks, `python3 scripts/ticket-env.py status <env id>` must exit 0: a passing
 request with a dead letter or a stopped connector behind it is a `fail`, unless the check sent a bad

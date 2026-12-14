@@ -267,7 +267,9 @@ Where the services come from: each task in `tasks.md` has an `Environment:` line
 triage and plan comments have one. Unit, contract, integration and component tests need none
 (Testcontainers already isolates them); the e2e tier, a saga across services, a request through
 Kong and the web Playwright flow do. Ids are `<epic-id>-t<k>`, `<epic-id>-epic` for integration,
-and `issue-<n>`. `python3 scripts/ticket-env.py ls` shows every environment; the `ticket-env`
+and `issue-<n>`. An environment is destroyed (`down`) as soon as its work is done: by the implementer
+before returning, by the verifier after its checks, and by the orchestrator after the merge; only a
+`needs-human` ticket keeps a stopped one. `python3 scripts/ticket-env.py ls` shows every environment; the `ticket-env`
 skill has the commands.
 
 ## What a PR looks like
