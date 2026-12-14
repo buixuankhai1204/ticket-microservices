@@ -13,6 +13,8 @@ var (
 
 	ErrEventNotEditable = errors.New("the event is cancelled or has ended")
 
+	ErrInvalidCancelReason = errors.New("reason must be 1 to 500 characters")
+
 	ErrInvalidSeat = errors.New("invalid seat")
 
 	ErrSeatUnavailable = errors.New("seat unavailable")

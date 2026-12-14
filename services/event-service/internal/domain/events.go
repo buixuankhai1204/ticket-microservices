@@ -113,3 +113,24 @@ func (e SeatReservationFailedEvent) EventID() uuid.UUID     { return e.ID }
 func (e SeatReservationFailedEvent) AggregateID() uuid.UUID { return e.BookingID }
 func (e SeatReservationFailedEvent) EventType() string      { return "SeatReservationFailed" }
 func (e SeatReservationFailedEvent) AggregateType() string  { return "seat_reservation" }
+
+type EventCancelledEvent struct {
+	ID              uuid.UUID `json:"event_id"`
+	TicketedEventID uuid.UUID `json:"ticketed_event_id"`
+	Reason          string    `json:"reason"`
+	CancelledAt     time.Time `json:"cancelled_at"`
+}
+
+func NewEventCancelledEvent(ticketedEventID uuid.UUID, reason string, cancelledAt time.Time) EventCancelledEvent {
+	return EventCancelledEvent{
+		ID:              uuid.New(),
+		TicketedEventID: ticketedEventID,
+		Reason:          reason,
+		CancelledAt:     cancelledAt,
+	}
+}
+
+func (e EventCancelledEvent) EventID() uuid.UUID     { return e.ID }
+func (e EventCancelledEvent) AggregateID() uuid.UUID { return e.TicketedEventID }
+func (e EventCancelledEvent) EventType() string      { return "EventCancelled" }
+func (e EventCancelledEvent) AggregateType() string  { return "event" }

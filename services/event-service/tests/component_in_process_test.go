@@ -1206,3 +1206,76 @@ func TestAnEventThatIsCancelledOrHasEndedRefusesEveryLifecycleChangeAndKeepsItsS
 		t.Fatalf("after the refusals the event is %s %q with %d history rows, want cancelled, Fair and only its creation", status, name, changes)
 	}
 }
+
+func TestCancellingAnEventRecordsWhyAndAnnouncesItOnce(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	onSale := s.createEvent(1, 1)
+	draft := s.createEventAs("draft").ID
+	cancel := func(id uuid.UUID) string { return "/" + id.String() + "/cancel" }
+	because := map[string]any{"reason": " The venue is flooded "}
+
+	path := "/api/v1/admin/events" + cancel(onSale)
+	anonymous, _, _ := s.call(http.MethodPost, path, because)
+	buyer, _, _ := s.call(http.MethodPost, path, because, "Authorization", common.Bearer(common.JWTKey(), uuid.New()))
+	if anonymous != http.StatusUnauthorized || buyer != http.StatusForbidden {
+		t.Fatalf("POST %s: anonymous %d, buyer %d, want 401 and 403", path, anonymous, buyer)
+	}
+	for _, step := range []struct {
+		path string
+		body any
+		want int
+	}{
+		{cancel(onSale), []byte(`{`), http.StatusBadRequest},
+		{cancel(onSale), map[string]any{}, http.StatusBadRequest},
+		{cancel(onSale), map[string]any{"reason": strings.Repeat("a", domain.MaxCancelReasonLength+1)}, http.StatusBadRequest},
+		{"/not-a-uuid/cancel", because, http.StatusBadRequest},
+		{cancel(uuid.New()), because, http.StatusNotFound},
+		{cancel(draft), because, http.StatusConflict},
+		{cancel(onSale), because, http.StatusOK},
+		{cancel(onSale), because, http.StatusConflict},
+	} {
+		code, raw := s.adminWrite(http.MethodPost, step.path, step.body)
+		if code != step.want {
+			t.Fatalf("POST %s with %v = %d %s, want %d", step.path, step.body, code, raw, step.want)
+		}
+		if code == http.StatusOK && decode[struct {
+			Status string `json:"status"`
+		}](t, raw).Status != "cancelled" {
+			t.Fatalf("POST %s answered %s, want status cancelled", step.path, raw)
+		}
+	}
+
+	_, _, raw := s.call(http.MethodGet, "/api/v1/events/"+onSale.String(), nil)
+	public := decode[publicEvent](t, raw)
+	if public.Status != "cancelled" || public.CancelReason == nil || *public.CancelReason != "The venue is flooded" {
+		t.Fatalf("public read = %s, want cancelled with the trimmed reason", raw)
+	}
+
+	_, raw = s.adminGet("/" + onSale.String() + "/history")
+	history := decode[struct {
+		Data []struct {
+			Action     string    `json:"action"`
+			ActorID    uuid.UUID `json:"actor_id"`
+			FromStatus *string   `json:"from_status"`
+			ToStatus   *string   `json:"to_status"`
+			Reason     *string   `json:"reason"`
+		} `json:"data"`
+	}](t, raw).Data
+	if len(history) != 2 || history[0].Action != "cancelled" || history[0].ActorID != common.AdminID ||
+		ptrText(history[0].FromStatus) != "on_sale" || ptrText(history[0].ToStatus) != "cancelled" ||
+		ptrText(history[0].Reason) != "The venue is flooded" {
+		t.Fatalf("history = %s, want the cancellation by the admin with its reason above the creation", raw)
+	}
+
+	published := s.tap.Events()
+	if len(published) != 1 {
+		t.Fatalf("published = %v, want one EventCancelled", s.tap.Types())
+	}
+	got := published[0]
+	if got.EventType != "EventCancelled" || got.AggregateType != "event" || got.AggregateID != onSale ||
+		got.Payload["event_id"] != got.ID.String() || got.Payload["ticketed_event_id"] != onSale.String() ||
+		got.Payload["reason"] != "The venue is flooded" || got.Payload["cancelled_at"] == nil {
+		t.Fatalf("published %+v, want EventCancelled for %s", got, onSale)
+	}
+}
