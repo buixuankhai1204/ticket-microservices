@@ -6,6 +6,7 @@ import {
   useQuery,
 } from '@tanstack/react-query';
 import { z } from 'zod';
+import { fetchAllPages } from '@/shared/api/fetchAllPages';
 import { request } from '@/shared/api/http';
 import type { LifecycleAction } from '../model/actions';
 import { adminEventDetailSchema, adminEventPageSchema } from '../model/event';
@@ -46,6 +47,19 @@ function adminEventsQuery(filter: AdminEventsFilter) {
 
 export function useAdminEvents(filter: AdminEventsFilter) {
   return useQuery(adminEventsQuery(filter));
+}
+
+export function useUpcomingAdminEvents() {
+  return useQuery({
+    queryKey: [...adminEventsKey, 'upcoming'],
+    queryFn: ({ signal }) =>
+      fetchAllPages(
+        (offset) =>
+          listAdminEvents({ when: 'upcoming', limit: 100, offset }, signal),
+        { keyOf: (event) => event.id },
+      ),
+    staleTime: 0,
+  });
 }
 
 export function useAdminEventCounts(
