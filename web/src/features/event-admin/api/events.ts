@@ -6,12 +6,14 @@ import {
   useQuery,
 } from '@tanstack/react-query';
 import { z } from 'zod';
+import { fetchAllPages } from '@/shared/api/fetchAllPages';
 import { request } from '@/shared/api/http';
 import type { LifecycleAction } from '../model/actions';
 import { adminEventDetailSchema, adminEventPageSchema } from '../model/event';
 import type { AdminEventStatus, EventListFilter } from '../model/filters';
 
 export const ADMIN_EVENTS_PAGE_SIZE = 20;
+export const MAX_UPCOMING_EVENTS = 500;
 export const adminEventsKey = ['admin', 'events'] as const;
 
 export interface AdminEventsFilter extends EventListFilter {
@@ -46,6 +48,36 @@ function adminEventsQuery(filter: AdminEventsFilter) {
 
 export function useAdminEvents(filter: AdminEventsFilter) {
   return useQuery(adminEventsQuery(filter));
+}
+
+export function useUpcomingAdminEvents() {
+  return useQuery({
+    queryKey: [...adminEventsKey, 'upcoming'],
+    queryFn: async ({ signal }) => {
+      let total = 0;
+      const events = await fetchAllPages(
+        async (offset) => {
+          const page = await listAdminEvents(
+            { when: 'upcoming', limit: 100, offset },
+            signal,
+          );
+          total = page.pagination.total;
+          return {
+            ...page,
+            pagination: {
+              ...page.pagination,
+              total: Math.min(total, MAX_UPCOMING_EVENTS),
+            },
+          };
+        },
+        { keyOf: (event) => event.id, maxItems: MAX_UPCOMING_EVENTS },
+      );
+      return { events, total };
+    },
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
 }
 
 export function useAdminEventCounts(
