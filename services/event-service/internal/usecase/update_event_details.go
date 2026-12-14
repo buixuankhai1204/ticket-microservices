@@ -46,7 +46,8 @@ func (uc *UpdateEventDetailsUseCase) Execute(ctx context.Context, in UpdateEvent
 		return domain.Event{}, err
 	}
 	now := time.Now().UTC()
-	changed, err := event.UpdateDetails(in.Name, in.Description, in.Venue, in.StartsAt, in.EndsAt, now)
+	oldStartsAt, oldEndsAt := event.StartsAt, event.EndsAt
+	changed, rescheduled, err := event.UpdateDetails(in.Name, in.Description, in.Venue, in.StartsAt, in.EndsAt, now)
 	if err != nil {
 		return domain.Event{}, err
 	}
@@ -55,6 +56,11 @@ func (uc *UpdateEventDetailsUseCase) Execute(ctx context.Context, in UpdateEvent
 	}
 	if err := uc.repo.InsertEventChange(ctx, tx, domain.NewUpdatedChange(event, in.ActorID, changed, now)); err != nil {
 		return domain.Event{}, err
+	}
+	if rescheduled {
+		if err := uc.repo.WriteOutbox(ctx, tx, domain.NewEventRescheduledEvent(event, oldStartsAt, oldEndsAt, now)); err != nil {
+			return domain.Event{}, err
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
