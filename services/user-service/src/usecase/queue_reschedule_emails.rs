@@ -188,7 +188,7 @@ mod tests {
         let mut oversize_name = valid.clone();
         oversize_name.name = "x".repeat(201);
         let mut blank_venue = valid.clone();
-        blank_venue.venue = " \r\n ".to_string();
+        blank_venue.venue = " \r\n \u{200B}\u{202E} ".to_string();
         let mut ends_before_it_starts = valid.clone();
         ends_before_it_starts.new_ends_at = valid.new_starts_at;
         let mut already_started = valid.clone();
@@ -206,6 +206,24 @@ mod tests {
             assert!(matches!(run.result, Err(UserError::InvalidEventNotice(_))));
             assert!(run.log.calls().is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn the_stored_notice_is_the_bounded_sanitised_text_whatever_surrounds_it() {
+        let mut padded = event();
+        let noise = "\u{0}\u{202E}\u{200B} \t\r\n".repeat(50_000);
+        padded.name = format!("{noise}Gala{noise}");
+        padded.venue = format!("{noise}Hall");
+
+        let run = run(false, false, &padded).await;
+
+        assert!(run.result.is_ok());
+        let notice = padded.notice();
+        assert_eq!(
+            (notice.name.as_str(), notice.venue.as_str()),
+            ("Gala", "Hall")
+        );
+        assert!(padded.name.len() > 1_000_000);
     }
 
     #[tokio::test]

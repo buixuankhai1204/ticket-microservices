@@ -48,8 +48,8 @@ impl EventRescheduled {
 
     pub fn notice(&self) -> RescheduleNotice {
         RescheduleNotice {
-            name: self.name.clone(),
-            venue: self.venue.clone(),
+            name: single_line(&self.name),
+            venue: single_line(&self.venue),
             old_starts_at: self.old_starts_at,
             old_ends_at: self.old_ends_at,
             new_starts_at: self.new_starts_at,

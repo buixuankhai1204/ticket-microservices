@@ -47,6 +47,10 @@ impl RevokeStarsUseCase {
             .lock_member(&mut tx, event.user_id)
             .await?;
 
+        self.email_repository
+            .lock_event(&mut tx, event.ticketed_event_id)
+            .await?;
+
         let recorded = self
             .membership_repository
             .find_booking(&mut tx, event.booking_id)
@@ -68,9 +72,6 @@ impl RevokeStarsUseCase {
             return Ok(StarOutcome::Unchanged);
         }
 
-        self.email_repository
-            .lock_event(&mut tx, event.ticketed_event_id)
-            .await?;
         self.membership_repository
             .save_booking(
                 &mut tx,
@@ -304,12 +305,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_cancelled_booking_locks_its_ticketed_event_before_the_booking_is_written() {
+    async fn a_cancelled_booking_locks_its_ticketed_event_before_reading_or_writing_the_booking() {
         let run = run(Scripted::default(), &event()).await;
 
         let calls = run.log.calls();
         let position = |call: &str| calls.iter().position(|c| c == call).unwrap();
         assert!(position("lock_member") < position("lock_event"));
+        assert!(position("lock_event") < position("find_booking"));
         assert!(position("lock_event") < position("save_booking"));
     }
 
@@ -334,8 +336,8 @@ mod tests {
                 "begin",
                 "claim_event",
                 "lock_member",
-                "find_booking",
                 "lock_event",
+                "find_booking",
                 "save_booking",
                 "find_redeemed_for_booking",
                 "has_confirmed_booking",
@@ -371,7 +373,13 @@ mod tests {
         assert!(matches!(run.result, Err(UserError::BookingMismatch)));
         assert_eq!(
             run.log.calls(),
-            ["begin", "claim_event", "lock_member", "find_booking"]
+            [
+                "begin",
+                "claim_event",
+                "lock_member",
+                "lock_event",
+                "find_booking"
+            ]
         );
         assert!(run.bookings.all().is_empty());
         assert!(run.members.all().is_empty());
@@ -410,8 +418,8 @@ mod tests {
                 "begin",
                 "claim_event",
                 "lock_member",
-                "find_booking",
                 "lock_event",
+                "find_booking",
                 "save_booking",
                 "find_redeemed_for_booking",
                 "save_redemption",

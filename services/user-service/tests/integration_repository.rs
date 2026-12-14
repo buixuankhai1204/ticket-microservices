@@ -1030,7 +1030,7 @@ async fn queue(
             ticketed_event_id,
             source_event_id,
             notice,
-            Utc::now(),
+            Utc::now() - Duration::minutes(1),
         )
         .await
         .unwrap();
@@ -1259,4 +1259,19 @@ async fn the_event_lock_makes_a_rival_on_the_same_event_wait_but_not_one_on_anot
         .await
         .expect("the rival must finish once the holder commits")
         .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_stalled_event_lock_holder_makes_a_rival_fail_with_a_retryable_lock_timeout() {
+    let fx = fixture().await;
+    let emails = PostgresEmailNotificationRepository::new();
+    let event = Uuid::new_v4();
+    let mut holder = fx.transactor.begin().await.unwrap();
+    emails.lock_event(&mut holder, event).await.unwrap();
+
+    let mut rival = fx.transactor.begin().await.unwrap();
+    let refused = emails.lock_event(&mut rival, event).await;
+
+    assert_eq!(sqlstate(refused), Some("55P03".to_string()));
 }
