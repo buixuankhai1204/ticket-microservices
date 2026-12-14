@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::domain::{Booking, BookingSummary, Discount, Pagination};
+use crate::domain::{Booking, BookingSummary, CheckInRefusal, Discount, Pagination};
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateBookingRequest {
@@ -14,6 +14,16 @@ pub struct CreateBookingRequest {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RequestDiscountRequest {
     pub stars: i64,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct AdminCancelRequest {
+    pub note: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CheckInRequest {
+    pub event_id: Uuid,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -192,6 +202,29 @@ impl From<&BookingSummary> for BookingSummaryResponse {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ErrorResponse {
     pub error: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CheckInRefusedResponse {
+    pub error: String,
+    pub code: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checked_in_at: Option<DateTime<Utc>>,
+}
+
+impl From<CheckInRefusal> for CheckInRefusedResponse {
+    fn from(refusal: CheckInRefusal) -> Self {
+        let (code, checked_in_at) = match refusal {
+            CheckInRefusal::NotConfirmed => ("not_confirmed", None),
+            CheckInRefusal::WrongEvent => ("wrong_event", None),
+            CheckInRefusal::AlreadyCheckedIn(at) => ("already_checked_in", Some(at)),
+        };
+        Self {
+            error: refusal.to_string(),
+            code,
+            checked_in_at,
+        }
+    }
 }
 
 #[cfg(test)]

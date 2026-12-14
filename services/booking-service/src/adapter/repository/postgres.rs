@@ -496,6 +496,47 @@ impl BookingRepository for PostgresBookingRepository {
         Ok(())
     }
 
+    async fn update_admin_cancel(
+        &self,
+        tx: &mut Tx,
+        booking: &Booking,
+    ) -> Result<(), BookingError> {
+        let conn = tx.conn();
+        sqlx::query(
+            "UPDATE bookings SET status = $1, failure_reason = $2, hold_expires_at = $3, \
+             cancelled_by = $4, cancel_note = $5, updated_at = $6 WHERE id = $7",
+        )
+        .bind(booking.status.as_str())
+        .bind(&booking.failure_reason)
+        .bind(booking.hold_expires_at)
+        .bind(booking.admin.cancelled_by)
+        .bind(&booking.admin.cancel_note)
+        .bind(booking.updated_at)
+        .bind(booking.id)
+        .execute(&mut *conn)
+        .await
+        .map_err(database_error)?;
+
+        Ok(())
+    }
+
+    async fn update_check_in(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError> {
+        let conn = tx.conn();
+        sqlx::query(
+            "UPDATE bookings SET checked_in_at = $1, checked_in_by = $2, updated_at = $3 \
+             WHERE id = $4",
+        )
+        .bind(booking.admin.checked_in_at)
+        .bind(booking.admin.checked_in_by)
+        .bind(booking.updated_at)
+        .bind(booking.id)
+        .execute(&mut *conn)
+        .await
+        .map_err(database_error)?;
+
+        Ok(())
+    }
+
     async fn mark_processed(&self, tx: &mut Tx, event_id: Uuid) -> Result<bool, BookingError> {
         let conn = tx.conn();
         let result = sqlx::query(

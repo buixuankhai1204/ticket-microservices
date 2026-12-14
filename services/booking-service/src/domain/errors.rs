@@ -1,6 +1,17 @@
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use thiserror::Error;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum CheckInRefusal {
+    #[error("booking is not confirmed")]
+    NotConfirmed,
+    #[error("booking is for another event")]
+    WrongEvent,
+    #[error("booking is already checked in")]
+    AlreadyCheckedIn(DateTime<Utc>),
+}
 
 #[derive(Debug, Error)]
 pub enum BookingError {
@@ -22,6 +33,10 @@ pub enum BookingError {
     HoldExpired,
     #[error("event cancelled")]
     EventCancelled,
+    #[error("the note must be 1 to 500 characters")]
+    InvalidCancelNote,
+    #[error(transparent)]
+    CheckInRefused(#[from] CheckInRefusal),
     #[error("invalid stars")]
     InvalidStars,
     #[error("booking is not held")]

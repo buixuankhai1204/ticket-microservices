@@ -133,6 +133,9 @@ pub trait BookingRepository: Send + Sync {
     async fn create(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError>;
     async fn update_status(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError>;
     async fn update_pricing(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError>;
+    async fn update_admin_cancel(&self, tx: &mut Tx, booking: &Booking)
+        -> Result<(), BookingError>;
+    async fn update_check_in(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError>;
     async fn mark_processed(&self, tx: &mut Tx, event_id: Uuid) -> Result<bool, BookingError>;
     async fn write_outbox(&self, tx: &mut Tx, event: &DomainEvent) -> Result<(), BookingError>;
     async fn find_by_id(&self, tx: &mut Tx, id: Uuid) -> Result<Booking, BookingError>;

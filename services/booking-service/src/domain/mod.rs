@@ -11,14 +11,14 @@ pub use discount::{
     check_percent, Discount, DiscountStatus, RejectionReason, MAX_DISCOUNT_STARS,
     MIN_DISCOUNT_STARS,
 };
-pub use entities::{AdminRecord, Booking, BookingStatus};
-pub use errors::BookingError;
+pub use entities::{AdminRecord, Booking, BookingStatus, CancelNote};
+pub use errors::{BookingError, CheckInRefusal};
 pub use events::{
     BookingCancelled, BookingConfirmed, BookingHeld, BookingRequested, DomainEvent, EventCancelled,
     SeatReservationFailed, SeatReserved, StarRedemptionRejected, StarRedemptionRequested,
-    StarRedemptionWithdrawn, StarsRedeemed, REASON_BOOKING_QUARANTINED, REASON_EVENT_CANCELLED,
-    REASON_HOLD_EXPIRED, REASON_RESERVATION_TIMEOUT, REASON_SEAT_UNAVAILABLE,
-    REASON_USER_CANCELLED,
+    StarRedemptionWithdrawn, StarsRedeemed, REASON_ADMIN_CANCELLED, REASON_BOOKING_QUARANTINED,
+    REASON_EVENT_CANCELLED, REASON_HOLD_EXPIRED, REASON_RESERVATION_TIMEOUT,
+    REASON_SEAT_UNAVAILABLE, REASON_USER_CANCELLED,
 };
 pub use filter::BookingFilter;
 pub use pagination::{Pagination, DEFAULT_LIMIT};
