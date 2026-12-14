@@ -52,7 +52,7 @@ sequenceDiagram
     participant EDB as event DB
 
     A->>W: Save as draft on the new event form
-    W->>ES: POST /api/v1/events {name, venue, starts_at, ends_at, sections, status: draft}
+    W->>ES: POST /api/v1/events {name, description, venue, starts_at, ends_at, layout, status: draft}
     ES->>ES: verify token, caller in EVENT_ADMIN_USER_IDS, admin id into the request context, build event and seats
     ES->>EDB: txn: insert events(draft) + seats + event_changes(created, admin id)
     ES-->>W: 201 Created {id, status: draft}
@@ -121,6 +121,7 @@ sequenceDiagram
         ES->>K: SeatReservationFailed (seat_reservation.events, key=booking_id)
         K->>BS: SeatReservationFailed
         BS->>BDB: txn: processed_events? → SELECT bookings FOR UPDATE → cancelled with the reason + outbox(BookingCancelled)
+        Note over BS,BDB: the booking row keeps the reason received, the BookingCancelled event carries seat_unavailable as before this epic
     end
 ```
 
@@ -180,8 +181,8 @@ sequenceDiagram
         Note over ES,EDB: no such event: 404 Not Found
         alt not cancelled and not ended
             ES->>EDB: txn: (same transaction) update details + event_changes(updated, changed fields)
-            opt the dates of an on-sale or paused event changed (T18)
-                ES->>EDB: txn: (same transaction) outbox(EventRescheduled) (planned: T18)
+            opt the dates of an on-sale or paused event changed
+                ES->>EDB: txn: (same transaction) outbox(EventRescheduled)
             end
             ES-->>W: 200 OK {event}
         else cancelled or ended
@@ -203,8 +204,10 @@ sequenceDiagram
     participant BS as booking-service
     participant BDB as booking DB
 
+    Note over W,BS: before the dialog the web reads the booking summary (D9) to state the impact, and the cancel is allowed when the counts cannot be read
     A->>W: Cancel event, reason and the event name typed back
     W->>ES: POST /api/v1/admin/events/{eventID}/cancel {reason}
+    Note over W,ES: eventID is not a UUID or the body is malformed: 400 Bad Request before any lock
     ES->>ES: validate the reason, 1 to 500 characters
     alt the reason is empty or too long
         ES-->>W: 400 Bad Request {error}
@@ -222,6 +225,7 @@ sequenceDiagram
             ES-->>W: 409 Conflict {error}
         end
     end
+    Note over W,BS: after the 200 the web re-reads the summary every 5 s until open_bookings is 0 or the read is refused, and a quarantined pending booking (D7) keeps it above 0 until a person clears it
 ```
 
 ### D7 — The bookings of a cancelled event are cancelled
@@ -266,7 +270,7 @@ sequenceDiagram
     participant EDB as event DB
 
     Note over ES,EDB: a reservation holds SELECT events FOR KEY SHARE
-    Note over ES,EDB: the cancel locks FOR UPDATE first, so a reservation either commits before the cancel or sees cancelled (planned: T6)
+    Note over ES,EDB: the cancel locks FOR UPDATE first, so a reservation either commits before the cancel or sees cancelled
     Note over BS,BDB: a create or confirm and the closure write take a per-event advisory lock in turn, so each commits before the closure is recorded (the drain then cancels it, D7) or sees the closure and is refused
     alt the booking was created or confirmed before the closure was recorded
         BS->>BDB: txn: the reaper claims it like any open booking of a closed event (D7)
@@ -305,7 +309,8 @@ sequenceDiagram
     ES-->>W: 200 {sections, totals}
     W->>BS: GET /api/v1/admin/bookings/summary?event_id={eventID}
     BS->>BDB: txn: (read only) counts by status, confirmed seats, ticket value, discounts, checked in, open
-    BS-->>W: 200 {by_status, confirmed_seats, ticket_value_minor, discount_minor, net_minor, checked_in, open_bookings}
+    BS-->>W: 200 {by_status, confirmed_seats, ticket_value_minor, discount_minor, net_minor, checked_in_bookings, checked_in_seats, open_bookings}
+    Note over W,BS: the bookings list is read when the Bookings tab is first opened and the history when the History tab is, and status is sent only for a filter other than All
     W->>BS: GET /api/v1/admin/bookings?event_id={eventID}&status=confirmed&limit=20&offset=0
     BS->>BDB: txn: (read only) count and page of bookings
     BS-->>W: 200 {data, pagination}
@@ -338,16 +343,21 @@ sequenceDiagram
     end
     A->>W: Cancel booking with a note, confirmed in a dialog
     W->>BS: POST /api/v1/admin/bookings/{id}/cancel {note}
-    BS->>BDB: txn: SELECT bookings FOR UPDATE
-    alt the booking is pending, held or confirmed
-        BS->>BDB: txn: (same transaction) cancelled, reason admin_cancelled, cancelled_by, cancel_note + outbox(BookingCancelled)
-        BS-->>W: 200 OK {booking}
-        BS->>K: BookingCancelled (booking.events, key=booking_id)
-        Note over K: the existing consumers react as in D7
-    else already cancelled
-        BS-->>W: 409 Conflict {error}
-    else no such booking
-        BS-->>W: 404 Not Found {error}
+    Note over W,BS: id is not a UUID or the body is malformed: 400 Bad Request before any lock
+    alt the note is empty or over 500 characters
+        BS-->>W: 400 Bad Request {error}
+    else the note is valid
+        BS->>BDB: txn: SELECT bookings FOR UPDATE
+        alt the booking is pending, held or confirmed
+            BS->>BDB: txn: (same transaction) cancelled, reason admin_cancelled, cancelled_by, cancel_note + outbox(BookingCancelled)
+            BS-->>W: 200 OK {booking}
+            BS->>K: BookingCancelled (booking.events, key=booking_id)
+            Note over K: the existing consumers react as in D7
+        else already cancelled
+            BS-->>W: 409 Conflict {error}
+        else no such booking
+            BS-->>W: 404 Not Found {error}
+        end
     end
 ```
 
@@ -363,6 +373,7 @@ sequenceDiagram
 
     A->>W: Scan or type a booking id on the check-in screen of an event
     W->>BS: POST /api/v1/admin/bookings/{id}/check-in {event_id}
+    Note over W,BS: id or event_id is not a UUID: 400 Bad Request before any lock
     BS->>BDB: txn: SELECT bookings FOR UPDATE
     alt confirmed, for this event, not checked in
         BS->>BDB: txn: (same transaction) checked_in_at, checked_in_by
@@ -417,7 +428,7 @@ sequenceDiagram
     Note over EDB,K: Debezium tails the WAL, aggregate_type event routes to event.events
     ES->>K: EventRescheduled (event.events, key=ticketed_event_id)
     K->>US: EventRescheduled
-    alt no event_type header, an undeserializable payload or an unusable notice (name or venue empty or oversize, end not after start)
+    alt no event_type header, an undeserializable payload or an unusable notice (name or venue with no letter or digit or oversize, end not after start)
         US->>US: dead-letter to event.events.dlq, then commit
     else a valid event
         US->>UDB: txn: processed_events? → advisory lock on ticketed_event_id (shared with earn and revoke below) → withdraw the event's pending event_rescheduled emails → upsert the event's event_reschedule_notices row → SELECT DISTINCT user_id FROM membership_bookings WHERE ticketed_event_id AND status confirmed → insert email_notifications(event_rescheduled, pending) ON CONFLICT (source_event_id, user_id) DO NOTHING
@@ -518,7 +529,7 @@ sequenceDiagram
 | import rule | A feature never imports another feature. `EventDetailPage` in `app/` loads the booking summary through `features/booking-admin` and passes the counts to `features/event-admin` components (figures, `CancelEventDialog`) as props; `CheckInPage` in `app/` picks the event from `features/events` (public list, upcoming) and hands its id to `CheckInScanner`. |
 | `shared/ui/` | Existing `Table`, `Badge`, `Pagination`, `ConfirmDialog`, `ChipGroup`, `EmptyState`, `ErrorState`, `Skeleton` and `NoAccess` are reused; `Table` gains loading rows and an empty slot. New only where nothing fits: `StatCard`, `Tabs`, `ProgressBar`, `SidePanel`, `Breadcrumbs`. |
 | event edit | `EventDetailsForm`'s save confirmation says ticket holders will be emailed when an on-sale or paused event's dates change (T13). |
-| public pages | `EventStatusBadge` shows Cancelled and Sales paused; `EventPage` hides seat selection with a notice and the cancel reason; `features/bookings/model/messages.ts` explains the new reasons. |
+| public pages | `EventStatusBadge` shows Cancelled and Sales paused; `EventPage` hides seat selection, the food and add-on menu and, for a cancelled or ended event, the calendar button, with a notice and the cancel reason; `features/bookings/model/messages.ts` explains the new reasons. |
 
 ### Infra and docs
 
@@ -542,8 +553,8 @@ sequenceDiagram
 | GET | `/api/v1/admin/events` | JWT, event admin | `event-admin-console-routes`, 300/min | `status` (repeatable), `q` (≤ 100 chars), `when` (`upcoming`, `past`), `limit`, `offset` | 200 envelope of `{event, seats}`, 400, 401, 403 |
 | GET | `/api/v1/admin/events/{eventID}` | JWT, event admin | same | — | 200 `{event, status, cancel_reason, status_changed_at}`, 404 |
 | PUT | `/api/v1/admin/events/{eventID}` | JWT, event admin | same | `{name, description, venue, starts_at, ends_at}` | 200 `{event}`, 400, 404, 409 |
-| POST | `/api/v1/admin/events/{eventID}/publish`, `/pause`, `/resume` | JWT, event admin | same | — | 200 `{event}`, 404, 409 |
-| POST | `/api/v1/admin/events/{eventID}/cancel` | JWT, event admin | same | `{reason}` 1–500 chars | 200 `{event}`, 400, 404, 409 |
+| POST | `/api/v1/admin/events/{eventID}/publish`, `/pause`, `/resume` | JWT, event admin | same | — | 200 `{status}` (publish `{id, status}`), 404, 409 |
+| POST | `/api/v1/admin/events/{eventID}/cancel` | JWT, event admin | same | `{reason}` 1–500 chars | 200 `{status}`, 400, 404, 409 |
 | GET | `/api/v1/admin/events/{eventID}/summary` | JWT, event admin | same | — | 200 `{sections: [{name, capacity, available, reserved, booked, booked_value_minor}], totals}`, 404 |
 | GET | `/api/v1/admin/events/{eventID}/history` | JWT, event admin | same | `limit`, `offset` | 200 envelope of `{action, actor_id, from_status, to_status, reason, changed_fields, occurred_at}`, 404 |
 | POST | `/api/v1/bookings`, `/api/v1/bookings/{id}/confirm` | JWT | `booking-routes`, 300/min | unchanged | adds `409 event cancelled` |
@@ -551,7 +562,7 @@ sequenceDiagram
 | GET | `/api/v1/admin/bookings/summary` | JWT, booking admin | same | `event_id` (required) | 200 `{by_status, confirmed_seats, ticket_value_minor, discount_minor, net_minor, checked_in_bookings, checked_in_seats, open_bookings}`, 400 |
 | GET | `/api/v1/admin/bookings/{id}` | JWT, booking admin | same | — | 200 admin booking, 404 |
 | POST | `/api/v1/admin/bookings/{id}/cancel` | JWT, booking admin | same | `{note}` 1–500 chars | 200 admin booking, 400, 404, 409 |
-| POST | `/api/v1/admin/bookings/{id}/check-in` | JWT, booking admin | same | `{event_id}` | 200 admin booking, 404, 409 `{error, code, checked_in_at?}` |
+| POST | `/api/v1/admin/bookings/{id}/check-in` | JWT, booking admin | same | `{event_id}` | 200 admin booking, 400, 404, 409 `{error, code, checked_in_at?}` |
 
 An admin booking is the owner's booking response plus `user_id`, `cancelled_by`, `cancel_note`,
 `checked_in_at`, `checked_in_by`. `summary` is a static segment, matched before `{id}`.
@@ -653,7 +664,7 @@ Consumers of `EventCancelled`: `booking-service-EventCancelled` (closures and th
      has no non-transactional mode.
    - Running code ignores the new columns; its inserts get `on_sale`. Down path: drop the table, the
      index, the constraint and the columns.
-2. **booking-service, expand (T7; T9 adds one column).**
+2. **booking-service, expand (T7; T9b adds one column and one index).**
    - T9: `bookings` gains nullable `reap_quarantined_at TIMESTAMPTZ`, set by the reaper when a pending booking
      fails to cancel or to load; the pending claims filter `reap_quarantined_at IS NULL`, held and confirmed claims do not; clearing it
      is an operator step after repair. Nullable, no default: running code ignores it.
@@ -661,7 +672,7 @@ Consumers of `EventCancelled`: `booking-service-EventCancelled` (closures and th
      recorded_at TIMESTAMPTZ NOT NULL DEFAULT now())`.
    - `bookings` gains nullable `cancelled_by UUID`, `cancel_note TEXT`, `checked_in_at TIMESTAMPTZ`,
      `checked_in_by UUID`.
-   - Three indexes, each `CREATE INDEX CONCURRENTLY IF NOT EXISTS` in its own file whose first line
+   - Indexes, each `CREATE INDEX CONCURRENTLY IF NOT EXISTS` in its own file whose first line
      is exactly `-- no-transaction +migrate NoTransaction` (sqlx needs the file to begin with
      `-- no-transaction`; `migration-safety-check.sh` looks for `+migrate NoTransaction` on line 1): `bookings (event_id, created_at DESC, id DESC)`,
      `bookings (created_at DESC, id DESC)`, and the partial
@@ -778,8 +789,8 @@ The console follows the patterns that the research found across ticket platforms
   an overlay with focus trapped and `Escape` to close.
 - **Page header:** title, one line of context, the primary action on the right (`Create event`),
   secondary actions in a menu.
-- **Tables:** a toolbar with status tabs that carry counts, a search box (debounced, `/` focuses it)
-  and filters; sticky header; status badges; numbers right-aligned in tabular figures; dates in the
+- **Tables:** a toolbar with filters, plus status tabs with counts and a search box (debounced, `/`
+  focuses it) where the list endpoint supports them; sticky header; status badges; numbers right-aligned in tabular figures; dates in the
   viewer's locale; skeleton rows while loading; an empty state with the next action; an error state
   with Retry; pagination with "1–20 of 134". Filters, search and page live in the URL so a view can
   be shared and the back button works.

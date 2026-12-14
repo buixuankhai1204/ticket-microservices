@@ -267,7 +267,7 @@ flowchart LR
 
 - **Goal:** Admins cancel a booking with a note, and door staff check a confirmed booking in exactly once.
 - **Requirements:** R24, R25, R26, R27, R28
-- **Diagram steps:** D10.8–D10.15, D11.1–D11.9
+- **Diagram steps:** D10.8–D10.16, D11.1–D11.9
 - **Skill:** `/new-rust-api-endpoint` (`http:POST:/api/v1/admin/bookings/{id}/cancel` + `publish:BookingCancelled:booking`, `http:POST:/api/v1/admin/bookings/{id}/check-in`)
 - **Files:** `services/booking-service/src/domain/entities.rs`, `src/platform/port.rs`, `src/usecase/{cancel_booking_by_admin,check_in_booking}.rs`, `src/adapter/http/`, `src/adapter/repository/postgres.rs`, `tests/component_in_process.rs`
 - **Done when:**
@@ -333,7 +333,7 @@ flowchart LR
 
 - **Goal:** Admins find any booking, see its details and cancel it for the customer.
 - **Requirements:** R35, R38
-- **Diagram steps:** D9.14–D9.16, D10.1–D10.15
+- **Diagram steps:** D9.14–D9.16, D10.1–D10.16
 - **Skill:** none
 - **Files:** `web/src/app/pages/admin/BookingsPage.tsx`, `web/src/features/booking-admin/api/cancelBooking.ts`, `web/src/features/booking-admin/components/{BookingPanel,CancelBookingDialog}.tsx`, tests
 - **Done when:**
@@ -554,3 +554,9 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
   (R32 details, R45; D5 except D5.7). T13c: Overview and History tabs and the booking summary (R32;
   D9.8-D9.13, D9.17-D9.19). T13d: the Bookings tab, BookingsTable and SidePanel (R32; D9.14-D9.16).
   Built in that order. T14 depends on T13d; T15 and T16 depend on T13c.
+- 2026-12-15, spec revision from the T11, T13d, T16 and T18 reviews. D10 draws the `400` branch for an
+  empty or over-long cancel note, which adds one arrow, so T11 cites D10.8-D10.16 and T14
+  D10.1-D10.16. The rest describes what is built: transport `400` notes (D6, D10, D11), the summary
+  read and poll around a cancel (D6), lazy tabs and the checked-in field names (D9), the reason the
+  `BookingCancelled` event carries after a failed reservation (D3), removed "planned" markers, and
+  corrected API, Data, web and UI wording. No requirement changes. Needs re-approval.
