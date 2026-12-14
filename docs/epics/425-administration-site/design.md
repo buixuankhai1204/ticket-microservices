@@ -251,6 +251,7 @@ sequenceDiagram
     PS->>PS: cancel placed add-on orders, return stock (existing)
     K->>AS: BookingCancelled
     AS->>AS: record the cancelled outcome (existing)
+    Note over BS,BDB: a late SeatReserved for a pending booking the reaper quarantined cancels it with reason booking_quarantined (BookingCancelled, compensation) and never holds it
 ```
 
 ### D8 — A booking races the cancellation
@@ -419,7 +420,7 @@ sequenceDiagram
     alt no event_type header or an undeserializable payload
         US->>US: dead-letter to event.events.dlq, then commit
     else a valid event
-        US->>UDB: txn: processed_events? → withdraw the event's pending event_rescheduled emails → SELECT DISTINCT user_id FROM membership_bookings WHERE ticketed_event_id AND status confirmed → insert email_notifications(event_rescheduled, pending) ON CONFLICT (source_event_id, user_id) DO NOTHING
+        US->>UDB: txn: processed_events? → advisory lock on ticketed_event_id (shared with earn and revoke below) → withdraw the event's pending event_rescheduled emails → SELECT DISTINCT user_id FROM membership_bookings WHERE ticketed_event_id AND status confirmed → insert email_notifications(event_rescheduled, pending) ON CONFLICT (source_event_id, user_id) DO NOTHING
         alt already processed
             US->>US: no-op, commit the offset
         else a transient SQLSTATE
@@ -431,7 +432,8 @@ sequenceDiagram
     Note over ES,EDB: later, D6 commits EventCancelled for the same event
     ES->>K: EventCancelled (event.events, key=ticketed_event_id)
     K->>US: EventCancelled
-    US->>UDB: txn: processed_events? → withdraw the event's pending event_rescheduled emails
+    US->>UDB: txn: processed_events? → advisory lock on ticketed_event_id → withdraw the event's pending event_rescheduled emails
+    Note over US,UDB: earn stars and revoke stars for a booking of the same ticketed event take the same advisory lock before they change its confirmed status, so the holder set read above is stable while the lock is held
 ```
 
 ### D14 — Queued emails are sent
