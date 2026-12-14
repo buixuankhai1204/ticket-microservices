@@ -515,3 +515,11 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
   - T21 (#457): D14 now names the TLS and auth settings on the SMTP send, the
     `attempts_exhausted` reason, the gauge timer, the stop paths (shutdown, claim error) and the
     resend after a failed result write.
+- 2026-12-11, D13 revised for a per-event lock (PR #478 review). The reschedule and cancel consumers take
+  `pg_advisory_xact_lock` on the ticketed event after `processed_events`, before they withdraw or insert,
+  so a reschedule and a cancel of one event serialise. `earn_stars` and `revoke_stars` (existing
+  booking.events consumers, user-service) take the same lock before they change a holder's confirmed
+  status, so the holder list that the reschedule reads is stable under it. Replay of an older reschedule
+  after a newer one is not ordered and stays a documented limit. Needs re-approval through `/epic-run`.
+  T20a (#478) gains the lock; `earn_stars` and `revoke_stars` gain the same call under T20b or a new
+  small task (decided at re-approval).
