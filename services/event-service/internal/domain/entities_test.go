@@ -352,35 +352,44 @@ func TestAnEventMovesOnlyAlongPublishPauseAndResumeBeforeItEnds(t *testing.T) {
 	}
 }
 
-func TestAnEditReportsTheFieldsItChangedAndIsRefusedForCancelledOrEndedEvents(t *testing.T) {
+func TestAnEditReportsWhatChangedAndIsAReschedulingOnlyWhenTheDatesOfAnEventOnSaleOrPausedMove(t *testing.T) {
 	start, end := window()
 	later := end.Add(time.Hour)
+	elsewhere := time.FixedZone("UTC+7", 7*60*60)
 	tests := []struct {
-		name     string
-		status   domain.EventStatus
-		now      time.Time
-		evName   string
-		startsAt time.Time
-		endsAt   time.Time
-		want     []string
-		wantErr  error
+		name           string
+		status         domain.EventStatus
+		now            time.Time
+		evName         string
+		startsAt       time.Time
+		endsAt         time.Time
+		want           []string
+		wantReschedule bool
+		wantErr        error
 	}{
-		{"unchanged values change nothing", domain.EventOnSale, start, "Gala", start, end, []string{}, nil},
-		{"a new name is the only change", domain.EventDraft, start, "Gala Night", start, end, []string{"name"}, nil},
-		{"moving both dates reports both", domain.EventPaused, start, "Gala", start.Add(time.Hour), later, []string{"starts_at", "ends_at"}, nil},
-		{"ends_at at or before now is refused", domain.EventOnSale, end, "Gala", start, end, nil, domain.ErrInvalidEvent},
-		{"a blank name is refused", domain.EventOnSale, start, "  ", start, end, nil, domain.ErrInvalidEvent},
-		{"a cancelled event is not editable", domain.EventCancelled, start, "Gala", start, end, nil, domain.ErrEventNotEditable},
-		{"an ended event is not editable even with a later ends_at", domain.EventOnSale, end, "Gala", start, later, nil, domain.ErrEventNotEditable},
+		{"unchanged values change nothing", domain.EventOnSale, start, "Gala", start, end, []string{}, false, nil},
+		{"the same instants written in another zone change nothing", domain.EventPaused, start, "Gala", start.In(elsewhere), end.In(elsewhere), []string{}, false, nil},
+		{"a difference too small to be stored changes nothing", domain.EventOnSale, start, "Gala", start.Add(999 * time.Nanosecond), end, []string{}, false, nil},
+		{"a new name alone is not a rescheduling", domain.EventOnSale, start, "Gala Night", start, end, []string{"name"}, false, nil},
+		{"moving only the start of an event on sale", domain.EventOnSale, start, "Gala", start.Add(time.Hour), end, []string{"starts_at"}, true, nil},
+		{"moving only the end of a paused event", domain.EventPaused, start, "Gala", start, later, []string{"ends_at"}, true, nil},
+		{"moving the dates of a draft tells nobody", domain.EventDraft, start, "Gala", start.Add(time.Hour), later, []string{"starts_at", "ends_at"}, false, nil},
+		{"ends_at at or before now is refused", domain.EventOnSale, end, "Gala", start, end, nil, false, domain.ErrInvalidEvent},
+		{"a blank name is refused", domain.EventOnSale, start, "  ", start, end, nil, false, domain.ErrInvalidEvent},
+		{"a cancelled event is not editable", domain.EventCancelled, start, "Gala", start, later, nil, false, domain.ErrEventNotEditable},
+		{"an ended event is not editable even with a later ends_at", domain.EventOnSale, end, "Gala", start, later, nil, false, domain.ErrEventNotEditable},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			event := domain.Event{ID: uuid.New(), Name: "Gala", Venue: "Grand Hall", StartsAt: start, EndsAt: end, Status: tc.status}
 
-			changed, err := event.UpdateDetails(tc.evName, "", "Grand Hall", tc.startsAt, tc.endsAt, tc.now)
+			changed, rescheduled, err := event.UpdateDetails(tc.evName, "", "Grand Hall", tc.startsAt, tc.endsAt, tc.now)
 
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("err = %v, want %v", err, tc.wantErr)
+			}
+			if rescheduled != tc.wantReschedule {
+				t.Fatalf("rescheduled = %v, want %v", rescheduled, tc.wantReschedule)
 			}
 			if tc.wantErr == nil && !slices.Equal(changed, tc.want) {
 				t.Fatalf("changed = %v, want %v", changed, tc.want)

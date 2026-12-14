@@ -1,9 +1,8 @@
 # Saga: event-reschedule-emails
 
-> Status: the consumer and the dispatcher are **implemented** in user-service, and event-service publishes
-> `EventCancelled` ([event-cancellation](event-cancellation.md)). The `EventRescheduled` producer is
-> **planned** (T18). The design is
-> `docs/epics/425-administration-site/design.md` (D13, D14); this file is the contract that
+> Status: **implemented**: the `EventRescheduled` and `EventCancelled` ([event-cancellation](event-cancellation.md))
+> producers in event-service, and the consumer and the dispatcher in user-service. The design is
+> `docs/epics/425-administration-site/design.md` (D5, D13, D14); this file is the contract that
 > `saga-consistency-reviewer` checks the code against.
 
 ## 1. Summary
@@ -18,12 +17,19 @@ recalled, so there is no compensation.
 
 | # | Service | Role | Local transaction (one DB txn) | Emits |
 |---|---|---|---|---|
-| 1 | **event-service** (planned: T18) | **initiator** (`http:PUT /api/v1/admin/events/{eventID}`) | event updated + `event_changes` + `outbox_events(EventRescheduled)` | `EventRescheduled` |
+| 1 | **event-service** | **initiator** (`http:PUT /api/v1/admin/events/{eventID}`) | `SELECT … FROM events FOR UPDATE` → event updated + `event_changes(updated)` + `outbox_events(EventRescheduled)` | `EventRescheduled` |
 | 2 | **user-service** | reactor (`consume:EventRescheduled`) | `processed_events` claim → event lock → withdraw the event's pending emails → upsert `event_reschedule_notices` → one `pending` email per distinct user with a confirmed booking, `ON CONFLICT (source_event_id, user_id) DO NOTHING` | — |
 | 3 | **user-service** | reactor (`consume:EventCancelled`) | `processed_events` claim → event lock → withdraw the event's pending emails → delete the event's `event_reschedule_notices` row | — |
 | 4 | **user-service** | existing `BookingConfirmed` consumer | under the event lock, a user's first confirmed booking of the event queues the latest recorded notice while its new end is ahead | — |
 | 5 | **user-service** | existing `BookingCancelled` consumer | under the event lock, a user left with no confirmed booking of the event has their pending email withdrawn | — |
 | 6 | **user-service** | dispatcher job | claim due emails under a lease → send outside any transaction → one short transaction per result | — |
+
+**When step 1 publishes.** The edit moves `starts_at` or `ends_at` of an `on_sale` or `paused` event. A
+draft, or an edit that leaves both instants as they were (compared at the microsecond the database keeps,
+whatever the offset they are written in), publishes nothing. A cancelled or ended event refuses the edit.
+The row lock orders two edits of one event, so their outbox rows are in the order the edits commit.
+`name` and `venue` are the values after the edit, at most 200 characters each, and the dates are written
+in UTC.
 
 **The event lock** is `pg_advisory_xact_lock` on the ticketed event id, taken by steps 2 to 5 after the
 `processed_events` claim (and after the member row lock in steps 4 and 5). It is one lock shared by the
@@ -39,7 +45,7 @@ reschedule upserts it and the cancel deletes it, both under the event lock.
 
 | Event | aggregate_type | Topic | Key | Producer | Consumer group(s) | Delivery | Payload |
 |---|---|---|---|---|---|---|---|
-| `EventRescheduled` | `event` | `event.events` | `ticketed_event_id` | event-service, outbox (planned: T18) | `user-service-event-events` | effectively once | `event_id`, `ticketed_event_id`, `name`, `venue`, `old_starts_at`, `old_ends_at`, `new_starts_at`, `new_ends_at`, `rescheduled_at` |
+| `EventRescheduled` | `event` | `event.events` | `ticketed_event_id` | event-service, outbox | `user-service-event-events` | effectively once | `event_id`, `ticketed_event_id`, `name`, `venue`, `old_starts_at`, `old_ends_at`, `new_starts_at`, `new_ends_at`, `rescheduled_at` |
 | `EventCancelled` | `event` | `event.events` | `ticketed_event_id` | event-service, outbox | `user-service-event-events`, `booking-service-EventCancelled` | effectively once | `event_id`, `ticketed_event_id`, `reason`, `cancelled_at` |
 
 user-service handles both types in **one** group, so it sees a reschedule and a later cancel of one event
@@ -67,9 +73,9 @@ sequenceDiagram
     participant M as SMTP server
 
     C->>ES: PUT /api/v1/admin/events/{eventID}
-    ES->>EDB: txn: event updated + event_changes + outbox(EventRescheduled) (planned: T18)
+    ES->>EDB: txn: SELECT events FOR UPDATE → event updated + event_changes(updated) + outbox(EventRescheduled)
     Note over EDB,K: Debezium tails the WAL, aggregate_type event routes to event.events
-    ES->>K: EventRescheduled (event.events, key=ticketed_event_id) (planned: T18)
+    ES->>K: EventRescheduled (event.events, key=ticketed_event_id)
     K->>US: EventRescheduled
     US->>UDB: txn: processed_events? → advisory lock on ticketed_event_id → withdraw pending emails → upsert event_reschedule_notices → SELECT DISTINCT confirmed holders → insert email_notifications(pending) ON CONFLICT DO NOTHING
     US->>UDB: txn: claim due pending emails FOR UPDATE SKIP LOCKED → attempts+1, lease
@@ -152,6 +158,9 @@ An email already sent stays sent.
   `EMAIL_DISPATCH_BATCH` (20) emails and sends them one at a time, so a claimed notice can go out several
   minutes after the cancel or the newer reschedule, within the claim lease
   (`EMAIL_CLAIM_LEASE_SECS`, 600). Its result write finds the row `withdrawn` and changes nothing.
+
+- **A name or venue with no letter or digit** passes event-service's rules and is dead-lettered by
+  user-service as an unusable notice, so a reschedule of such an event emails nobody.
 
 ## 7. Compensation map
 
