@@ -129,15 +129,25 @@ func NewEvent(name, description, venue string, startsAt, endsAt time.Time, statu
 	}, nil
 }
 
-func (e *Event) UpdateDetails(name, description, venue string, startsAt, endsAt, now time.Time) ([]string, error) {
+func sameStoredInstant(a, b time.Time) bool {
+	return a.Truncate(time.Microsecond).Equal(b.Truncate(time.Microsecond))
+}
+
+func (e Event) announcesDateChanges() bool {
+	return e.Status == EventOnSale || e.Status == EventPaused
+}
+
+func (e *Event) UpdateDetails(name, description, venue string, startsAt, endsAt, now time.Time) (changed []string, rescheduled bool, err error) {
 	if err := ValidateEventDetails(name, description, venue, startsAt, endsAt, now); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if e.Status == EventCancelled || e.HasEnded(now) {
-		return nil, ErrEventNotEditable
+		return nil, false, ErrEventNotEditable
 	}
 
-	changed := []string{}
+	startMoved := !sameStoredInstant(e.StartsAt, startsAt)
+	endMoved := !sameStoredInstant(e.EndsAt, endsAt)
+	changed = []string{}
 	if e.Name != name {
 		changed = append(changed, "name")
 	}
@@ -147,15 +157,15 @@ func (e *Event) UpdateDetails(name, description, venue string, startsAt, endsAt,
 	if e.Venue != venue {
 		changed = append(changed, "venue")
 	}
-	if !e.StartsAt.Equal(startsAt) {
+	if startMoved {
 		changed = append(changed, "starts_at")
 	}
-	if !e.EndsAt.Equal(endsAt) {
+	if endMoved {
 		changed = append(changed, "ends_at")
 	}
 
 	e.Name, e.Description, e.Venue, e.StartsAt, e.EndsAt = name, description, venue, startsAt, endsAt
-	return changed, nil
+	return changed, e.announcesDateChanges() && (startMoved || endMoved), nil
 }
 
 func (e *Event) Publish(now time.Time) error { return e.moveStatus(EventDraft, EventOnSale, now) }

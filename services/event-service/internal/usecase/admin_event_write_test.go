@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -126,5 +127,50 @@ func TestEditingAnEventRecordsTheHistoryTimeAfterItsLockIsAcquired(t *testing.T)
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAReschedulingIsCommittedOnlyTogetherWithItsAnnouncement(t *testing.T) {
+	boom := &domain.RepositoryError{Err: errors.New("boom")}
+	tests := []struct {
+		name      string
+		outboxErr error
+		last      string
+	}{
+		{"the announcement is written", nil, "commit"},
+		{"the announcement cannot be written", boom, "rollback"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			eventID := uuid.New()
+			starts := time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)
+			repo := NewMockRepository(gomock.NewController(t))
+			db := &FakeDB{}
+			repo.EXPECT().LockEvent(gomock.Any(), inTx(db), eventID).DoAndReturn(func(context.Context, pgx.Tx, uuid.UUID) (domain.Event, error) {
+				db.Note("lock")
+				return domain.Event{ID: eventID, Status: domain.EventOnSale, Name: "Gala", Venue: "Hall", StartsAt: starts, EndsAt: starts.Add(time.Hour)}, nil
+			})
+			repo.EXPECT().UpdateEvent(gomock.Any(), inTx(db), gomock.Any()).DoAndReturn(func(context.Context, pgx.Tx, domain.Event) error {
+				db.Note("update")
+				return nil
+			})
+			repo.EXPECT().InsertEventChange(gomock.Any(), inTx(db), gomock.Any()).DoAndReturn(func(context.Context, pgx.Tx, domain.EventChange) error {
+				db.Note("history")
+				return nil
+			})
+			repo.EXPECT().WriteOutbox(gomock.Any(), inTx(db), gomock.Any()).DoAndReturn(func(context.Context, pgx.Tx, domain.OutboxEvent) error {
+				db.Note("outbox")
+				return tc.outboxErr
+			})
+
+			_, err := usecase.NewUpdateEventDetailsUseCase(db, repo).Execute(context.Background(), usecase.UpdateEventDetailsInput{
+				EventID: eventID, Name: "Gala", Venue: "Hall", StartsAt: starts.Add(24 * time.Hour), EndsAt: starts.Add(25 * time.Hour),
+			})
+
+			want := []string{"begin", "lock", "update", "history", "outbox", tc.last}
+			if !errors.Is(err, tc.outboxErr) || !slices.Equal(db.Calls(), want) {
+				t.Fatalf("err = %v, calls = %v, want %v and %v", err, db.Calls(), tc.outboxErr, want)
+			}
+		})
 	}
 }

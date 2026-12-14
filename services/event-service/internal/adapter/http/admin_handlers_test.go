@@ -204,3 +204,7 @@ func (handlerTestRepository) UpdateEvent(context.Context, pgx.Tx, domain.Event) 
 func (handlerTestRepository) InsertEventChange(context.Context, pgx.Tx, domain.EventChange) error {
 	return nil
 }
+
+func (handlerTestRepository) WriteOutbox(context.Context, pgx.Tx, domain.OutboxEvent) error {
+	return nil
+}

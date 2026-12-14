@@ -1279,3 +1279,58 @@ func TestCancellingAnEventRecordsWhyAndAnnouncesItOnce(t *testing.T) {
 		t.Fatalf("published %+v, want EventCancelled for %s", got, onSale)
 	}
 }
+
+func TestOnlyMovingTheDatesOfAnEventOnSaleOrPausedAnnouncesARescheduling(t *testing.T) {
+	t.Parallel()
+	s := newService(t)
+	const (
+		start, end      = "2030-06-01T19:00:00Z", "2030-06-01T22:00:00Z"
+		later, laterEnd = "2030-07-01T19:00:00Z", "2030-07-01T22:00:00Z"
+		latest          = "2030-07-01T23:00:00Z"
+	)
+	gala := s.createNamedEvent("Gala", "", start, end, section("A", 1, 100))
+	draft := s.createNamedEvent("Fair", "draft", start, end, section("A", 1, 100))
+
+	edit := func(id uuid.UUID, name, venue, startsAt, endsAt string, want int) {
+		t.Helper()
+		code, raw := s.adminWrite(http.MethodPut, "/"+id.String(),
+			map[string]any{"name": name, "description": "", "venue": venue, "starts_at": startsAt, "ends_at": endsAt})
+		if code != want {
+			t.Fatalf("PUT %s %s %s %s = %d %s, want %d", name, venue, startsAt, endsAt, code, raw, want)
+		}
+	}
+	edit(gala, "Gala Night", "Hall", start, end, http.StatusOK)
+	edit(gala, "Gala Night", "Hall", start, end, http.StatusOK)
+	edit(draft, "Fair", "Park", later, laterEnd, http.StatusOK)
+	edit(gala, "Gala Night", "Hall", end, start, http.StatusBadRequest)
+	if published := s.tap.Types(); len(published) != 0 {
+		t.Fatalf("published = %v before any date of an event on sale moved, want nothing", published)
+	}
+
+	edit(gala, "Gala Ball", "Arena", later, laterEnd, http.StatusOK)
+	if code, raw := s.adminWrite(http.MethodPost, "/"+gala.String()+"/pause", nil); code != http.StatusOK {
+		t.Fatalf("pause = %d %s, want 200", code, raw)
+	}
+	edit(gala, "Gala Ball", "Arena", later, latest, http.StatusOK)
+
+	published := s.tap.Events()
+	if len(published) != 2 {
+		t.Fatalf("published = %v, want one EventRescheduled per moved date", s.tap.Types())
+	}
+	for i, want := range []map[string]any{
+		{"old_starts_at": start, "old_ends_at": end, "new_starts_at": later, "new_ends_at": laterEnd},
+		{"old_starts_at": later, "old_ends_at": laterEnd, "new_starts_at": later, "new_ends_at": latest},
+	} {
+		got := published[i]
+		want["event_id"], want["ticketed_event_id"] = got.ID.String(), gala.String()
+		want["name"], want["venue"] = "Gala Ball", "Arena"
+		rescheduledAt, _ := got.Payload["rescheduled_at"].(string)
+		if _, err := time.Parse(time.RFC3339Nano, rescheduledAt); err != nil {
+			t.Fatalf("rescheduled_at = %q: %v", rescheduledAt, err)
+		}
+		want["rescheduled_at"] = rescheduledAt
+		if got.EventType != "EventRescheduled" || got.AggregateType != "event" || got.AggregateID != gala || !maps.Equal(got.Payload, want) {
+			t.Fatalf("published %+v, want EventRescheduled for %s with %v", got, gala, want)
+		}
+	}
+}
