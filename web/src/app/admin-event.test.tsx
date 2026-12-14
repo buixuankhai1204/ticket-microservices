@@ -185,7 +185,9 @@ describe('admin event page', () => {
     await screen.findByRole('tab', { name: 'Details' });
     enter('Name', 'Blues night');
     await press('Save changes');
-    expect(screen.getByRole('dialog')).not.toHaveTextContent(emailNotice);
+    expect(await screen.findByRole('dialog')).not.toHaveTextContent(
+      emailNotice,
+    );
     expect(sent).toEqual([]);
     await press('Yes, save changes');
 
@@ -205,7 +207,7 @@ describe('admin event page', () => {
 
     enter('Ends', '2099-08-01T21:00');
     await press('Save changes');
-    expect(screen.getByRole('dialog')).toHaveTextContent(emailNotice);
+    expect(await screen.findByRole('dialog')).toHaveTextContent(emailNotice);
     await press('Not now');
     expect(sent).toHaveLength(1);
   });
@@ -222,7 +224,7 @@ describe('admin event page', () => {
     enter('Starts', '2099-06-01T18:00');
     await press('Save changes');
 
-    const dialog = within(screen.getByRole('dialog'));
+    const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.queryByText(emailNotice) !== null).toBe(mentioned);
   });
 
@@ -277,5 +279,68 @@ describe('admin event page', () => {
     expect(
       screen.queryByRole('button', { name: 'Save changes' }),
     ).not.toBeInTheDocument();
+  });
+
+  function changedByAnotherAdmin() {
+    const other = {
+      saved: { ...jazzNight, status: 'on_sale' },
+      sent: [] as unknown[],
+    };
+    server.use(
+      http.get('*/api/v1/admin/events/event-1', () =>
+        HttpResponse.json({ event: other.saved }),
+      ),
+      http.put('*/api/v1/admin/events/event-1', async ({ request }) => {
+        other.sent.push(await request.json());
+        return HttpResponse.json({ event: other.saved });
+      }),
+    );
+    renderApp('/admin/events/event-1');
+    return other;
+  }
+
+  it('keeps what another admin saved in the fields left alone', async () => {
+    const other = changedByAnotherAdmin();
+
+    await screen.findByRole('tab', { name: 'Details' });
+    enter('Description', 'Doors at seven');
+    other.saved = {
+      ...other.saved,
+      venue: 'Garden stage',
+      ends_at: '2099-09-01T21:00:00Z',
+    };
+    await press('Save changes');
+    expect(await screen.findByRole('dialog')).not.toHaveTextContent(
+      emailNotice,
+    );
+    await press('Yes, save changes');
+
+    await waitFor(() =>
+      expect(other.sent).toEqual([
+        {
+          name: 'Jazz night',
+          description: 'Doors at seven',
+          venue: 'Garden stage',
+          starts_at: jazzNight.starts_at,
+          ends_at: '2099-09-01T21:00:00Z',
+        },
+      ]),
+    );
+  });
+
+  it('sends nothing when another admin changed the field being edited', async () => {
+    const other = changedByAnotherAdmin();
+
+    await screen.findByRole('tab', { name: 'Details' });
+    enter('Venue', 'Roof terrace');
+    other.saved = { ...other.saved, venue: 'Garden stage' };
+    await press('Save changes');
+
+    expect(
+      await screen.findByText(/Someone else changed this event/),
+    ).toBeVisible();
+    expect(screen.getByLabelText('Venue')).toHaveValue('Garden stage');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(other.sent).toEqual([]);
   });
 });

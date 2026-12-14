@@ -47,12 +47,56 @@ export type EventDetailsRequest = z.output<
   ReturnType<typeof eventDetailsSchema>
 >;
 
+type Field = keyof EventDetailsRequest;
+
+const fields: Field[] = [
+  'name',
+  'description',
+  'venue',
+  'starts_at',
+  'ends_at',
+];
+
+function same(field: Field, left: string, right: string): boolean {
+  return field === 'starts_at' || field === 'ends_at'
+    ? Date.parse(left) === Date.parse(right)
+    : left === right;
+}
+
+export function applyEdits(
+  loaded: AdminEventDetail,
+  latest: AdminEventDetail,
+  typed: EventDetailsRequest,
+): EventDetailsRequest | null {
+  const request: EventDetailsRequest = {
+    name: latest.name,
+    description: latest.description,
+    venue: latest.venue,
+    starts_at: latest.starts_at,
+    ends_at: latest.ends_at,
+  };
+  for (const field of fields) {
+    if (same(field, typed[field], loaded[field])) {
+      continue;
+    }
+    if (
+      !same(field, latest[field], loaded[field]) &&
+      !same(field, latest[field], typed[field])
+    ) {
+      return null;
+    }
+    request[field] = typed[field];
+  }
+  return request;
+}
+
 export function emailsTicketHolders(
   event: AdminEventDetail,
   request: EventDetailsRequest,
 ): boolean {
   return (
     (event.status === 'on_sale' || event.status === 'paused') &&
-    (request.starts_at !== event.starts_at || request.ends_at !== event.ends_at)
+    (!same('starts_at', request.starts_at, event.starts_at) ||
+      !same('ends_at', request.ends_at, event.ends_at))
   );
 }

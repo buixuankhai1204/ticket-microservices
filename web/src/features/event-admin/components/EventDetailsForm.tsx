@@ -9,11 +9,18 @@ import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { LeaveGuard } from '@/shared/ui/LeaveGuard';
 import { NoAccess } from '@/shared/ui/NoAccess';
+import { Notice } from '@/shared/ui/Notice';
 import { TextAreaField } from '@/shared/ui/TextAreaField';
 import { TextField } from '@/shared/ui/TextField';
 import { useToast } from '@/shared/ui/toast';
-import { adminEventsKey, updateEventDetails } from '../api/events';
 import {
+  adminEventsKey,
+  fetchLatestAdminEvent,
+  storeAdminEvent,
+  updateEventDetails,
+} from '../api/events';
+import {
+  applyEdits,
   detailsValues,
   emailsTicketHolders,
   eventDetailsSchema,
@@ -40,23 +47,40 @@ export function EventDetailsForm({
   const client = useQueryClient();
   const toast = useToast();
   const [pending, setPending] = useState<PendingSave | null>(null);
+  const [loaded, setLoaded] = useState(event);
   const {
     register,
     handleSubmit,
     reset,
     formState: { errors, isDirty },
   } = useForm({
-    resolver: zodResolver(eventDetailsSchema(event)),
-    values: detailsValues(event),
-    resetOptions: { keepDirtyValues: true },
+    resolver: zodResolver(eventDetailsSchema(loaded)),
+    defaultValues: detailsValues(loaded),
   });
   const locked = ended || event.status === 'cancelled';
   const unsaved = useCallback(() => isDirty && !locked, [isDirty, locked]);
+  const check = useMutation({
+    mutationFn: async (edit: {
+      loaded: AdminEventDetail;
+      typed: EventDetailsRequest;
+    }) => {
+      const latest = await fetchLatestAdminEvent(client, event.id);
+      return { latest, request: applyEdits(edit.loaded, latest, edit.typed) };
+    },
+    onSuccess: ({ latest, request }) => {
+      if (request) {
+        setPending({ request, emails: emailsTicketHolders(latest, request) });
+      } else {
+        setLoaded(latest);
+      }
+    },
+  });
   const save = useMutation({
     mutationFn: (request: EventDetailsRequest) =>
       updateEventDetails(event.id, request),
     onSuccess: (saved) => {
-      reset(detailsValues(saved), { keepDirtyValues: false });
+      storeAdminEvent(client, saved);
+      setLoaded(saved);
       toast('Changes saved.');
     },
     onSettled: async () => {
@@ -66,14 +90,26 @@ export function EventDetailsForm({
     },
   });
 
+  if ((locked || !isDirty) && loaded !== event) {
+    setLoaded(event);
+  }
+
+  useEffect(() => {
+    reset(detailsValues(loaded));
+  }, [loaded, reset]);
+
   useEffect(() => {
     if (locked) {
-      reset(undefined, { keepDirtyValues: false });
+      reset();
     }
   }, [locked, reset]);
 
-  const ask = (request: EventDetailsRequest) =>
-    setPending({ request, emails: emailsTicketHolders(event, request) });
+  const ask = (typed: EventDetailsRequest) => {
+    if (!check.isPending) {
+      save.reset();
+      check.mutate({ loaded, typed });
+    }
+  };
   const timeZone = `Your time zone: ${deviceTimeZone()}.`;
 
   return (
@@ -127,6 +163,21 @@ export function EventDetailsForm({
           {...register('endsAt')}
         />
       </div>
+      {check.data?.request === null && (
+        <Notice tone="warning">
+          Someone else changed this event while you were editing it. Nothing was
+          saved, and the form now shows the latest details.
+        </Notice>
+      )}
+      {check.error &&
+        (hasStatus(check.error, 403) ? (
+          <NoAccess />
+        ) : (
+          <ErrorState
+            error={check.error}
+            message="We could not check the latest version of the event, so nothing was saved. Try again."
+          />
+        ))}
       {save.error &&
         (hasStatus(save.error, 403) ? (
           <NoAccess />
@@ -142,7 +193,7 @@ export function EventDetailsForm({
         ))}
       {!locked && (
         <Button type="submit" className="self-start">
-          Save changes
+          {check.isPending ? 'Checking…' : 'Save changes'}
         </Button>
       )}
       <ConfirmDialog

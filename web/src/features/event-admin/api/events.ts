@@ -4,12 +4,17 @@ import {
   skipToken,
   useQueries,
   useQuery,
+  type QueryClient,
 } from '@tanstack/react-query';
 import { z } from 'zod';
 import { request } from '@/shared/api/http';
 import type { LifecycleAction } from '../model/actions';
 import type { EventDetailsRequest } from '../model/details';
-import { adminEventDetailSchema, adminEventPageSchema } from '../model/event';
+import {
+  adminEventDetailSchema,
+  adminEventPageSchema,
+  type AdminEventDetail,
+} from '../model/event';
 import type { AdminEventStatus, EventListFilter } from '../model/filters';
 
 export const ADMIN_EVENTS_PAGE_SIZE = 20;
@@ -61,19 +66,43 @@ export function useAdminEventCounts(
   });
 }
 
+function adminEventKey(eventId: string | undefined) {
+  return [...adminEventsKey, 'detail', eventId] as const;
+}
+
+function getAdminEvent(eventId: string, signal: AbortSignal) {
+  return request(`/admin/events/${encodeURIComponent(eventId)}`, {
+    schema: adminEventDetailSchema,
+    cache: 'no-store',
+    signal,
+  });
+}
+
 export function useAdminEvent(eventId: string | undefined) {
   return useQuery({
-    queryKey: [...adminEventsKey, 'detail', eventId],
+    queryKey: adminEventKey(eventId),
     queryFn: eventId
-      ? ({ signal }) =>
-          request(`/admin/events/${encodeURIComponent(eventId)}`, {
-            schema: adminEventDetailSchema,
-            cache: 'no-store',
-            signal,
-          })
+      ? ({ signal }) => getAdminEvent(eventId, signal)
       : skipToken,
     staleTime: 0,
   });
+}
+
+export async function fetchLatestAdminEvent(
+  client: QueryClient,
+  eventId: string,
+) {
+  const queryKey = adminEventKey(eventId);
+  await client.cancelQueries({ queryKey });
+  return client.fetchQuery({
+    queryKey,
+    queryFn: ({ signal }) => getAdminEvent(eventId, signal),
+    staleTime: 0,
+  });
+}
+
+export function storeAdminEvent(client: QueryClient, event: AdminEventDetail) {
+  client.setQueryData(adminEventKey(event.id), event);
 }
 
 export function updateEventDetails(
