@@ -25,6 +25,13 @@ definitions:
         type: string
         x-nullable: true
     type: object
+  http.CancelEventRequest:
+    properties:
+      reason:
+        maxLength: 500
+        minLength: 1
+        type: string
+    type: object
   http.CreateEventRequest:
     properties:
       description:
@@ -121,6 +128,7 @@ definitions:
         enum:
         - paused
         - on_sale
+        - cancelled
         type: string
     type: object
   http.EventSummaryResponse:
@@ -485,6 +493,62 @@ paths:
       security:
       - BearerAuth: []
       summary: Edit an event's details
+      tags:
+      - admin-events
+  /admin/events/{eventID}/cancel:
+    post:
+      consumes:
+      - application/json
+      description: Cancels an on-sale or paused event that has not ended, for good.
+        The reason is shown on the public event page. Publishes EventCancelled, which
+        cancels the event's bookings. Recorded in the history.
+      parameters:
+      - description: event UUID
+        in: path
+        name: eventID
+        required: true
+        type: string
+      - description: why the event is cancelled
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/http.CancelEventRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.EventStatusResponse'
+        "400":
+          description: eventID is not a UUID, malformed body, or a reason that is
+            empty or longer than 500 characters
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: invalid or missing bearer token
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: caller is not listed in EVENT_ADMIN_USER_IDS
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: no such event
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "409":
+          description: the event is a draft, already cancelled or has ended
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: internal server error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Cancel an event
       tags:
       - admin-events
   /admin/events/{eventID}/history:

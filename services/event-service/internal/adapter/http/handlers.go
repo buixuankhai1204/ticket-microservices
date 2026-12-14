@@ -294,6 +294,7 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		errors.Is(err, domain.ErrInvalidEventFilter),
 		errors.Is(err, domain.ErrInvalidEvent),
 		errors.Is(err, domain.ErrInvalidEventStatus),
+		errors.Is(err, domain.ErrInvalidCancelReason),
 		errors.Is(err, domain.ErrInvalidSeat),
 		errors.Is(err, domain.ErrInvalidLayout),
 		errors.Is(err, domain.ErrLayoutTooLarge),

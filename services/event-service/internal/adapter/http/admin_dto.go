@@ -29,7 +29,11 @@ type PublishedEventResponse struct {
 }
 
 type EventStatusResponse struct {
-	Status string `json:"status" enums:"paused,on_sale"`
+	Status string `json:"status" enums:"paused,on_sale,cancelled"`
+}
+
+type CancelEventRequest struct {
+	Reason string `json:"reason" minLength:"1" maxLength:"500"`
 }
 
 type UpdatedEventResponse struct {

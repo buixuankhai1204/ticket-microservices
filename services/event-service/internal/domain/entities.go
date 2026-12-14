@@ -20,6 +20,7 @@ const (
 	MaxVenueLength            = 200
 	MaxEventDescriptionLength = 5000
 	MaxSectionNameLength      = 50
+	MaxCancelReasonLength     = 500
 )
 
 type EventStatus string
@@ -161,6 +162,28 @@ func (e *Event) Publish(now time.Time) error { return e.moveStatus(EventDraft, E
 func (e *Event) Pause(now time.Time) error   { return e.moveStatus(EventOnSale, EventPaused, now) }
 func (e *Event) Resume(now time.Time) error  { return e.moveStatus(EventPaused, EventOnSale, now) }
 
+func ValidateCancelReason(reason string) (string, error) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" || utf8.RuneCountInString(reason) > MaxCancelReasonLength || strings.ContainsRune(reason, 0) {
+		return "", ErrInvalidCancelReason
+	}
+	return reason, nil
+}
+
+func (e *Event) Cancel(reason string, now time.Time) error {
+	reason, err := ValidateCancelReason(reason)
+	if err != nil {
+		return err
+	}
+	if (e.Status != EventOnSale && e.Status != EventPaused) || e.HasEnded(now) {
+		return ErrInvalidTransition
+	}
+	e.Status = EventCancelled
+	e.CancelReason = &reason
+	e.StatusChangedAt = &now
+	return nil
+}
+
 func (e *Event) moveStatus(from, to EventStatus, now time.Time) error {
 	if e.Status != from || e.HasEnded(now) {
 		return ErrInvalidTransition
@@ -178,6 +201,7 @@ const (
 	EventChangePublished EventChangeAction = "published"
 	EventChangePaused    EventChangeAction = "paused"
 	EventChangeResumed   EventChangeAction = "resumed"
+	EventChangeCancelled EventChangeAction = "cancelled"
 )
 
 type EventChange struct {
@@ -214,6 +238,7 @@ func NewStatusChange(action EventChangeAction, e Event, actorID uuid.UUID, from 
 		Action:        action,
 		FromStatus:    &from,
 		ToStatus:      &to,
+		Reason:        e.CancelReason,
 		ChangedFields: []string{},
 		OccurredAt:    now,
 	}

@@ -18,6 +18,7 @@ type AdminEventsHandler struct {
 	listHistory  *usecase.ListEventHistoryUseCase
 	updateEvent  *usecase.UpdateEventDetailsUseCase
 	changeStatus *usecase.ChangeEventStatusUseCase
+	cancelEvent  *usecase.CancelEventUseCase
 }
 
 func NewAdminEventsHandler(
@@ -27,10 +28,11 @@ func NewAdminEventsHandler(
 	listHistory *usecase.ListEventHistoryUseCase,
 	updateEvent *usecase.UpdateEventDetailsUseCase,
 	changeStatus *usecase.ChangeEventStatusUseCase,
+	cancelEvent *usecase.CancelEventUseCase,
 ) *AdminEventsHandler {
 	return &AdminEventsHandler{
 		listEvents: listEvents, getEvent: getEvent, getSummary: getSummary, listHistory: listHistory,
-		updateEvent: updateEvent, changeStatus: changeStatus,
+		updateEvent: updateEvent, changeStatus: changeStatus, cancelEvent: cancelEvent,
 	}
 }
 
@@ -183,14 +185,7 @@ func (h *AdminEventsHandler) UpdateEvent(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var req UpdateEventRequest
-	r.Body = http.MaxBytesReader(w, r.Body, maxCreateEventBodyBytes)
-	decoder := json.NewDecoder(r.Body)
-	if err := decoder.Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "request body must be valid JSON")
-		return
-	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		writeError(w, http.StatusBadRequest, "request body must be valid JSON")
+	if !decodeSingleJSON(w, r, maxCreateEventBodyBytes, &req) {
 		return
 	}
 	adminID, ok := AdminIDFrom(r.Context())
@@ -270,6 +265,50 @@ func (h *AdminEventsHandler) ResumeEvent(w http.ResponseWriter, r *http.Request)
 	h.changeEventStatus(w, r, domain.EventChangeResumed)
 }
 
+// @Summary		Cancel an event
+// @Description	Cancels an on-sale or paused event that has not ended, for good. The reason is shown on the public event page. Publishes EventCancelled, which cancels the event's bookings. Recorded in the history.
+// @Tags			admin-events
+// @Accept			json
+// @Produce		json
+// @Security		BearerAuth
+// @Param			eventID	path		string				true	"event UUID"
+// @Param			body	body		CancelEventRequest	true	"why the event is cancelled"
+// @Success		200		{object}	EventStatusResponse
+// @Failure		400		{object}	ErrorResponse	"eventID is not a UUID, malformed body, or a reason that is empty or longer than 500 characters"
+// @Failure		401		{object}	ErrorResponse	"invalid or missing bearer token"
+// @Failure		403		{object}	ErrorResponse	"caller is not listed in EVENT_ADMIN_USER_IDS"
+// @Failure		404		{object}	ErrorResponse	"no such event"
+// @Failure		409		{object}	ErrorResponse	"the event is a draft, already cancelled or has ended"
+// @Failure		500		{object}	ErrorResponse	"internal server error"
+// @Router			/admin/events/{eventID}/cancel [post]
+func (h *AdminEventsHandler) CancelEvent(w http.ResponseWriter, r *http.Request) {
+	eventID, ok := parseEventID(w, r)
+	if !ok {
+		return
+	}
+	var req CancelEventRequest
+	if !decodeSingleJSON(w, r, maxCancelEventBodyBytes, &req) {
+		return
+	}
+	adminID, ok := AdminIDFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "invalid or missing bearer token")
+		return
+	}
+
+	event, err := h.cancelEvent.Execute(r.Context(), usecase.CancelEventInput{
+		EventID: eventID,
+		Reason:  req.Reason,
+		ActorID: adminID,
+	})
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, EventStatusResponse{Status: string(event.Status)})
+}
+
 func (h *AdminEventsHandler) changeEventStatus(w http.ResponseWriter, r *http.Request, action domain.EventChangeAction) {
 	eventID, ok := parseEventID(w, r)
 	if !ok {
@@ -296,6 +335,21 @@ func (h *AdminEventsHandler) changeEventStatus(w http.ResponseWriter, r *http.Re
 		return
 	}
 	writeJSON(w, http.StatusOK, EventStatusResponse{Status: string(event.Status)})
+}
+
+const maxCancelEventBodyBytes = 8 << 10
+
+func decodeSingleJSON(w http.ResponseWriter, r *http.Request, maxBytes int64, into any) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
+	if err := decoder.Decode(into); err != nil {
+		writeError(w, http.StatusBadRequest, "request body must be valid JSON")
+		return false
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		writeError(w, http.StatusBadRequest, "request body must be valid JSON")
+		return false
+	}
+	return true
 }
 
 func parseEventID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {

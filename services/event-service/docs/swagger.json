@@ -247,6 +247,88 @@
                 }
             }
         },
+        "/admin/events/{eventID}/cancel": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Cancels an on-sale or paused event that has not ended, for good. The reason is shown on the public event page. Publishes EventCancelled, which cancels the event's bookings. Recorded in the history.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin-events"
+                ],
+                "summary": "Cancel an event",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "event UUID",
+                        "name": "eventID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "why the event is cancelled",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/http.CancelEventRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/http.EventStatusResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "eventID is not a UUID, malformed body, or a reason that is empty or longer than 500 characters",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "invalid or missing bearer token",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "caller is not listed in EVENT_ADMIN_USER_IDS",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "no such event",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "the event is a draft, already cancelled or has ended",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "internal server error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/admin/events/{eventID}/history": {
             "get": {
                 "security": [
@@ -931,6 +1013,16 @@
                 }
             }
         },
+        "http.CancelEventRequest": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "minLength": 1
+                }
+            }
+        },
         "http.CreateEventRequest": {
             "type": "object",
             "properties": {
@@ -1069,7 +1161,8 @@
                     "type": "string",
                     "enum": [
                         "paused",
-                        "on_sale"
+                        "on_sale",
+                        "cancelled"
                     ]
                 }
             }
