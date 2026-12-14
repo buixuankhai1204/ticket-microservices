@@ -75,6 +75,26 @@ func TestAnEventCancellationIsKeyedByTheTicketedEventAndCarriesTheFieldsItsConsu
 	}
 }
 
+func TestAReschedulingIsKeyedByTheTicketedEventAndCarriesBothSetsOfDates(t *testing.T) {
+	at := func(day, hour int) time.Time { return time.Date(2031, 5, day, hour, 0, 0, 0, time.UTC) }
+	elsewhere := time.FixedZone("UTC+7", 7*60*60)
+	moved := domain.Event{ID: uuid.New(), Name: "Gala", Venue: "Hall", StartsAt: at(2, 20).In(elsewhere), EndsAt: at(2, 23)}
+	rescheduled := domain.NewEventRescheduledEvent(moved, at(1, 19).In(elsewhere), at(1, 22), at(1, 9))
+
+	raw, err := json.Marshal(rescheduled)
+
+	want := `{"event_id":"` + rescheduled.ID.String() + `","ticketed_event_id":"` + moved.ID.String() +
+		`","name":"Gala","venue":"Hall","old_starts_at":"2031-05-01T19:00:00Z","old_ends_at":"2031-05-01T22:00:00Z",` +
+		`"new_starts_at":"2031-05-02T20:00:00Z","new_ends_at":"2031-05-02T23:00:00Z","rescheduled_at":"2031-05-01T09:00:00Z"}`
+	if err != nil || string(raw) != want {
+		t.Fatalf("payload = %s, %v, want %s", raw, err, want)
+	}
+	if rescheduled.EventType() != "EventRescheduled" || rescheduled.AggregateType() != "event" || rescheduled.AggregateID() != moved.ID {
+		t.Fatalf("routed as %s on %s keyed %s, want EventRescheduled on event keyed by the ticketed event",
+			rescheduled.EventType(), rescheduled.AggregateType(), rescheduled.AggregateID())
+	}
+}
+
 func TestASeatTotalTooLargeToHoldStaysAtTheMaximumInsteadOfTurningNegative(t *testing.T) {
 	seats := []domain.Seat{{PriceMinor: math.MaxInt64 - 1}, {PriceMinor: 2}, {PriceMinor: 5}}
 
