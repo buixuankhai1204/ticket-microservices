@@ -12,7 +12,7 @@ interface BreadcrumbsProps {
 export function Breadcrumbs({ items }: BreadcrumbsProps) {
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">
-      <ol className="flex flex-wrap items-center gap-1.5 text-sm text-slate-600">
+      <ol className="flex flex-wrap items-center gap-1.5 text-small text-ink-muted">
         {items.map((item, index) => {
           const current = index === items.length - 1;
           return (
@@ -24,14 +24,14 @@ export function Breadcrumbs({ items }: BreadcrumbsProps) {
               {current || item.to === undefined ? (
                 <span
                   aria-current={current ? 'page' : undefined}
-                  className={current ? 'font-medium text-slate-900' : undefined}
+                  className={current ? 'font-medium text-ink' : undefined}
                 >
                   {item.label}
                 </span>
               ) : (
                 <Link
                   to={item.to}
-                  className="underline focus-visible:outline-2 focus-visible:outline-indigo-700"
+                  className="underline focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   {item.label}
                 </Link>

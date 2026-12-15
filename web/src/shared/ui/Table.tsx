@@ -9,10 +9,10 @@ interface TableProps {
 
 export function Table({ label, columns, children }: TableProps) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-      <table className="w-full text-left text-sm">
+    <div className="overflow-x-auto rounded-card border border-line bg-surface">
+      <table className="w-full text-left text-small">
         <caption className="sr-only">{label}</caption>
-        <thead className="border-b border-slate-200">
+        <thead className="border-b border-line">
           <tr>
             {columns.map((column) => (
               <th key={column} scope="col" className="px-3 py-2 font-semibold">
@@ -21,7 +21,7 @@ export function Table({ label, columns, children }: TableProps) {
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-200 [&_td]:px-3 [&_td]:py-2">
+        <tbody className="divide-y divide-line [&_td]:px-3 [&_td]:py-2">
           {children}
         </tbody>
       </table>
@@ -50,7 +50,7 @@ export function TableEmptyState({
     <tr>
       <td
         colSpan={columnCount}
-        className="px-3 py-8 text-center text-slate-600"
+        className="px-3 py-8 text-center text-ink-muted"
       >
         {children}
       </td>

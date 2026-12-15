@@ -2,9 +2,9 @@ import type { ReactNode } from 'react';
 import { cn } from './cn';
 
 const tones = {
-  success: 'border-l-green-700',
-  warning: 'border-l-amber-500 border-dashed',
-  neutral: 'border-l-slate-400 bg-slate-100',
+  success: 'border-l-success',
+  warning: 'border-l-warning border-dashed',
+  neutral: 'border-l-line-strong bg-surface-muted',
 } as const;
 
 interface TicketCardProps {
@@ -16,7 +16,7 @@ export function TicketCard({ tone, children }: TicketCardProps) {
   return (
     <li
       className={cn(
-        'flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-l-8 border-slate-200 bg-white p-4',
+        'flex flex-wrap items-center gap-x-4 gap-y-3 rounded-card border border-l-8 border-line bg-surface p-4',
         tones[tone],
       )}
     >
