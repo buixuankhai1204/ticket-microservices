@@ -399,6 +399,26 @@ cd web && npm ci && npm run lint && npm run typecheck && npm test && npm run bui
 scripts/run-web-e2e.sh
 ```
 
+### A separate stack per ticket
+
+To run a second, isolated copy next to this one (its own databases, Kafka, keys and ports, only
+the services you name), use `scripts/ticket-env.py`:
+
+```bash
+python3 scripts/ticket-env.py up my-fix --services booking
+```
+
+```bash
+eval "$(python3 scripts/ticket-env.py env my-fix)"
+```
+
+```bash
+python3 scripts/ticket-env.py down my-fix
+```
+
+The agents use the same tool for every ticket; see
+[development-workflow.md](development-workflow.md#per-ticket-environments).
+
 Load and stress tests: [stress-testing.md](stress-testing.md) and
 [load-testing-view-event.md](load-testing-view-event.md).
 

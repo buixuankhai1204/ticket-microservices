@@ -28,6 +28,7 @@ flowchart LR
 - **Done when:**
   - [ ] <observable criterion>
 - **Verify:** `scripts/run-tests.sh unit <service>`
+- **Environment:** none
 - **Out of scope:** <what a reader might expect here but belongs elsewhere>
 
 ## T2 — <imperative title>
@@ -40,6 +41,7 @@ flowchart LR
 - **Done when:**
   - [ ]
 - **Verify:**
+- **Environment:** services: <user, event, booking, product, analytics, web> | none
 - **Out of scope:**
 
 ## Change log

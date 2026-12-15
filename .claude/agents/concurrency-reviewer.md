@@ -2,6 +2,7 @@
 name: concurrency-reviewer
 description: Read-only race-condition review of a diff or checkout, applying the review-concurrency checklist — double-booking, oversell, check-then-act without a lock, transaction handles shared across tasks. Use for any change that reads then writes shared state (seats, bookings, stock); /epic-run assigns it per task.
 tools: Read, Grep, Glob, Bash
+model: haiku
 skills:
   - review-concurrency
 color: red
