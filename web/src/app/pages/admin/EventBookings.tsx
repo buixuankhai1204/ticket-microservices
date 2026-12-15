@@ -2,10 +2,12 @@ import { useSearchParams } from 'react-router';
 import { BookingStatusFilter } from '@/features/booking-admin/components/BookingStatusFilter';
 import { BookingsTable } from '@/features/booking-admin/components/BookingsTable';
 import {
+  BOOKING_STATUS_LABELS,
   readBookingStatus,
   type BookingStatus,
 } from '@/features/booking-admin/model/booking';
 import { useOffsetParam } from '@/shared/lib/useOffsetParam';
+import type { FilterChip } from '@/shared/ui/FilterChips';
 
 const STATUS_PARAM = 'booking_status';
 const OFFSET_PARAM = 'booking_offset';
@@ -28,12 +30,24 @@ export function EventBookings({ eventId }: { eventId: string }) {
       return next;
     });
 
+  const chips: FilterChip[] = status
+    ? [
+        {
+          key: 'status',
+          label: `Status: ${BOOKING_STATUS_LABELS[status]}`,
+          onRemove: () => choose(undefined),
+        },
+      ]
+    : [];
+
   return (
     <div className="flex flex-col gap-4">
       <BookingStatusFilter value={status} onChange={choose} />
       <BookingsTable
         filter={{ eventId, status, offset }}
+        chips={chips}
         sortParam={SORT_PARAM}
+        onClearFilters={() => choose(undefined)}
         onOffsetChange={setOffset}
       />
     </div>

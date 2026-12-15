@@ -16,6 +16,8 @@ import { EVENT_STATUS_LABELS } from '../model/filters';
 import { AdminStatusBadge } from './AdminStatusBadge';
 import { EventsToolbar, type ChangeEventFilter } from './EventsToolbar';
 
+const SEARCH_CHIP_LENGTH = 24;
+
 const columns: readonly DataColumn<AdminEvent>[] = [
   {
     key: 'event',
@@ -88,9 +90,15 @@ function filterChips(
     });
   }
   if (filter.q) {
+    const text = [...filter.q];
     chips.push({
       key: 'q',
-      label: `Search: ${filter.q}`,
+      label:
+        text.length > SEARCH_CHIP_LENGTH
+          ? `Search: ${text.slice(0, SEARCH_CHIP_LENGTH).join('')}…`
+          : `Search: ${filter.q}`,
+      description:
+        text.length > SEARCH_CHIP_LENGTH ? `Search: ${filter.q}` : undefined,
       onRemove: () => onChange({ q: undefined }),
     });
   }
@@ -110,7 +118,8 @@ export function EventsTable({
   onClearFilters,
   onOffsetChange,
 }: EventsTableProps) {
-  const { data, error, isPending, refetch } = useAdminEvents(filter);
+  const { data, error, isPending, isPlaceholderData, refetch } =
+    useAdminEvents(filter);
   const [sort, setSort] = useSortParam();
 
   if (hasStatus(error, 403)) {
@@ -136,7 +145,7 @@ export function EventsTable({
         rows={data?.data}
         rowKey={(event) => event.id}
         rowLabel={(event) => event.name}
-        loading={isPending}
+        loading={isPending || isPlaceholderData}
         error={
           error && !data ? (
             <ErrorState error={error} onRetry={() => refetch()} />

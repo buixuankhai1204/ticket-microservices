@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { downloadCsv, toCsv, type CsvCell } from '../lib/csv';
 import {
   nextSort,
@@ -61,7 +61,11 @@ export function DataTable<T>({
   exportName,
 }: DataTableProps<T>) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const selectAllId = useId();
+  const [seenRows, setSeenRows] = useState(rows);
+  if (seenRows !== rows) {
+    setSeenRows(rows);
+    setSelected(new Set());
+  }
   const activeColumn = sort
     ? columns.find((column) => column.key === sort.key && column.sortValue)
     : undefined;
@@ -71,7 +75,9 @@ export function DataTable<T>({
     activeColumn?.sortValue && activeSort
       ? sortRows(loaded, activeColumn.sortValue, activeSort.direction)
       : loaded;
-  const chosen = shown.filter((row) => selected.has(rowKey(row)));
+  const chosen = loading
+    ? []
+    : shown.filter((row) => selected.has(rowKey(row)));
   const allChosen = shown.length > 0 && chosen.length === shown.length;
   const columnCount = columns.length + 1;
 
@@ -138,11 +144,10 @@ export function DataTable<T>({
             <tr>
               <th scope="col" className="w-10 px-3 py-2">
                 <input
-                  id={selectAllId}
                   type="checkbox"
                   aria-label={`Select all ${label.toLowerCase()} on this page`}
                   checked={allChosen}
-                  disabled={shown.length === 0}
+                  disabled={loading || shown.length === 0}
                   onChange={toggleAll}
                   className="size-5 accent-primary"
                 />

@@ -61,6 +61,13 @@ test('the admin events table sorts, filters, selects and exports', async ({
     await admin.keyboard.press('Space');
     await expect(admin).toHaveURL(/sort=-event(&|$)/);
     await expect.poll(rowNames).toEqual([...ascending].reverse());
+
+    await admin.reload();
+    await expect(admin).toHaveURL(/sort=-event(&|$)/);
+    await expect(
+      table.getByRole('columnheader', { name: /^Event/ }),
+    ).toHaveAttribute('aria-sort', 'descending');
+    await expect.poll(rowNames).toEqual([...ascending].reverse());
   });
 
   await test.step('selected rows export as CSV', async () => {

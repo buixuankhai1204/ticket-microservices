@@ -96,9 +96,58 @@ describe('admin tables', () => {
     expect(screen.queryByText('Sorted within this page')).toBeNull();
   });
 
+  it('restores sort, filters and page from the URL and keeps the page when the sort changes', async () => {
+    const requests: URLSearchParams[] = [];
+    server.use(
+      http.get('*/api/v1/admin/bookings', ({ request }) => {
+        requests.push(new URL(request.url).searchParams);
+        return HttpResponse.json({
+          data: rows,
+          pagination: { limit: 20, offset: 20, total: 23, has_more: false },
+        });
+      }),
+    );
+    const { router } = renderApp(
+      '/admin/bookings?status=confirmed&sort=-seats&offset=20',
+    );
+    const user = userEvent.setup();
+    await screen.findByRole('button', { name: 'booking-a' });
+
+    expect(bookingIds()).toEqual(['booking-a', 'booking-c', 'booking-b']);
+    expect(screen.getByRole('columnheader', { name: /Seats/ })).toHaveAttribute(
+      'aria-sort',
+      'descending',
+    );
+    expect(requests[0]?.get('offset')).toBe('20');
+    expect(requests[0]?.get('status')).toBe('confirmed');
+    expect(requests[0]?.has('sort')).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: /^Total/ }));
+    expect(router.state.location.search).toBe(
+      '?status=confirmed&sort=total&offset=20',
+    );
+  });
+
+  it('offers to clear the filters when none match and says what to do when nothing exists', async () => {
+    server.use(http.get('*/api/v1/admin/bookings', () => page([])));
+    const { router } = renderApp('/admin/bookings?status=held');
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByText('No bookings match these filters.'),
+    ).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    expect(await screen.findByText('No bookings to show.')).toBeVisible();
+    expect(
+      screen.getByText('Bookings appear here once a customer books seats.'),
+    ).toBeVisible();
+    expect(router.state.location.search).toBe('');
+  });
+
   it('ignores a sort key no column offers', async () => {
     server.use(http.get('*/api/v1/admin/bookings', () => page(rows)));
-    renderApp('/admin/bookings?sort=password');
+    renderApp('/admin/bookings?sort=booking');
     await screen.findByRole('button', { name: 'booking-a' });
 
     expect(bookingIds()).toEqual(['booking-a', 'booking-b', 'booking-c']);
@@ -119,10 +168,15 @@ describe('admin tables', () => {
 
     expect(await screen.findByText('1 booking')).toBeVisible();
     await user.click(
+      screen.getByRole('checkbox', { name: 'Select booking booking-a' }),
+    );
+    expect(screen.getByText('1 selected')).toBeVisible();
+    await user.click(
       screen.getByRole('button', { name: 'Remove filter Status: Confirmed' }),
     );
 
     expect(await screen.findByText('3 bookings')).toBeVisible();
+    expect(screen.queryByText('1 selected')).toBeNull();
     expect(router.state.location.search).toBe('');
     expect(statuses).toEqual(['confirmed', null]);
   });

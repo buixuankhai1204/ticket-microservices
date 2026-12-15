@@ -4,6 +4,7 @@ import { formatMoney } from '@/shared/lib/money';
 import { SEAT_CURRENCY } from '@/shared/lib/seatCurrency';
 import { useSortParam } from '@/shared/lib/useSortParam';
 import { Badge } from '@/shared/ui/Badge';
+import { Button } from '@/shared/ui/Button';
 import { DataTable, type DataColumn } from '@/shared/ui/DataTable';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { FilterChips, type FilterChip } from '@/shared/ui/FilterChips';
@@ -24,6 +25,7 @@ interface BookingsTableProps {
   filter: AdminBookingsFilter;
   chips?: readonly FilterChip[];
   sortParam?: string;
+  onClearFilters?: () => void;
   onOffsetChange: (offset: number) => void;
   onSelect?: (bookingId: string) => void;
 }
@@ -36,7 +38,6 @@ function bookingColumns(
       key: 'booking',
       header: 'Booking',
       className: 'min-w-40 break-all',
-      sortValue: (booking) => booking.id,
       csv: (booking) => booking.id,
       cell: (booking) =>
         onSelect ? (
@@ -56,7 +57,6 @@ function bookingColumns(
       key: 'customer',
       header: 'Customer',
       className: 'min-w-40 break-all',
-      sortValue: (booking) => booking.user_id,
       csv: (booking) => booking.user_id,
       cell: (booking) => booking.user_id,
     },
@@ -114,10 +114,12 @@ export function BookingsTable({
   filter,
   chips = [],
   sortParam,
+  onClearFilters,
   onOffsetChange,
   onSelect,
 }: BookingsTableProps) {
-  const { data, error, isPending, refetch } = useAdminBookings(filter);
+  const { data, error, isPending, isPlaceholderData, refetch } =
+    useAdminBookings(filter);
   const [sort, setSort] = useSortParam(sortParam);
 
   if (hasStatus(error, 403)) {
@@ -144,16 +146,28 @@ export function BookingsTable({
         rows={data?.data}
         rowKey={(booking) => booking.id}
         rowLabel={(booking) => `booking ${booking.id}`}
-        loading={isPending}
+        loading={isPending || isPlaceholderData}
         error={
           error && !data ? (
             <ErrorState error={error} onRetry={() => refetch()} />
           ) : undefined
         }
         empty={
-          chips.length > 0
-            ? 'No bookings match these filters.'
-            : 'No bookings to show.'
+          chips.length > 0 ? (
+            <div className="flex flex-col items-center gap-2">
+              <p>No bookings match these filters.</p>
+              {onClearFilters && (
+                <Button variant="ghost" onClick={onClearFilters}>
+                  Clear filters
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-1">
+              <p>No bookings to show.</p>
+              <p>Bookings appear here once a customer books seats.</p>
+            </div>
+          )
         }
         sort={sort}
         onSortChange={setSort}

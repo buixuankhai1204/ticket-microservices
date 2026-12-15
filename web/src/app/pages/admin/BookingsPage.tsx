@@ -6,6 +6,7 @@ import { BookingStatusFilter } from '@/features/booking-admin/components/Booking
 import { BookingsTable } from '@/features/booking-admin/components/BookingsTable';
 import { readBookingStatus } from '@/features/booking-admin/model/booking';
 import { readId } from '@/features/booking-admin/model/bookingId';
+import { useRecentEvents } from '@/features/events/api/events';
 import { useOffsetParam } from '@/shared/lib/useOffsetParam';
 import { Button } from '@/shared/ui/Button';
 import type { FilterChip } from '@/shared/ui/FilterChips';
@@ -85,6 +86,17 @@ export function BookingsPage() {
       return next;
     });
   const openBooking = (bookingId: string) => setParam('booking', bookingId);
+  const clearFilters = () =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      for (const name of ['event', 'status', 'checked_in', 'offset']) {
+        next.delete(name);
+      }
+      return next;
+    });
+  const eventName = useRecentEvents().data?.find(
+    (event) => event.id === eventId,
+  )?.name;
   const chips: FilterChip[] = [];
   if (status) {
     chips.push({
@@ -96,7 +108,7 @@ export function BookingsPage() {
   if (eventId) {
     chips.push({
       key: 'event',
-      label: `Event: ${eventId.slice(0, 8)}`,
+      label: `Event: ${eventName ?? eventId.slice(0, 8)}`,
       onRemove: () => setParam('event', undefined),
     });
   }
@@ -132,6 +144,7 @@ export function BookingsPage() {
       <BookingsTable
         filter={{ eventId, status, checkedIn, offset }}
         chips={chips}
+        onClearFilters={clearFilters}
         onOffsetChange={setOffset}
         onSelect={openBooking}
       />

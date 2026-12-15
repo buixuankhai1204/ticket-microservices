@@ -1,6 +1,6 @@
 export type CsvCell = string | number | null;
 
-const FORMULA_START = /^[=+\-@\t\r]/;
+const FORMULA_START = /^(\s*[=+\-@]|[\t\r])/;
 const NEEDS_QUOTES = /[",\r\n]/;
 
 export function csvCell(cell: CsvCell): string {
@@ -32,5 +32,5 @@ export function downloadCsv(filename: string, csv: string): void {
   document.body.append(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }

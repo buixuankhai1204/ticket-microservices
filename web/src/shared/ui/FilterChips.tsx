@@ -1,6 +1,7 @@
 export interface FilterChip {
   key: string;
   label: string;
+  description?: string;
   onRemove: () => void;
 }
 
@@ -25,7 +26,8 @@ export function FilterChips({ chips, total, noun }: FilterChipsProps) {
               <button
                 type="button"
                 onClick={chip.onRemove}
-                aria-label={`Remove filter ${chip.label}`}
+                aria-label={`Remove filter ${chip.description ?? chip.label}`}
+                title={chip.description}
                 className="inline-flex min-h-10 items-center gap-2 rounded-pill border border-primary-line bg-primary-soft px-3 font-medium text-ink hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               >
                 {chip.label}
