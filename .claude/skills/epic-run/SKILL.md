@@ -30,7 +30,9 @@ runs checks, reviewers judge. You keep state, route findings, merge, and report.
 
 ## Keep your own context small
 
-You are the most expensive part of a run: your whole history is read again on every turn.
+You are the most expensive part of a run: your whole history is read again on every turn. The full
+standard is `docs/context-management.md`; at the start of every session, and after any compaction,
+run `python3 scripts/epic-state.py <id>` before anything else.
 
 - Agent prompts give ids and paths (task id, PR number, worktree, diagram step numbers), not copied
   requirement or diagram text; the agent reads the files.
