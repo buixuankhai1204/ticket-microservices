@@ -27,6 +27,7 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 | T13c | Add the event page overview and history tabs | web | web | T13b | 8 | M | security-reviewer | #484 |
 | T13d | Add the event page bookings tab | web | web | T13c | 9 | M | security-reviewer | #485 |
 | T14 | Build the bookings screen and cancelling a booking | web | web | T11, T13d | 10 | M | security-reviewer | #441 |
+| T14b | Add Check in to the booking panel | web | web | T14, T15 | 11 | S | security-reviewer | #499 |
 | T15 | Build door check-in | web | web | T11, T13c | 9 | M | security-reviewer | #442 |
 | T16 | Cancel events from the console and show event status to buyers | web | web | T6, T13c | 9 | M | security-reviewer | #443 |
 | T17 | Cover the admin workflow end to end | web | web | T14, T15, T16 | 11 | S | security-reviewer | #444 |
@@ -345,6 +346,21 @@ flowchart LR
 - **Environment:** none
 - **Out of scope:** check-in (T15)
 
+## T14b — Add Check in to the booking panel
+
+- **Goal:** An admin checks a booking in from its panel on the bookings screen.
+- **Requirements:** R35, R38
+- **Diagram steps:** D11.2–D11.9
+- **Skill:** none
+- **Files:** `web/src/features/booking-admin/components/BookingPanel.tsx`, `web/src/features/booking-admin/api/checkIn.ts` (reuse), tests
+- **Done when:**
+  - [ ] the panel offers Check in only for a confirmed booking that is not checked in
+  - [ ] the request carries the booking's event id, the result or the refusal reason is shown, and the panel and lists refresh
+  - [ ] vitest per R35 (check in from the panel, a refusal) and a `403` case
+- **Verify:** in `web/`: `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`, `npm run build`, `npm run check:bundle`
+- **Environment:** none
+- **Out of scope:** undoing a check-in
+
 ## T15 — Build door check-in
 
 - **Goal:** Door staff check bookings in from a phone or a scanner.
@@ -560,3 +576,5 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
   read and poll around a cancel (D6), lazy tabs and the checked-in field names (D9), the reason the
   `BookingCancelled` event carries after a failed reservation (D3), removed "planned" markers, and
   corrected API, Data, web and UI wording. No requirement changes. Needs re-approval.
+- 2026-12-15, T14b added. R35's Check in action in the booking panel belonged to no task: T14 put
+  check-in out of scope and T15 did not list the panel. No requirement or diagram changes.
