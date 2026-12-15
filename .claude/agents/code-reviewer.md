@@ -42,7 +42,7 @@ Report at most the 15 most important findings. No praise, no summaries of what t
 
 ## Output
 
-A short table for humans, then exactly one fenced `json` block:
+Exactly one fenced `json` block and nothing else:
 
 ```json
 {
@@ -55,3 +55,9 @@ A short table for humans, then exactly one fenced `json` block:
 ```
 
 `verdict` is `APPROVE` when there is no BLOCKING or MAJOR finding.
+
+## Keep the review cheap
+
+`git diff --stat` first, then the diff file by file, skipping lock files and generated docs. Search,
+then read line ranges; never print a whole large file or design document. Report findings only: no
+account of what you checked, no praise.

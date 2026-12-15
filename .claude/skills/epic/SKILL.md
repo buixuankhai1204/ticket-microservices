@@ -100,6 +100,8 @@ Copy `${CLAUDE_SKILL_DIR}/templates/tasks.md`. Sizing rules:
   input, raw SQL, a consumer or `kong.yml`; `concurrency-reviewer` for read-then-write on shared
   state (seats, bookings, stock); `saga-consistency-reviewer` for a publish or consume step;
   `api-contract-reviewer` for a new or changed route; `scalability-reviewer` for a new service.
+  A web-only or test-only task gets none of these unless its diff handles tokens, renders
+  user-supplied markup or changes response headers: `code-reviewer` covers it.
 - Wave = 1 + the highest wave among its dependencies. Draw the dependency flowchart.
 
 ## 7. Independent spec review

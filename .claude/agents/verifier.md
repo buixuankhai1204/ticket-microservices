@@ -60,15 +60,15 @@ Run independent services in sequence, not in parallel, so builds do not fight ov
 A Docker tier while Docker is down is `skipped`, never `pass`. A command that hangs past ten
 minutes is `fail` with "timed out".
 
+## Keep the run cheap
+
+Send every command's output to its own log file and print only the exit code and, on failure, the
+last 30 lines: `cmd > "$log" 2>&1; echo "exit $?"`. Never print a whole build or test log.
+
 ## Report
 
-A short table a human can paste into a PR, then one fenced `json` block:
-
-| Service | Check | Result | Detail |
-|---|---|---|---|
-| booking-service | `cargo clippy --all-targets -- -D warnings` | ✅ | |
-| booking-service | `cargo test` | ✅ 58 passed | |
-| — | `scripts/run-tests.sh component booking` | ⏭ skipped | Docker not running |
+One fenced `json` block and nothing else: no table, no narrative. Passing checks take one entry each
+with an empty or few-word `detail`.
 
 ```json
 {

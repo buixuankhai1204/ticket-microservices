@@ -23,3 +23,9 @@ requests or deliveries that breaks it. Then end with one fenced `json` block:
 BLOCKING: a reachable double-booking, oversell, lost update or wedged partition. MAJOR: a race
 that needs an unusual but possible timing. MINOR: hardening. `verdict` is `APPROVE` when there is
 no BLOCKING or MAJOR finding.
+
+## Keep the review cheap
+
+`git diff --stat` first, then the diff file by file, skipping lock files and generated docs. Search,
+then read line ranges; never print a whole large file or design document. Report findings only: no
+account of what you checked, no praise.
