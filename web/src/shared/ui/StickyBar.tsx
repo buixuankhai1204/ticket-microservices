@@ -13,7 +13,7 @@ export function StickyBar({ pinned = true, children }: StickyBarProps) {
       className={cn(
         'flex flex-wrap items-center justify-between gap-2',
         pinned &&
-          'max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:max-h-48 max-lg:overflow-y-auto max-lg:border-t max-lg:border-line-strong max-lg:bg-surface max-lg:p-3 max-lg:shadow-raised',
+          'max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-md:bottom-14 max-lg:z-20 max-lg:max-h-48 max-lg:overflow-y-auto max-lg:border-t max-lg:border-line-strong max-lg:bg-surface max-lg:p-3 max-lg:shadow-raised',
       )}
     >
       {children}

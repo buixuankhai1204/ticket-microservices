@@ -93,7 +93,15 @@ describe('the tickets wallet', () => {
         .getAllByRole('link', { name: /^View ticket/ })
         .map((link) => link.getAttribute('href'));
     expect(hrefs(upcoming)).toEqual(['/bookings/b-soon', '/bookings/b-later']);
-    expect(hrefs(past)).toEqual(['/bookings/b-old', '/bookings/b-cancelled']);
+    expect(hrefs(past)).toEqual(['/bookings/b-cancelled', '/bookings/b-old']);
+    for (const link of upcoming.getAllByRole('link', {
+      name: /^View ticket/,
+    })) {
+      expect(link.closest('li')).not.toHaveClass('bg-surface-muted');
+    }
+    for (const link of past.getAllByRole('link', { name: /^View ticket/ })) {
+      expect(link.closest('li')).toHaveClass('bg-surface-muted');
+    }
     expect(
       screen
         .getAllByRole('heading', { level: 2 })
@@ -156,26 +164,30 @@ describe('the tickets wallet', () => {
   });
 
   it.each([
-    [
-      'no access',
-      () => HttpResponse.json({ error: 'no' }, { status: 403 }),
-      /do not have access/,
-    ],
-    [
-      'a lost connection',
-      () => HttpResponse.error(),
-      /Cannot reach the server/,
-    ],
+    ['the wallet', '/bookings', '*/api/v1/bookings'],
+    ['a ticket', '/bookings/b-1', '*/api/v1/bookings/b-1'],
   ])(
-    'shows %s inside the site shell with a way to retry',
-    async (_, answer, text) => {
+    'shows no access, then a lost connection, inside the site shell on %s',
+    async (_, path, route) => {
       sessionStore.signIn(testToken());
-      server.use(http.get('*/api/v1/bookings', answer));
-      renderApp('/bookings');
+      server.use(
+        http.get(route, () =>
+          HttpResponse.json({ error: 'no' }, { status: 403 }),
+        ),
+      );
+      renderApp(path);
 
-      expect(await screen.findByRole('alert')).toHaveTextContent(text);
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /do not have access/,
+      );
       expect(screen.getByRole('banner')).toBeVisible();
       expect(screen.getByRole('contentinfo')).toBeVisible();
+
+      server.use(http.get(route, () => HttpResponse.error()));
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+      expect(await screen.findByText(/Cannot reach the server/)).toBeVisible();
+      expect(screen.getByRole('banner')).toBeVisible();
       expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
     },
   );

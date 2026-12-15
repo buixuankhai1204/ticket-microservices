@@ -45,7 +45,7 @@ function Group({
             <BookingCard
               key={booking.id}
               booking={booking}
-              muted={isMuted(group, booking)}
+              muted={isMuted(group)}
               date={event && <DateBlock iso={event.starts_at} />}
               title={
                 <EventNameLink eventId={booking.event_id} lookup={lookup} />
@@ -70,7 +70,12 @@ export function BookingGroups({ bookings }: { bookings: Booking[] }) {
             (booking) =>
               walletGroupOf(booking, events.get(booking.event_id)) === key,
           )
-          .sort(byStart((booking) => events.get(booking.event_id)));
+          .sort(
+            byStart(
+              (booking) => events.get(booking.event_id),
+              key === 'past' ? 'latest' : 'soonest',
+            ),
+          );
         return inGroup.length > 0 ? (
           <Group
             key={key}

@@ -1,22 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { fillCredentials, watchForProblems } from './support/page';
+import { seedEventWithAddOn } from './support/seed';
 
 test('the site shell moves its links to a bottom tab bar on a phone', async ({
   page,
+  request,
 }) => {
+  const { eventId } = await seedEventWithAddOn(request);
   const problems = watchForProblems(page);
   const main = page.getByRole('navigation', { name: 'Main' });
 
   await page.goto('/register');
-  await fillCredentials(page, `e2e-${randomUUID()}@example.com`, randomUUID());
+  const email = `e2e-${randomUUID()}@example.com`;
+  await fillCredentials(page, email, randomUUID());
   await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByRole('link', { name: email })).toBeVisible();
 
   await test.step('desktop keeps the links under the header', async () => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    const header = await page.getByRole('banner').boundingBox();
-    const nav = await main.boundingBox();
-    expect(nav!.y).toBeLessThan(header!.y + header!.height);
+    await expect(main).toHaveCSS('position', 'static');
     await main.getByRole('link', { name: 'My tickets' }).click();
     await expect(
       page.getByRole('heading', { name: 'My tickets' }),
@@ -33,6 +36,18 @@ test('the site shell moves its links to a bottom tab bar on a phone', async ({
     await expect(
       page.getByRole('heading', { name: 'My orders' }),
     ).toBeVisible();
+  });
+
+  await test.step('a pinned Book bar sits above the tab bar, not under it', async () => {
+    await page.goto(`/events/${eventId}`);
+    await page.getByRole('button', { name: /^Floor, row 1, seat 1,/ }).click();
+    const bar = page.locator('[data-sticky-bar]');
+    await expect(bar).toBeVisible();
+    await expect(main).toBeVisible();
+    const barBox = await bar.boundingBox();
+    const navBox = await main.boundingBox();
+    expect(barBox!.y + barBox!.height).toBeLessThanOrEqual(navBox!.y + 1);
+    expect(navBox!.y + navBox!.height).toBeCloseTo(800, 0);
   });
 
   expect(problems).toEqual([]);

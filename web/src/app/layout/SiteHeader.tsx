@@ -68,9 +68,9 @@ export function SiteHeader() {
       </div>
       <nav
         aria-label="Main"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-chrome-line bg-chrome [body:has([data-sticky-bar])_&]:max-md:hidden md:static md:z-auto"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-chrome-line bg-chrome max-md:h-14 md:static md:z-auto"
       >
-        <ul className="mx-auto flex max-w-6xl md:gap-1 md:px-4">
+        <ul className="mx-auto flex max-w-6xl max-md:h-full md:gap-1 md:px-4">
           {visibleLinks.map((link) => (
             <li key={link.to} className="flex-1 md:flex-none">
               <NavLink
@@ -78,7 +78,7 @@ export function SiteHeader() {
                 end={link.to === '/'}
                 className={({ isActive }) =>
                   cn(
-                    'flex min-h-14 items-center justify-center border-t-2 px-3 text-small font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-chrome-ink md:min-h-11 md:border-t-0 md:border-b-2',
+                    'flex h-full min-h-11 items-center justify-center border-t-2 px-3 text-small font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-chrome-ink md:border-t-0 md:border-b-2',
                     isActive
                       ? 'border-chrome-ink text-chrome-ink'
                       : 'border-transparent text-chrome-muted hover:text-chrome-ink',

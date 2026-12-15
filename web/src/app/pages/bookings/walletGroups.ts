@@ -23,19 +23,24 @@ export function walletGroupOf(
   return lookup && lookup.errorUpdateCount > 0 ? 'unknown' : 'upcoming';
 }
 
-export function isMuted(group: WalletGroup, booking: Booking): boolean {
-  return group === 'past' || booking.status === 'cancelled';
+export function isMuted(group: WalletGroup): boolean {
+  return group === 'past';
 }
 
 export function byStart(
   lookupOf: (booking: Booking) => EventLookup | undefined,
+  direction: 'soonest' | 'latest',
 ) {
+  const sign = direction === 'soonest' ? 1 : -1;
   return (a: Booking, b: Booking): number => {
     const first = lookupOf(a)?.data?.starts_at;
     const second = lookupOf(b)?.data?.starts_at;
-    if (first && second) {
-      return Date.parse(first) - Date.parse(second);
+    if (first && second && first !== second) {
+      return sign * (Date.parse(first) - Date.parse(second));
     }
-    return 0;
+    if (Boolean(first) !== Boolean(second)) {
+      return first ? -1 : 1;
+    }
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   };
 }
