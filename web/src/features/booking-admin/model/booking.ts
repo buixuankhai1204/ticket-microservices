@@ -16,6 +16,13 @@ export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
   cancelled: 'Cancelled',
 };
 
+export const BOOKING_STATUS_TONES = {
+  pending: 'warning',
+  held: 'warning',
+  confirmed: 'success',
+  cancelled: 'neutral',
+} as const satisfies Record<BookingStatus, string>;
+
 export function readBookingStatus(
   value: string | null,
 ): BookingStatus | undefined {

@@ -39,6 +39,19 @@ export function useAdminBookings(filter: AdminBookingsFilter) {
   });
 }
 
+export function useAdminBooking(bookingId: string) {
+  return useQuery({
+    queryKey: [...adminBookingsKey, 'detail', bookingId],
+    queryFn: ({ signal }) =>
+      request(`/admin/bookings/${encodeURIComponent(bookingId)}`, {
+        schema: adminBookingSchema,
+        cache: 'no-store',
+        signal,
+      }),
+    staleTime: 0,
+  });
+}
+
 export function useBookingSummary(
   eventId: string | undefined,
   { draining = false } = {},

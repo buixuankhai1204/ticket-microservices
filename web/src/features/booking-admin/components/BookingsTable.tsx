@@ -12,7 +12,7 @@ import {
   useAdminBookings,
   type AdminBookingsFilter,
 } from '../api/adminBookings';
-import { BOOKING_STATUS_LABELS, type BookingStatus } from '../model/booking';
+import { BOOKING_STATUS_LABELS, BOOKING_STATUS_TONES } from '../model/booking';
 
 const columns = [
   'Booking',
@@ -24,19 +24,17 @@ const columns = [
   'Checked in',
 ];
 
-const tones = {
-  pending: 'warning',
-  held: 'warning',
-  confirmed: 'success',
-  cancelled: 'neutral',
-} as const satisfies Record<BookingStatus, string>;
-
 interface BookingsTableProps {
   filter: AdminBookingsFilter;
   onOffsetChange: (offset: number) => void;
+  onSelect?: (bookingId: string) => void;
 }
 
-export function BookingsTable({ filter, onOffsetChange }: BookingsTableProps) {
+export function BookingsTable({
+  filter,
+  onOffsetChange,
+  onSelect,
+}: BookingsTableProps) {
   const { data, error, isPending, refetch } = useAdminBookings(filter);
 
   if (hasStatus(error, 403)) {
@@ -70,10 +68,23 @@ export function BookingsTable({ filter, onOffsetChange }: BookingsTableProps) {
           )}
           {data?.data.map((booking) => (
             <tr key={booking.id}>
-              <td className="min-w-40 break-all">{booking.id}</td>
+              <td className="min-w-40 break-all">
+                {onSelect ? (
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={() => onSelect(booking.id)}
+                    className="min-h-10 text-left font-medium text-indigo-800 underline focus-visible:outline-2 focus-visible:outline-indigo-700"
+                  >
+                    {booking.id}
+                  </button>
+                ) : (
+                  booking.id
+                )}
+              </td>
               <td className="min-w-40 break-all">{booking.user_id}</td>
               <td>
-                <Badge tone={tones[booking.status]}>
+                <Badge tone={BOOKING_STATUS_TONES[booking.status]}>
                   {BOOKING_STATUS_LABELS[booking.status]}
                 </Badge>
               </td>
