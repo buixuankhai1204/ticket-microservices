@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminEvent } from './event';
-import { sellThrough, startingSoon } from './overview';
+import {
+  dashboardFigures,
+  needsAttention,
+  sellThrough,
+  topEvents,
+} from './overview';
 
 const NOW = Date.parse('2030-07-01T12:00:00Z');
 
 function event(
   id: string,
   starts_at: string,
-  ends_at: string,
   status: AdminEvent['status'] = 'on_sale',
+  booked = 0,
+  capacity = 100,
 ): AdminEvent {
   return {
     id,
@@ -16,39 +22,63 @@ function event(
     description: '',
     venue: 'Main hall',
     starts_at,
-    ends_at,
+    ends_at: starts_at,
     created_at: '2030-06-01T12:00:00Z',
     status,
     cancel_reason: null,
-    seats: { capacity: 100, available: 100, reserved: 0, booked: 0 },
+    seats: { capacity, available: capacity - booked, reserved: 0, booked },
   };
 }
 
-describe('overview figures', () => {
-  it('keeps running events and those starting within seven days, soonest first', () => {
+describe('dashboard figures', () => {
+  it('lists paused events and unsold on-sale events starting within seven days, soonest first', () => {
     const events = [
-      event('last-moment', '2030-07-08T12:00:00Z', '2030-07-08T15:00:00Z'),
-      event('too-far', '2030-07-08T12:00:01Z', '2030-07-08T15:00:00Z'),
-      event('running', '2030-07-01T10:00:00Z', '2030-07-01T13:00:00Z'),
-      event('just-ended', '2030-07-01T09:00:00Z', '2030-07-01T12:00:00Z'),
-      event(
-        'called-off',
-        '2030-07-02T12:00:00Z',
-        '2030-07-02T15:00:00Z',
-        'cancelled',
-      ),
-      event(
-        'unpublished',
-        '2030-07-03T12:00:00Z',
-        '2030-07-03T15:00:00Z',
-        'draft',
-      ),
+      event('last-moment', '2030-07-08T12:00:00Z'),
+      event('too-far', '2030-07-08T12:00:01Z'),
+      event('selling', '2030-07-02T12:00:00Z', 'on_sale', 3),
+      event('draft', '2030-07-02T12:00:00Z', 'draft'),
+      event('called-off', '2030-07-02T12:00:00Z', 'cancelled'),
+      event('paused-late', '2030-09-01T12:00:00Z', 'paused', 5),
+      event('paused-soon', '2030-07-03T12:00:00Z', 'paused'),
+      event('tomorrow', '2030-07-02T12:00:00Z'),
     ];
 
-    expect(startingSoon(events, NOW).map(({ id }) => id)).toEqual([
-      'running',
-      'unpublished',
-      'last-moment',
+    expect(
+      needsAttention(events, NOW).map(({ event: { id }, reason }) => [
+        id,
+        reason,
+      ]),
+    ).toEqual([
+      ['paused-soon', 'Sales are paused'],
+      ['paused-late', 'Sales are paused'],
+      ['tomorrow', 'Starts within 7 days, no sales'],
+      ['last-moment', 'Starts within 7 days, no sales'],
+    ]);
+  });
+
+  it('counts sales over events that are not cancelled and ranks the five best sellers', () => {
+    const events = [
+      event('a', '2030-08-01T12:00:00Z', 'on_sale', 30),
+      event('b', '2030-08-01T12:00:00Z', 'paused', 10),
+      event('c', '2030-08-01T12:00:00Z', 'on_sale', 0),
+      event('d', '2030-08-01T12:00:00Z', 'cancelled', 90),
+      event('e', '2030-08-01T12:00:00Z', 'on_sale', 50),
+      event('f', '2030-08-01T12:00:00Z', 'on_sale', 20),
+      event('g', '2030-08-01T12:00:00Z', 'on_sale', 40),
+      event('h', '2030-08-01T12:00:00Z', 'draft', 5),
+    ];
+
+    expect(dashboardFigures(events)).toEqual({
+      onSale: 5,
+      seatsSold: 155,
+      sellThrough: 22,
+    });
+    expect(topEvents(events).map(({ id }) => id)).toEqual([
+      'e',
+      'g',
+      'a',
+      'f',
+      'b',
     ]);
   });
 

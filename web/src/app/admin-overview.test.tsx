@@ -11,7 +11,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const inDays = (days: number) =>
   new Date(Date.now() + days * DAY_MS).toISOString();
 
-function row(id: string, name: string, days: number, status = 'on_sale') {
+function row(
+  id: string,
+  name: string,
+  days: number,
+  status = 'on_sale',
+  booked = 0,
+) {
   return {
     event: {
       id,
@@ -24,21 +30,40 @@ function row(id: string, name: string, days: number, status = 'on_sale') {
       status,
       cancel_reason: null,
     },
-    seats: { capacity: 100, available: 71, reserved: 0, booked: 29 },
+    seats: { capacity: 100, available: 100 - booked, reserved: 0, booked },
   };
 }
 
-function page(
-  data: ReturnType<typeof row>[],
-  total = data.length,
-  offset = 0,
-  limit = 20,
-) {
+function page(data: ReturnType<typeof row>[], total = data.length) {
   return HttpResponse.json({
     data,
-    pagination: { limit, offset, total, has_more: offset + limit < total },
+    pagination: { limit: 100, offset: 0, total, has_more: total > data.length },
   });
 }
+
+function summary(checkedIn: number) {
+  return HttpResponse.json({
+    by_status: { pending: 0, held: 0, confirmed: 1, cancelled: 0 },
+    confirmed_seats: checkedIn,
+    ticket_value_minor: 0,
+    discount_minor: 0,
+    net_minor: 0,
+    checked_in_bookings: checkedIn,
+    checked_in_seats: checkedIn,
+    open_bookings: 0,
+  });
+}
+
+const events = [
+  row('jazz', 'Jazz night', 20, 'on_sale', 50),
+  row('rock', 'Rock night', 30, 'on_sale', 30),
+  row('soon', 'Quiet show', 3),
+  row('hold', 'Comedy hour', 40, 'paused'),
+  row('sketch', 'Secret show', 30, 'draft'),
+];
+
+const card = (label: string) =>
+  within(screen.getByText(label).closest('div') as HTMLElement);
 
 describe('admin overview', () => {
   beforeEach(() => {
@@ -50,154 +75,117 @@ describe('admin overview', () => {
     );
   });
 
-  it('shows the count per status, the coming week and what needs attention', async () => {
+  it('shows the cards, what needs attention and the top events', async () => {
+    const asked: string[] = [];
     server.use(
       http.get('*/api/v1/admin/events', ({ request }) => {
         const query = new URL(request.url).searchParams;
-        if (query.get('when') === 'upcoming') {
-          return query.get('offset') === '0'
-            ? page([row('far', 'Winter gala', 8)], 101, 0, 100)
-            : page([row('soon', 'Jazz night', 2)], 101, 100, 100);
-        }
-        switch (query.get('status')) {
-          case 'draft':
-            return page([row('draft-1', 'Secret show', 30, 'draft')], 23);
-          case 'paused':
-            return page([row('paused-1', 'Comedy hour', 40, 'paused')]);
-          case 'on_sale':
-            return page([], 12);
-          default:
-            return page([], 4);
-        }
+        expect(query.get('limit')).toBe('100');
+        expect(query.get('offset')).toBe('0');
+        return page(events);
+      }),
+      http.get('*/api/v1/admin/bookings/summary', ({ request }) => {
+        const id = new URL(request.url).searchParams.get('event_id') ?? '';
+        asked.push(id);
+        return summary(id === 'jazz' ? 7 : 2);
       }),
     );
     renderApp('/admin');
 
-    const soon = within(
-      await screen.findByRole('table', { name: 'Next 7 days' }),
-    );
-    expect(soon.getByRole('link', { name: 'Jazz night' })).toHaveAttribute(
-      'href',
-      '/admin/events/soon',
-    );
-    expect(soon.getByText('29% sold')).toBeVisible();
-    expect(soon.queryByText('Winter gala')).not.toBeInTheDocument();
-
-    const count = (label: string) =>
-      screen.getByRole('link', { name: label }).closest('dt')
-        ?.nextElementSibling;
-    expect(count('On sale')).toHaveTextContent('12');
-    expect(count('Paused')).toHaveTextContent('1');
-    expect(count('Draft')).toHaveTextContent('23');
-    expect(count('Cancelled')).toHaveTextContent('4');
+    await screen.findByText('Events on sale');
+    expect(await card('Events on sale').findByText('3')).toBeVisible();
+    expect(card('Seats sold').getByText('80')).toBeVisible();
+    expect(card('Sell-through').getByText('16%')).toBeVisible();
+    expect(await card('Check-ins').findByText('9')).toBeVisible();
+    expect(asked.sort()).toEqual(['jazz', 'rock']);
 
     const attention = within(
       screen.getByRole('region', { name: 'Needs attention' }),
     );
-    expect(attention.getByRole('link', { name: 'Secret show' })).toBeVisible();
     expect(attention.getByRole('link', { name: 'Comedy hour' })).toBeVisible();
+    expect(attention.getByText('Sales are paused')).toBeVisible();
+    expect(attention.getByRole('link', { name: 'Quiet show' })).toBeVisible();
     expect(
-      attention.getByRole('link', { name: 'View all 23 draft events' }),
-    ).toHaveAttribute('href', '/admin/events?status=draft');
+      attention.queryByRole('link', { name: 'Secret show' }),
+    ).not.toBeInTheDocument();
     expect(
-      attention.queryByRole('link', { name: /paused events/ }),
+      attention.queryByRole('link', { name: 'Jazz night' }),
+    ).not.toBeInTheDocument();
+
+    const top = within(screen.getByRole('region', { name: 'Top events' }));
+    expect(
+      top.getAllByRole('listitem').map((item) => item.textContent),
+    ).toEqual([
+      'Jazz night50 of 100 seats sold (50%)',
+      'Rock night30 of 100 seats sold (30%)',
+    ]);
+    expect(top.getByRole('link', { name: 'Jazz night' })).toHaveAttribute(
+      'href',
+      '/admin/events/jazz',
+    );
+    expect(screen.queryByText(/cover the first 100/)).not.toBeInTheDocument();
+  });
+
+  it('says the figures cover the first 100 when more events exist', async () => {
+    server.use(
+      http.get('*/api/v1/admin/events', () => page(events, 101)),
+      http.get('*/api/v1/admin/bookings/summary', () => summary(0)),
+    );
+    renderApp('/admin');
+
+    expect(
+      await screen.findByText(
+        /There are 101 events\. These figures cover the first 100\./,
+      ),
+    ).toBeVisible();
+  });
+
+  it('keeps the other cards when the check-ins read is refused', async () => {
+    server.use(
+      http.get('*/api/v1/admin/events', () => page(events)),
+      http.get('*/api/v1/admin/bookings/summary', () =>
+        HttpResponse.json({ error: 'admin access required' }, { status: 403 }),
+      ),
+    );
+    renderApp('/admin');
+
+    expect(
+      await screen.findByText('You have no access to check-ins.'),
+    ).toBeVisible();
+    expect(card('Seats sold').getByText('80')).toBeVisible();
+    expect(card('Sell-through').getByText('16%')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Comedy hour' })).toBeVisible();
+    expect(
+      screen.queryByText('You have no access to this page.'),
     ).not.toBeInTheDocument();
   });
 
-  it('keeps what loaded after a failure and retries the rest', async () => {
+  it('offers a retry on the check-ins card when a summary read fails', async () => {
     let failures = 1;
     server.use(
-      http.get('*/api/v1/admin/events', ({ request }) => {
-        const query = new URL(request.url).searchParams;
-        if (query.get('status') === 'draft' && failures > 0) {
+      http.get('*/api/v1/admin/events', () => page(events)),
+      http.get('*/api/v1/admin/bookings/summary', ({ request }) => {
+        const id = new URL(request.url).searchParams.get('event_id');
+        if (id === 'rock' && failures > 0) {
           failures -= 1;
-          return HttpResponse.json({ error: 'boom' }, { status: 500 });
+          return HttpResponse.json({ error: 'bad' }, { status: 400 });
         }
-        return page([]);
+        return summary(4);
       }),
     );
     renderApp('/admin');
     const user = userEvent.setup();
 
     expect(
-      await screen.findByText('Parts of the overview could not be loaded.'),
+      await screen.findByText('Check-ins could not be loaded.'),
     ).toBeVisible();
-    expect(screen.getByText('Unavailable')).toBeVisible();
-    expect(screen.getByText('No events in the next 7 days.')).toBeVisible();
-    expect(
-      screen.queryByText('No drafts or paused events.'),
-    ).not.toBeInTheDocument();
-
+    expect(card('Seats sold').getByText('80')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
 
-    expect(
-      await screen.findByText('No drafts or paused events.'),
-    ).toBeVisible();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(await card('Check-ins').findByText('8')).toBeVisible();
   });
 
-  it('says the coming week failed when one page fails, then retries it', async () => {
-    let failures = 1;
-    server.use(
-      http.get('*/api/v1/admin/events', ({ request }) => {
-        const query = new URL(request.url).searchParams;
-        if (query.get('when') !== 'upcoming') {
-          return page([]);
-        }
-        if (query.get('offset') === '0') {
-          return page([row('far', 'Winter gala', 8)], 101, 0, 100);
-        }
-        if (failures > 0) {
-          failures -= 1;
-          return HttpResponse.json({ error: 'boom' }, { status: 500 });
-        }
-        return page([row('soon', 'Jazz night', 2)], 101, 100, 100);
-      }),
-    );
-    renderApp('/admin');
-    const user = userEvent.setup();
-    const week = within(
-      await screen.findByRole('region', { name: 'Next 7 days' }),
-    );
-
-    expect(
-      await week.findByText('The next 7 days could not be loaded.'),
-    ).toBeVisible();
-    expect(screen.getAllByRole('alert')).toHaveLength(1);
-    await user.click(week.getByRole('button', { name: 'Try again' }));
-
-    expect(await week.findByRole('link', { name: 'Jazz night' })).toBeVisible();
-    expect(week.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('stops reading upcoming events at the cap and says so', async () => {
-    const offsets: number[] = [];
-    server.use(
-      http.get('*/api/v1/admin/events', ({ request }) => {
-        const query = new URL(request.url).searchParams;
-        if (query.get('when') !== 'upcoming') {
-          return page([]);
-        }
-        const offset = Number(query.get('offset'));
-        offsets.push(offset);
-        return page(
-          [row(`event-${offset}`, `Show ${offset}`, 2)],
-          612,
-          offset,
-          100,
-        );
-      }),
-    );
-    renderApp('/admin');
-
-    expect(
-      await screen.findByText(/Only the first 500 of 612 upcoming events/),
-    ).toBeVisible();
-    expect(offsets.sort((a, b) => a - b)).toEqual([0, 100, 200, 300, 400]);
-    expect(screen.getByRole('link', { name: 'Show 400' })).toBeVisible();
-  });
-
-  it('says no access when the service refuses the caller', async () => {
+  it('says no access when the events read is refused', async () => {
     server.use(
       http.get('*/api/v1/admin/events', () =>
         HttpResponse.json({ error: 'admin access required' }, { status: 403 }),
@@ -206,7 +194,29 @@ describe('admin overview', () => {
     renderApp('/admin');
 
     expect(await screen.findByText(/no access/)).toBeVisible();
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.queryByText('Needs attention')).not.toBeInTheDocument();
+  });
+
+  it('offers a retry when the events read fails', async () => {
+    let failures = 1;
+    server.use(
+      http.get('*/api/v1/admin/events', () => {
+        if (failures > 0) {
+          failures -= 1;
+          return HttpResponse.json({ error: 'bad' }, { status: 400 });
+        }
+        return page([]);
+      }),
+    );
+    renderApp('/admin');
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByText('The overview could not be loaded.'),
+    ).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('No seats sold yet.')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

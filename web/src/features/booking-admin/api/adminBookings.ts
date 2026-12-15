@@ -1,4 +1,10 @@
-import { keepPreviousData, skipToken, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  queryOptions,
+  skipToken,
+  useQueries,
+  useQuery,
+} from '@tanstack/react-query';
 import { hasStatus } from '@/shared/api/errors';
 import { request } from '@/shared/api/http';
 import { pageOf } from '@/shared/api/page';
@@ -49,6 +55,41 @@ export function useAdminBooking(bookingId: string) {
         signal,
       }),
     staleTime: 0,
+  });
+}
+
+function summaryQuery(eventId: string) {
+  return queryOptions({
+    queryKey: [...adminBookingsKey, 'summary', eventId],
+    queryFn: ({ signal }) =>
+      request('/admin/bookings/summary', {
+        query: { event_id: eventId },
+        schema: bookingSummarySchema,
+        cache: 'no-store',
+        signal,
+      }),
+    staleTime: 0,
+  });
+}
+
+export function useCheckInTotals(eventIds: string[]) {
+  return useQueries({
+    queries: eventIds.map(summaryQuery),
+    combine: (results) => ({
+      pending: results.some((result) => result.isPending),
+      forbidden: results.some((result) => hasStatus(result.error, 403)),
+      failed: results.find((result) => result.error)?.error ?? null,
+      checkedIn: results.reduce(
+        (sum, { data }) => sum + (data?.checked_in_seats ?? 0),
+        0,
+      ),
+      refetch: () =>
+        results.forEach((result) => {
+          if (result.error) {
+            void result.refetch();
+          }
+        }),
+    }),
   });
 }
 
