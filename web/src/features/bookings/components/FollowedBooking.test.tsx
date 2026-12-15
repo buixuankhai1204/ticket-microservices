@@ -4,8 +4,24 @@ import { http, HttpResponse } from 'msw/http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithClient } from '@/shared/testing/renderWithClient';
 import { server } from '@/shared/testing/server';
+import type { Booking } from '../api/bookings';
 import { testBooking } from '../testing/booking';
+import { ConfirmBooking } from './ConfirmBooking';
 import { FollowedBooking } from './FollowedBooking';
+import { HoldCountdown } from './HoldCountdown';
+
+const heldView =
+  (onStatusChange?: (booking: Booking) => void) =>
+  (booking: Booking, receivedAt: number) => (
+    <>
+      <HoldCountdown booking={booking} receivedAt={receivedAt} />
+      <ConfirmBooking
+        booking={booking}
+        receivedAt={receivedAt}
+        onStatusChange={onStatusChange}
+      />
+    </>
+  );
 
 function answerWith(...answers: ReturnType<typeof testBooking>[]) {
   const calls = { count: 0 };
@@ -45,6 +61,7 @@ describe('FollowedBooking', () => {
         <FollowedBooking
           bookingId="booking-1"
           onStatusChange={onStatusChange}
+          renderHeld={heldView(onStatusChange)}
         />,
       );
       expect(await screen.findByText('Reserving your seats…')).toBeVisible();
@@ -61,7 +78,9 @@ describe('FollowedBooking', () => {
   it('stops asking after three minutes and starts again on request', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const calls = answerWith(testBooking());
-    renderWithClient(<FollowedBooking bookingId="booking-1" />);
+    renderWithClient(
+      <FollowedBooking bookingId="booking-1" renderHeld={heldView()} />,
+    );
     await screen.findByText('Reserving your seats…');
 
     await wait(181_000);
@@ -99,7 +118,11 @@ describe('FollowedBooking', () => {
       ),
     );
     renderWithClient(
-      <FollowedBooking bookingId="booking-1" onStatusChange={onStatusChange} />,
+      <FollowedBooking
+        bookingId="booking-1"
+        onStatusChange={onStatusChange}
+        renderHeld={heldView(onStatusChange)}
+      />,
     );
     expect(await screen.findByRole('timer')).toHaveTextContent(
       /^(10:00|9:59)$/,
@@ -120,7 +143,9 @@ describe('FollowedBooking', () => {
       testBooking({ status: 'held', hold_seconds_remaining: 3 }),
       testBooking({ status: 'cancelled', failure_reason: 'hold_expired' }),
     );
-    renderWithClient(<FollowedBooking bookingId="booking-1" />);
+    renderWithClient(
+      <FollowedBooking bookingId="booking-1" renderHeld={heldView()} />,
+    );
     await screen.findByRole('timer');
 
     await wait(3_500);

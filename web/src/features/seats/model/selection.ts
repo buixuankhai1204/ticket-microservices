@@ -26,10 +26,17 @@ export function dropTakenSeats(
   selection: Selection,
   known: ReadonlyMap<string, Seat>,
   complete: boolean,
+  releasing: ReadonlySet<string> = new Set(),
 ): Selection {
   const taken = selection.ids.filter((id) => {
     const seat = known.get(id);
-    return seat ? seat.status !== 'available' : complete;
+    if (!seat) {
+      return complete;
+    }
+    if (seat.status === 'reserved' && releasing.has(id)) {
+      return false;
+    }
+    return seat.status !== 'available';
   });
   if (taken.length === 0) {
     return selection;

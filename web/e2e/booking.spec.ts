@@ -86,11 +86,9 @@ test('register, book, order an add-on during the hold and cancel', async ({
     await page.getByRole('button', { name: 'Yes, change seats' }).click();
     await expect(page).toHaveURL(/\/events\/[^/]+\/book$/);
     await expect(page.getByText('Total for 2 seats: $50.00')).toBeVisible();
-    await eventuallyAfterReload(page, () =>
-      expect(page.getByRole('button', { name: 'Continue' })).toBeEnabled({
-        timeout: 2_000,
-      }),
-    );
+    await expect(page.getByText(/Releasing your seats/)).toBeHidden({
+      timeout: 15_000,
+    });
     await expect(page.getByText('Total for 2 seats: $50.00')).toBeVisible();
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page).toHaveURL(/\/bookings\/[^/]+$/);

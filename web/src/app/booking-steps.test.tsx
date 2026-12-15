@@ -223,4 +223,174 @@ describe('the held steps of a booking', () => {
     expect(screen.getByRole('timer')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Change seats' })).toBeVisible();
   });
+
+  it('ends on the cancelled booking after a 409 on confirm and sends one confirm', async () => {
+    let booking = held();
+    let confirms = 0;
+    shop(() => booking);
+    server.use(
+      http.post('*/api/v1/bookings/booking-1/confirm', () => {
+        confirms += 1;
+        booking = held({ status: 'cancelled', failure_reason: 'hold_expired' });
+        return HttpResponse.json({ error: 'hold expired' }, { status: 409 });
+      }),
+    );
+    renderApp('/bookings/booking-1');
+    const user = userEvent.setup();
+    await skip(user);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Confirm booking' }),
+    );
+
+    expect(await screen.findByText(/hold ran out/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Start again' })).toBeVisible();
+    expect(confirms).toBe(1);
+  });
+
+  it('says the booking can no longer be confirmed when a 409 leaves it held', async () => {
+    shop(() => held());
+    server.use(
+      http.post('*/api/v1/bookings/booking-1/confirm', () =>
+        HttpResponse.json({ error: 'conflict' }, { status: 409 }),
+      ),
+    );
+    renderApp('/bookings/booking-1');
+    const user = userEvent.setup();
+    await skip(user);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Confirm booking' }),
+    );
+
+    expect(
+      await screen.findByText('This booking can no longer be confirmed.'),
+    ).toBeVisible();
+  });
+
+  it('checks again instead of confirming twice when a lost connection is followed by a failed read', async () => {
+    let booking = held();
+    let confirms = 0;
+    let failReads = false;
+    let reads = 0;
+    shop(() => booking);
+    server.use(
+      http.get('*/api/v1/bookings/booking-1', () => {
+        reads += 1;
+        return failReads
+          ? new HttpResponse(null, { status: 500 })
+          : HttpResponse.json(booking);
+      }),
+      http.post('*/api/v1/bookings/booking-1/confirm', () => {
+        confirms += 1;
+        failReads = true;
+        booking = held({ status: 'confirmed' });
+        return HttpResponse.error();
+      }),
+    );
+    renderApp('/bookings/booking-1');
+    const user = userEvent.setup();
+    await skip(user);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Confirm booking' }),
+    );
+    const checkAgain = await screen.findByRole('button', {
+      name: 'Check again',
+    });
+    const readsBefore = reads;
+    failReads = false;
+    await user.click(checkAgain);
+
+    expect(await screen.findByText('Your booking is confirmed.')).toBeVisible();
+    expect(reads).toBeGreaterThan(readsBefore);
+    expect(confirms).toBe(1);
+  });
+});
+
+describe('the Seats step after Change seats', () => {
+  afterEach(() => vi.useRealTimers());
+
+  function seatsReadAs(...answers: ('reserved' | 'available')[]) {
+    sessionStore.signIn(testToken());
+    sessionStorage.setItem(
+      'tickets.selection.event-1',
+      JSON.stringify(['A 1 1', 'A 1 2']),
+    );
+    const reads = { count: 0 };
+    server.use(
+      emptyMenu(),
+      http.get('*/api/v1/events/event-1', () =>
+        HttpResponse.json({
+          id: 'event-1',
+          name: 'Opening night',
+          description: '',
+          venue: 'Hall',
+          starts_at: '2099-01-01T19:00:00Z',
+          ends_at: '2099-01-01T21:00:00Z',
+        }),
+      ),
+      http.get('*/api/v1/events/event-1/seats', () => {
+        const status =
+          answers[Math.min(reads.count, answers.length - 1)] ?? 'available';
+        reads.count += 1;
+        return HttpResponse.json({
+          data: [testSeat('A 1 1', { status }), testSeat('A 1 2', { status })],
+          pagination: { limit: 100, offset: 0, total: 2, has_more: false },
+        });
+      }),
+    );
+    return reads;
+  }
+
+  const arrive = (router: ReturnType<typeof renderApp>['router']) =>
+    act(() =>
+      router.navigate('/events/event-1/book', {
+        state: { released: ['A 1 1', 'A 1 2'] },
+      }),
+    );
+
+  it('keeps the restored seats while they read reserved and refreshes until they are available', async () => {
+    const reads = seatsReadAs('reserved', 'available');
+    const { router } = renderApp('/');
+
+    await arrive(router);
+
+    expect(await screen.findByText('Total for 2 seats: $100.00')).toBeVisible();
+    expect(screen.getByText(/Releasing your seats/)).toBeVisible();
+    await waitFor(() => expect(reads.count).toBeGreaterThanOrEqual(2), {
+      timeout: 4_000,
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/Releasing your seats/),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText('Total for 2 seats: $100.00')).toBeVisible();
+  });
+
+  it('drops a restored seat that is still reserved once the window has passed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    seatsReadAs('reserved');
+    const { router } = renderApp('/');
+
+    await arrive(router);
+    expect(await screen.findByText('Total for 2 seats: $100.00')).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(11_000));
+
+    expect(screen.queryByText(/Total for 2 seats/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Releasing your seats/)).not.toBeInTheDocument();
+  });
+
+  it('drops a seat the visitor picked that reads reserved straight away', async () => {
+    seatsReadAs('reserved');
+    const { router } = renderApp('/');
+
+    await act(() => router.navigate('/events/event-1/book'));
+
+    await screen.findByRole('button', {
+      name: /^A, row 1, seat 1, .*reserved/,
+    });
+    expect(screen.queryByText(/Total for 2 seats/)).not.toBeInTheDocument();
+  });
 });

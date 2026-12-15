@@ -70,39 +70,43 @@ const liveSeats = {
   refetchOnWindowFocus: 'always',
 } as const;
 
-export function useSeatMap(eventId: string) {
+export type RefreshEvery = number | false;
+
+export function useSeatMap(
+  eventId: string,
+  refreshEvery: RefreshEvery = false,
+) {
   return useQuery({
     ...liveSeats,
+    refetchInterval: refreshEvery,
     queryKey: [...seatMapKey(eventId), 'whole'],
     queryFn: ({ signal }) => fetchSeatSet(eventId, {}, signal),
   });
 }
 
-export function useSectionSeats(eventId: string, section: string | undefined) {
+export function useSectionSeats(
+  eventId: string,
+  section: string | undefined,
+  refreshEvery: RefreshEvery = false,
+) {
   return useQuery({
     ...liveSeats,
+    refetchInterval: refreshEvery,
     queryKey: [...seatMapKey(eventId), 'section', section],
     queryFn: ({ signal }) => fetchSeatSet(eventId, { section }, signal),
     enabled: section !== undefined,
   });
 }
 
-export function fetchSeatsByIds(
+export function useSeatsByIds(
   eventId: string,
   seatIds: string[],
-  signal?: AbortSignal,
-): Promise<Seat[]> {
-  return fetchSeats(
-    eventId,
-    { ids: [...seatIds].sort().join(',') },
-    signal ?? new AbortController().signal,
-  );
-}
-
-export function useSeatsByIds(eventId: string, seatIds: string[]) {
+  refreshEvery: RefreshEvery = false,
+) {
   const ids = [...seatIds].sort().join(',');
   return useQuery({
     ...liveSeats,
+    refetchInterval: refreshEvery,
     queryKey: [...seatMapKey(eventId), 'ids', ids],
     queryFn: ({ signal }) => fetchSeats(eventId, { ids }, signal),
     enabled: ids !== '',

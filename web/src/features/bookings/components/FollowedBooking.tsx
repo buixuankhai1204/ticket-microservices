@@ -11,7 +11,7 @@ interface FollowedBookingProps {
   bookingId: string;
   onStatusChange?: (booking: Booking) => void;
   renderHeader?: (booking: Booking) => ReactNode;
-  renderHeld?: (booking: Booking, receivedAt: number) => ReactNode;
+  renderHeld: (booking: Booking, receivedAt: number) => ReactNode;
   children?: (booking: Booking, receivedAt: number) => ReactNode;
 }
 
@@ -50,7 +50,6 @@ export function FollowedBooking({
       <BookingStatus
         booking={booking}
         receivedAt={dataUpdatedAt}
-        onStatusChange={onStatusChange}
         renderHeld={renderHeld}
         stoppedFollowing={stoppedFollowing}
         onCheckAgain={followAgain}

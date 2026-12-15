@@ -464,6 +464,7 @@ describe('food and drinks on a booking', () => {
 
     expect(await screen.findByText('Your booking is confirmed.')).toBeVisible();
     await waitFor(() => expect(reads.length).toBeGreaterThanOrEqual(3));
+    expect(reads.length).toBeLessThanOrEqual(5);
     expect(addOns('Your food and drinks').getByText('Placed')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Cancel order' })).toBeVisible();
     expect(new Set(reads)).toEqual(new Set(['?booking_id=booking-1']));

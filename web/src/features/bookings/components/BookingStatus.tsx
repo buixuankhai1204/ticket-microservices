@@ -3,13 +3,11 @@ import { Button } from '@/shared/ui/Button';
 import { Notice } from '@/shared/ui/Notice';
 import type { Booking } from '../api/bookings';
 import { describeFailure } from '../model/messages';
-import { HeldBooking } from './HeldBooking';
 
 interface BookingStatusProps {
   booking: Booking;
   receivedAt: number;
-  onStatusChange?: (booking: Booking) => void;
-  renderHeld?: (booking: Booking, receivedAt: number) => ReactNode;
+  renderHeld: (booking: Booking, receivedAt: number) => ReactNode;
   stoppedFollowing: boolean;
   onCheckAgain: () => void;
 }
@@ -17,21 +15,12 @@ interface BookingStatusProps {
 export function BookingStatus({
   booking,
   receivedAt,
-  onStatusChange,
   renderHeld,
   stoppedFollowing,
   onCheckAgain,
 }: BookingStatusProps) {
   if (booking.status === 'held') {
-    return renderHeld ? (
-      renderHeld(booking, receivedAt)
-    ) : (
-      <HeldBooking
-        booking={booking}
-        receivedAt={receivedAt}
-        onStatusChange={onStatusChange}
-      />
-    );
+    return renderHeld(booking, receivedAt);
   }
   if (booking.status === 'confirmed') {
     return <Notice tone="success">Your booking is confirmed.</Notice>;

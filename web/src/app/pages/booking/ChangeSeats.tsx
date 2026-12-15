@@ -6,25 +6,11 @@ import {
   cancelBooking,
   type Booking,
 } from '@/features/bookings/api/bookings';
-import { fetchSeatsByIds } from '@/features/seats/api/seats';
 import { isOutcomeUnknown } from '@/shared/api/errors';
 import { rememberSeatChoice } from '@/shared/session/savedChoices';
 import { Button } from '@/shared/ui/Button';
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 import { ErrorState } from '@/shared/ui/ErrorState';
-
-const SEAT_CHECKS = 8;
-const SEAT_CHECK_MS = 1_000;
-
-async function untilSeatsAreFree(eventId: string, seatIds: string[]) {
-  for (let check = 0; check < SEAT_CHECKS; check += 1) {
-    const seats = await fetchSeatsByIds(eventId, seatIds).catch(() => null);
-    if (seats?.every((seat) => seat.status === 'available')) {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, SEAT_CHECK_MS));
-  }
-}
 
 interface ChangeSeatsProps {
   booking: Booking;
@@ -36,11 +22,7 @@ export function ChangeSeats({ booking, onReleased }: ChangeSeatsProps) {
   const navigate = useNavigate();
   const [asking, setAsking] = useState(false);
   const release = useMutation({
-    mutationFn: async (bookingId: string) => {
-      const cancelled = await cancelBooking(bookingId);
-      await untilSeatsAreFree(booking.event_id, booking.seat_ids);
-      return cancelled;
-    },
+    mutationFn: cancelBooking,
     onMutate: (bookingId) =>
       client.cancelQueries({ queryKey: bookingKeys.detail(bookingId) }),
     onSuccess: (cancelled) => {
@@ -48,7 +30,9 @@ export function ChangeSeats({ booking, onReleased }: ChangeSeatsProps) {
       void client.invalidateQueries({ queryKey: bookingKeys.lists });
       onReleased(cancelled);
       rememberSeatChoice(booking.event_id, booking.seat_ids);
-      void navigate(`/events/${encodeURIComponent(booking.event_id)}/book`);
+      void navigate(`/events/${encodeURIComponent(booking.event_id)}/book`, {
+        state: { released: booking.seat_ids },
+      });
     },
     onError: (_, bookingId) => {
       void client.invalidateQueries({
