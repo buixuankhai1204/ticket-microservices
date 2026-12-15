@@ -9,17 +9,20 @@ const pinnedBelow = {
 interface StickyBarProps {
   pinned?: boolean;
   below?: keyof typeof pinnedBelow;
+  kind?: string;
   children: ReactNode;
 }
 
 export function StickyBar({
   pinned = true,
   below = 'lg',
+  kind,
   children,
 }: StickyBarProps) {
   return (
     <div
       data-sticky-bar={pinned || undefined}
+      data-sticky-kind={kind}
       className={cn(
         'flex flex-wrap items-center justify-between gap-2',
         pinned && pinnedBelow[below],

@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
@@ -171,12 +171,6 @@ describe('event page', () => {
           pagination: { limit: 100, offset: 0, total: 0, has_more: false },
         }),
       ),
-      http.get('*/api/v1/events/past', () =>
-        HttpResponse.json({
-          ...event('past', 'Last year'),
-          ends_at: '2020-01-01T21:00:00Z',
-        }),
-      ),
       http.get('*/api/v1/events/gone', () =>
         HttpResponse.json({ error: 'not found' }, { status: 404 }),
       ),
@@ -195,12 +189,6 @@ describe('event page', () => {
     expect(screen.getByRole('main')).toHaveFocus();
     expect(screen.getByText('Doors at <b>18:00</b>')).toBeVisible();
     expect(await screen.findByText('This event has no seats')).toBeVisible();
-
-    await router.navigate('/events/past');
-    expect(await screen.findByText(/This event has ended/)).toBeVisible();
-    expect(
-      screen.queryByRole('heading', { name: 'Seats' }),
-    ).not.toBeInTheDocument();
 
     await router.navigate('/events/gone');
     expect(
@@ -234,6 +222,67 @@ describe('event page', () => {
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole('heading', { name: 'Seats' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows an ended event with its notice and no way to book', async () => {
+    server.use(
+      http.get('*/api/v1/events/past', () =>
+        HttpResponse.json({
+          ...event('past', 'Last year'),
+          ends_at: '2020-01-01T21:00:00Z',
+        }),
+      ),
+    );
+    renderApp('/events/past');
+
+    expect(await screen.findByText(/This event has ended/)).toBeVisible();
+    expect(
+      screen.queryByRole('link', { name: 'Book tickets' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Seats' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('falls back to About and cleans the address when the tab is not offered', async () => {
+    server.use(
+      http.get('*/api/v1/events/event-1', () =>
+        HttpResponse.json({
+          ...event('event-1', 'Opening night'),
+          status: 'paused',
+        }),
+      ),
+    );
+    const { router } = renderApp('/events/event-1?tab=food');
+
+    expect(await screen.findByRole('tab', { name: 'About' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(
+      screen.queryByRole('tab', { name: 'Food and drinks' }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+  });
+
+  it('shows the notice, not the seats, on the booking route of a cancelled event', async () => {
+    server.use(
+      http.get('*/api/v1/events/event-1', () =>
+        HttpResponse.json({
+          ...event('event-1', 'Opening night'),
+          status: 'cancelled',
+        }),
+      ),
+    );
+    renderApp('/events/event-1/book');
+
+    expect(await screen.findByText(/has been cancelled/)).toBeVisible();
+    expect(
+      screen.queryByRole('heading', { name: 'Seats' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^Book/ }),
     ).not.toBeInTheDocument();
   });
 

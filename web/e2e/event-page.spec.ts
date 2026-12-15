@@ -7,7 +7,7 @@ test('the event page keeps Book tickets in view on a phone and in the header on 
 }) => {
   const { eventId, eventName } = await seedEventWithAddOn(request);
   const book = page.getByRole('link', { name: 'Book tickets' });
-  const stickyBar = page.locator('[data-sticky-bar]');
+  const stickyBar = page.locator('[data-sticky-kind=book]');
 
   await test.step('on a phone the sticky bar carries the action', async () => {
     await page.setViewportSize({ width: 375, height: 800 });
@@ -22,8 +22,17 @@ test('the event page keeps Book tickets in view on a phone and in the header on 
     await expect(book).toHaveCount(1);
   });
 
+  await test.step('on a phone choosing a seat swaps the bar for the selection bar', async () => {
+    await page.getByRole('button', { name: /^Floor, row 1, seat 1,/ }).click();
+    await expect(
+      page.getByRole('link', { name: 'Sign in to book' }),
+    ).toBeInViewport();
+    await expect(stickyBar).toBeHidden();
+  });
+
   await test.step('on a desktop the header carries it and the bar is gone', async () => {
     await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`/events/${eventId}`);
     await expect(stickyBar).toBeHidden();
     await expect(book).toHaveCount(1);
     await expect(book).toBeInViewport();

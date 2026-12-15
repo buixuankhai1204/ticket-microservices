@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useSearchParams } from 'react-router';
 import { EventMenu } from '@/features/addons/components/EventMenu';
 import type { TicketEvent } from '@/features/events/api/events';
@@ -35,8 +36,18 @@ function EventDetails({ event }: { event: TicketEvent }) {
         ]),
   ];
 
+  const requested = params.get('tab');
+  const unknownTab =
+    requested !== null && !tabs.some((tab) => tab.value === requested);
+
+  useEffect(() => {
+    if (unknownTab) {
+      setParams({}, { replace: true });
+    }
+  }, [unknownTab, setParams]);
+
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 [&:has([data-sticky-bar]:not([data-sticky-kind=book]))_[data-sticky-kind=book]]:hidden">
       <EventBanner
         event={event}
         action={
@@ -65,13 +76,13 @@ function EventDetails({ event }: { event: TicketEvent }) {
       <Tabs
         key={`tabs-${event.id}`}
         label="Event sections"
-        value={params.get('tab') ?? ''}
-        onChange={(tab) => setParams({ tab })}
+        value={unknownTab ? '' : (requested ?? '')}
+        onChange={(tab) => setParams({ tab }, { replace: true })}
         tabs={tabs}
       />
       <MoreAtVenue event={event} />
       {!notBookable && (
-        <StickyBar below="md">
+        <StickyBar below="md" kind="book">
           <p className="min-w-0 text-small break-words">
             <span className="block font-semibold">{event.name}</span>
             <span className="text-ink-muted">
