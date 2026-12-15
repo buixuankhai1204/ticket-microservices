@@ -112,7 +112,9 @@ test('register, book, order an add-on during the hold and cancel', async ({
       .getByRole('link', { name: 'My tickets' })
       .click();
     const past = page.getByRole('region', { name: 'Past and cancelled' });
-    await expect(past.getByRole('link', { name: eventName })).toBeVisible();
+    await expect(
+      past.getByRole('link', { name: eventName, exact: true }),
+    ).toBeVisible();
     await expect(past.getByText('Cancelled', { exact: true })).toBeVisible();
     await past.getByRole('link', { name: /^View ticket/ }).click();
     await expect(page).toHaveURL(bookingUrl);

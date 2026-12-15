@@ -11,6 +11,7 @@ interface BookingCardProps {
   muted: boolean;
   date: ReactNode;
   title: ReactNode;
+  eventName: string | undefined;
   venue: string | undefined;
 }
 
@@ -19,6 +20,7 @@ export function BookingCard({
   muted,
   date,
   title,
+  eventName,
   venue,
 }: BookingCardProps) {
   const seats = booking.seat_ids.length;
@@ -32,7 +34,7 @@ export function BookingCard({
         action: (
           <Link
             to={`/bookings/${booking.id}`}
-            aria-label={`View ticket of ${formatDateTime(booking.created_at)}`}
+            aria-label={`View ticket for ${eventName ?? 'event'}, booked ${formatDateTime(booking.created_at)}`}
             className={buttonClass(muted ? 'secondary' : 'primary')}
           >
             View ticket

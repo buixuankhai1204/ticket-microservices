@@ -25,10 +25,13 @@ export function TicketCard({ tone, children, stub }: TicketCardProps) {
     return (
       <li
         className={cn(
-          'flex flex-col overflow-hidden rounded-card border sm:flex-row',
+          'flex flex-col overflow-hidden rounded-card border border-l-4 sm:flex-row',
           stub.muted
-            ? 'border-line bg-surface-muted text-ink-muted'
-            : 'border-line-strong bg-surface text-ink shadow-raised',
+            ? ['border-line bg-surface-muted text-ink-muted', tones.neutral]
+            : [
+                'border-line-strong bg-surface text-ink shadow-raised',
+                tones[tone],
+              ],
         )}
       >
         <PosterArt

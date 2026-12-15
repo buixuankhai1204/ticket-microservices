@@ -40,96 +40,6 @@ const pages: RouteObject[] = [
         }),
       },
       {
-        path: 'admin',
-        lazy: async () => ({
-          Component: (await import('./pages/admin/AdminLayout')).AdminLayout,
-        }),
-        children: [
-          {
-            index: true,
-            lazy: async () => ({
-              Component: (await import('./pages/admin/OverviewPage'))
-                .OverviewPage,
-            }),
-          },
-          {
-            path: 'products',
-            lazy: async () => ({
-              Component: (await import('./pages/admin/ProductsPage'))
-                .ProductsPage,
-            }),
-          },
-          {
-            path: 'products/new',
-            lazy: async () => ({
-              Component: (await import('./pages/admin/ProductEditorPage'))
-                .NewProductPage,
-            }),
-          },
-          {
-            path: 'products/:productId',
-            lazy: async () => ({
-              Component: (await import('./pages/admin/ProductEditorPage'))
-                .EditProductPage,
-            }),
-          },
-          {
-            path: 'inventory',
-            lazy: async () => ({
-              Component: (await import('./pages/admin/InventoryPage'))
-                .InventoryPage,
-            }),
-          },
-          {
-            path: 'users',
-            lazy: async () => ({
-              Component: (await import('./pages/admin/UsersPage')).UsersPage,
-            }),
-          },
-          {
-            path: 'analytics',
-            lazy: async () => ({
-              Component: (await import('./pages/admin/AnalyticsPage'))
-                .AnalyticsPage,
-            }),
-          },
-          {
-            path: 'events',
-            lazy: async () => ({
-              Component: (await import('./pages/admin/EventsPage')).EventsPage,
-            }),
-          },
-          {
-            path: 'check-in',
-            lazy: async () => ({
-              Component: (await import('./pages/admin/CheckInPage'))
-                .CheckInPage,
-            }),
-          },
-          {
-            path: 'events/new',
-            lazy: async () => ({
-              Component: (await import('./pages/admin/CreateEventPage'))
-                .CreateEventPage,
-            }),
-          },
-          {
-            path: 'events/:eventId',
-            lazy: async () => ({
-              Component: (await import('./pages/admin/EventDetailPage'))
-                .EventDetailPage,
-            }),
-          },
-          {
-            path: 'bookings',
-            lazy: async () => ({
-              Component: (await import('./pages/admin/BookingsPage'))
-                .BookingsPage,
-            }),
-          },
-        ],
-      },
-      {
         path: 'profile',
         lazy: async () => ({
           Component: (await import('./pages/ProfilePage')).ProfilePage,
@@ -141,6 +51,12 @@ const pages: RouteObject[] = [
     path: 'events/:eventId',
     lazy: async () => ({
       Component: (await import('./pages/EventPage')).EventPage,
+    }),
+  },
+  {
+    path: 'events/:eventId/book',
+    lazy: async () => ({
+      Component: (await import('./pages/EventBookPage')).EventBookPage,
     }),
   },
   {
@@ -158,11 +74,106 @@ const pages: RouteObject[] = [
   { path: '*', Component: NotFoundPage },
 ];
 
+const adminPages: RouteObject[] = [
+  {
+    path: 'admin',
+    lazy: async () => ({
+      Component: (await import('./pages/admin/AdminLayout')).AdminLayout,
+    }),
+    children: [
+      {
+        index: true,
+        lazy: async () => ({
+          Component: (await import('./pages/admin/OverviewPage')).OverviewPage,
+        }),
+      },
+      {
+        path: 'products',
+        lazy: async () => ({
+          Component: (await import('./pages/admin/ProductsPage')).ProductsPage,
+        }),
+      },
+      {
+        path: 'products/new',
+        lazy: async () => ({
+          Component: (await import('./pages/admin/ProductEditorPage'))
+            .NewProductPage,
+        }),
+      },
+      {
+        path: 'products/:productId',
+        lazy: async () => ({
+          Component: (await import('./pages/admin/ProductEditorPage'))
+            .EditProductPage,
+        }),
+      },
+      {
+        path: 'inventory',
+        lazy: async () => ({
+          Component: (await import('./pages/admin/InventoryPage'))
+            .InventoryPage,
+        }),
+      },
+      {
+        path: 'users',
+        lazy: async () => ({
+          Component: (await import('./pages/admin/UsersPage')).UsersPage,
+        }),
+      },
+      {
+        path: 'analytics',
+        lazy: async () => ({
+          Component: (await import('./pages/admin/AnalyticsPage'))
+            .AnalyticsPage,
+        }),
+      },
+      {
+        path: 'events',
+        lazy: async () => ({
+          Component: (await import('./pages/admin/EventsPage')).EventsPage,
+        }),
+      },
+      {
+        path: 'check-in',
+        lazy: async () => ({
+          Component: (await import('./pages/admin/CheckInPage')).CheckInPage,
+        }),
+      },
+      {
+        path: 'events/new',
+        lazy: async () => ({
+          Component: (await import('./pages/admin/CreateEventPage'))
+            .CreateEventPage,
+        }),
+      },
+      {
+        path: 'events/:eventId',
+        lazy: async () => ({
+          Component: (await import('./pages/admin/EventDetailPage'))
+            .EventDetailPage,
+        }),
+      },
+      {
+        path: 'bookings',
+        lazy: async () => ({
+          Component: (await import('./pages/admin/BookingsPage')).BookingsPage,
+        }),
+      },
+    ],
+  },
+];
+
 export const routes: RouteObject[] = [
   {
     Component: AppLayout,
     ErrorBoundary: RouteError,
     HydrateFallback: LoadingState,
     children: [{ ErrorBoundary: RouteError, children: pages }],
+  },
+  {
+    Component: RequireSession,
+    ErrorBoundary: RouteError,
+    HydrateFallback: LoadingState,
+    children: adminPages,
   },
 ];

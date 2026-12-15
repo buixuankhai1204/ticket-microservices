@@ -99,6 +99,19 @@ describe('the tickets wallet', () => {
     })) {
       expect(link.closest('li')).not.toHaveClass('bg-surface-muted');
     }
+    const cardOf = (scope: typeof upcoming, id: string) =>
+      scope
+        .getAllByRole('link', { name: /^View ticket/ })
+        .find((link) => link.getAttribute('href') === `/bookings/${id}`)
+        ?.closest('li');
+    expect(cardOf(upcoming, 'b-soon')).toHaveClass('border-l-warning');
+    expect(cardOf(upcoming, 'b-later')).toHaveClass('border-l-success');
+    expect(cardOf(past, 'b-old')).toHaveClass('border-l-line-strong');
+    expect(
+      upcoming.getByRole('link', {
+        name: /^View ticket for Soon show, booked /,
+      }),
+    ).toBeVisible();
     for (const link of past.getAllByRole('link', { name: /^View ticket/ })) {
       expect(link.closest('li')).toHaveClass('bg-surface-muted');
     }

@@ -100,7 +100,7 @@ describe('admin area', () => {
       expect(
         await screen.findByRole('navigation', { name: 'Admin' }),
       ).toBeVisible();
-      expect(screen.getByRole('link', { name: 'Admin' })).toBeVisible();
+      expect(screen.getByRole('link', { name: 'View site' })).toBeVisible();
     } else {
       expect(await screen.findByText(/no access/)).toBeVisible();
       expect(

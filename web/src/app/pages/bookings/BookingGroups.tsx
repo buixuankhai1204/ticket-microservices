@@ -50,6 +50,7 @@ function Group({
               title={
                 <EventNameLink eventId={booking.event_id} lookup={lookup} />
               }
+              eventName={event?.name}
               venue={event?.venue}
             />
           );

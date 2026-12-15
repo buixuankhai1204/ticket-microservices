@@ -38,16 +38,21 @@ test('the site shell moves its links to a bottom tab bar on a phone', async ({
     ).toBeVisible();
   });
 
-  await test.step('a pinned Book bar sits above the tab bar, not under it', async () => {
+  await test.step('the pinned Book bar and the seat bar sit above the tab bar, not under it', async () => {
     await page.goto(`/events/${eventId}`);
+    const sitsAboveTabBar = async (kind: 'book' | 'seats') => {
+      const bar = page.locator(`[data-sticky-kind=${kind}]`);
+      await expect(bar).toBeVisible();
+      await expect(main).toBeVisible();
+      const barBox = await bar.boundingBox();
+      const navBox = await main.boundingBox();
+      expect(barBox!.y + barBox!.height).toBeLessThanOrEqual(navBox!.y + 1);
+      expect(navBox!.y + navBox!.height).toBeCloseTo(800, 0);
+    };
+
+    await sitsAboveTabBar('book');
     await page.getByRole('button', { name: /^Floor, row 1, seat 1,/ }).click();
-    const bar = page.locator('[data-sticky-bar]');
-    await expect(bar).toBeVisible();
-    await expect(main).toBeVisible();
-    const barBox = await bar.boundingBox();
-    const navBox = await main.boundingBox();
-    expect(barBox!.y + barBox!.height).toBeLessThanOrEqual(navBox!.y + 1);
-    expect(navBox!.y + navBox!.height).toBeCloseTo(800, 0);
+    await sitsAboveTabBar('seats');
   });
 
   expect(problems).toEqual([]);

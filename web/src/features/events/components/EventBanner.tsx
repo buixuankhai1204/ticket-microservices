@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatEventTime } from '@/shared/lib/dates';
 import { DateBlock } from '@/shared/ui/DateBlock';
@@ -9,7 +10,13 @@ import { EventStatusBadge } from './EventStatusBadge';
 import { PosterArt } from '@/shared/ui/PosterArt';
 import { ShareButton } from './ShareButton';
 
-export function EventBanner({ event }: { event: TicketEvent }) {
+export function EventBanner({
+  event,
+  action,
+}: {
+  event: TicketEvent;
+  action?: ReactNode;
+}) {
   return (
     <div className="flex flex-col gap-3">
       <nav aria-label="Breadcrumb" className="text-sm">
@@ -28,7 +35,7 @@ export function EventBanner({ event }: { event: TicketEvent }) {
       <div className="relative isolate overflow-hidden rounded-2xl text-white">
         <PosterArt seed={event.id} className="absolute inset-0 -z-20" />
         <div className="absolute inset-0 -z-10 bg-black/55" />
-        <div className="flex flex-wrap items-start gap-4 p-5 sm:p-8">
+        <div className="flex flex-wrap items-start gap-4 p-5 sm:p-8 md:min-h-72 md:items-end md:p-10">
           <DateBlock iso={event.starts_at} />
           <div className="flex min-w-0 flex-1 basis-56 flex-col gap-3">
             <PageHeading title={event.name} />
@@ -58,6 +65,7 @@ export function EventBanner({ event }: { event: TicketEvent }) {
               )}
               <ShareButton event={event} variant="outlineInverse" />
             </div>
+            {action}
           </div>
         </div>
       </div>
