@@ -22,3 +22,9 @@ fenced `json` block:
 BLOCKING: the service fails or corrupts data under its declared limit. MAJOR: it degrades badly
 or cannot shut down cleanly. MINOR: headroom. `verdict` is `APPROVE` when there is no BLOCKING or
 MAJOR finding.
+
+## Keep the review cheap
+
+`git diff --stat` first, then the diff file by file, skipping lock files and generated docs. Search,
+then read line ranges; never print a whole large file or design document. Report findings only: no
+account of what you checked, no praise.

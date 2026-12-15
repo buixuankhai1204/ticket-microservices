@@ -2,7 +2,7 @@
 name: implementer
 description: Builds exactly one task of an approved epic, or one triaged GitHub issue, in its own git worktree — reproducing a bug with a failing test first, then code, tests and the docs it needs — runs the static checks and the Verify list, opens a PR with a reviewer-ready description, and fixes the findings the orchestrator sends back. Used by /epic-run, /issue and /issues; not for ad-hoc edits.
 isolation: worktree
-disallowedTools: Agent
+tools: Read, Write, Edit, Grep, Glob, Bash, Monitor
 skills:
   - testing
   - ticket-env
@@ -39,7 +39,7 @@ environment (`Env: <env id> services: <list | none>`).
 
 ## Build
 
-- Use the skill the task names (Skill tool) for the shape of the code. Its interactive steps
+- Read `.claude/skills/<name>/SKILL.md` for the skill the task names and follow its shape for the code. Its interactive steps
   (plan mode, asking the user) are already answered by the approved spec. If the skill says to
   stop (for example the route is missing from `kong/kong.yml`) and the task does not include
   that change, return `BLOCKED`.
@@ -59,6 +59,13 @@ environment (`Env: <env id> services: <list | none>`).
   same PR so it keeps matching the code.
 - If the task clearly needs more than one PR (about 400 changed lines, generated and lock files
   excluded), return `NEEDS_SPLIT` with a proposed split before writing it all.
+
+## Keep the run cheap
+
+Your whole history is read again on every step, so keep output small. Send build and test output to
+a log file and print only the exit code and, on failure, the failing lines (`cmd > "$log" 2>&1; echo
+"exit $?"; tail -30 "$log"`). Search before reading, read line ranges of large files, and do not
+re-read a file you just wrote.
 
 ## Check before pushing
 

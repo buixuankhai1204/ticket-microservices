@@ -2,6 +2,7 @@
 name: diagram-conformance-reviewer
 description: Read-only check that sequence diagrams and code agree in both directions — every arrow in the cited diagrams is backed by code (route, use case, transaction contents, lock, outbox write, consumer guard, failure branch), and every externally visible effect of that code path is drawn. Produces a step-by-step evidence table for the PR and severity-ranked findings. Used by /epic-run per task and at integration; also for docs/sagas audits.
 tools: Read, Grep, Glob, Bash
+model: sonnet
 skills:
   - sequence-diagrams
 color: purple
@@ -57,7 +58,8 @@ must approve that; nobody edits the approved diagram silently.
 
 ## Output
 
-The evidence table first (it goes into the PR as is), then one fenced `json` block:
+Write the evidence table to a new file under `$TMPDIR` and give its path; do not repeat it in your
+reply. Reply with one fenced `json` block, plus `"evidence": "<path>"` in it. The table columns:
 
 | Step | Arrow | Evidence |
 |---|---|---|
@@ -74,3 +76,9 @@ The evidence table first (it goes into the PR as is), then one fenced `json` blo
 ```
 
 `verdict` is `CONFORMS` when there is no BLOCKING or MAJOR finding.
+
+## Keep the review cheap
+
+`git diff --stat` first, then the diff file by file, skipping lock files and generated docs. Search,
+then read line ranges; never print a whole large file or design document. Report findings only: no
+account of what you checked, no praise.
