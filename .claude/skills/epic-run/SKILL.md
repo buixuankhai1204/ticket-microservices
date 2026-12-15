@@ -123,6 +123,15 @@ removes those whose branch is gone from origin.
 Label the task issue `status: in-progress`. Keep each implementer's agent id: fix rounds go back
 to the same agent with SendMessage.
 
+Choose the model per task: pass `model: "haiku"` for a task whose Size is S and Kind is `web` or
+`docs`; every other task keeps the default. A fix round that fails twice on Haiku goes to the
+default model.
+
+When you have merged six or more PRs in this session, start no new task: let the running ones
+finish, merge what is ready, then tell the user once to continue in a fresh session with
+`/epic-run <id>`. GitHub holds the state (see Resume), so nothing is lost and the new session
+starts with an empty history.
+
 When an implementer returns:
 
 - `DONE` → §4.
@@ -143,7 +152,7 @@ git worktree add --detach .claude/worktrees/review-<id>-T<k> origin/task/<id>/T<
 ```
 
 Start these in parallel. Each prompt gives: the review worktree's absolute path, the base
-`origin/epic/<id>`, the PR number, the task id and the requirement and diagram-step numbers it cites.
+`origin/epic/<id>`, the PR number, the task id, the requirement and diagram-step numbers it cites, and `Report file: <scratch>/reports/<pr>/<agent>.json`.
 
 - `verifier` (scope: task) — always
 - `code-reviewer` — always
@@ -176,20 +185,19 @@ MINOR findings are listed in the PR's Review section and not fixed.
 
 ## 6. Merge the task PR into the epic branch
 
-All must hold: verifier PASS on the current head; no open BLOCKING or MAJOR finding;
-`gh pr view <n> --json body --jq .body > <file> && python3 scripts/check-pr-body.py --head task/<id>/T<k> --body-file <file>`
-passes; and every GitHub check on the PR is green (`gh pr checks <n>`; wait for pending checks
-with the CI watching this environment offers, otherwise `gh pr checks <n> --watch`).
+Every agent wrote its report to `<scratch>/reports/<pr>/<agent>.json` (a fix round overwrites it).
+One command checks that the verifier passed on the current head and no BLOCKING or MAJOR finding
+is open, writes the Review table into the PR, checks the description, waits for CI, merges, closes
+the issue, deletes the branch and removes the review worktree and environment:
 
 ```bash
-gh pr merge <n> --squash --delete-branch
-gh issue close <t> --comment "Done in #<n>, merged into epic/<id>."
-git worktree remove --force .claude/worktrees/review-<id>-T<k>
+python3 scripts/merge-task.py <n> --issue <t> --reports <scratch>/reports/<pr> \
+  --review-worktree .claude/worktrees/review-<id>-T<k> --env <id>-t<k> [--note code-reviewer="round 1: one MAJOR, fixed"]
 git worktree remove --force <the task implementer's worktree>   # git worktree list; only when clean
-python3 scripts/ticket-env.py down <id>-t<k>
 ```
 
-(`down` does nothing when the task never created an environment.)
+It refuses, and says why, when anything is open. Use `--merge-commit` for a PR that merges `main`
+into the epic branch, and `--dry-run` to see the Review table first.
 
 Then start whatever became ready (§3). Later branches catch up by merging `origin/epic/<id>`,
 never by rebasing.
@@ -250,7 +258,7 @@ When every task is merged (`status: integrating` in epic.md, committed and pushe
      Close the epic issue if GitHub did not.
    - `human`: comment "Ready for your review and merge" with the three things most worth a look,
      and stop.
-5. Remove `.claude/worktrees/epic-<id>` and any review worktrees left, and
+5. Run `scripts/test-infra.sh down`. Remove `.claude/worktrees/epic-<id>` and any review worktrees left, and
    `python3 scripts/ticket-env.py down` the `<id>-epic` environment and any `<id>-t<k>` one left.
 6. Report to the user in chat: the PR link and whether it merged; requirements and their status;
    what was not verified; any `needs-human` left; follow-ups worth doing.

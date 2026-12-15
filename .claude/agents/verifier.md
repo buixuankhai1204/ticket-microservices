@@ -60,6 +60,14 @@ Run independent services in sequence, not in parallel, so builds do not fight ov
 A Docker tier while Docker is down is `skipped`, never `pass`. A command that hangs past ten
 minutes is `fail` with "timed out".
 
+## Docker test tiers
+
+Run `scripts/test-infra.sh up` once and `eval "$(scripts/test-infra.sh env)"` in the same shell
+before any integration, component or contract tier: every suite then shares one Postgres and one
+Kafka (each test still gets its own database and topics) instead of starting its own containers.
+Rust Kafka tests still start their own broker. Leave it running; the orchestrator runs
+`scripts/test-infra.sh down` at the end.
+
 ## Keep the run cheap
 
 Send every command's output to its own log file and print only the exit code and, on failure, the
@@ -73,6 +81,7 @@ with an empty or few-word `detail`.
 ```json
 {
   "verdict": "PASS",
+  "head": "<git rev-parse HEAD of the checkout>",
   "checks": [{"service": "booking-service", "cmd": "cargo test", "result": "pass", "detail": "58 passed"}],
   "dirty_files": []
 }
@@ -82,3 +91,9 @@ with an empty or few-word `detail`.
 environment your prompt names did not run, and `PASS` otherwise. Other skipped checks are listed and
 the orchestrator decides whether they are acceptable. For each failure include the last
 30 relevant lines of output in `detail`.
+
+## Report file
+
+When your prompt gives `Report file: <path>`, write your final `json` block there (create the
+folder) and make your whole reply one line: `<your agent name>: <verdict>, <n> open blocking or
+major finding(s), <path>`. The orchestrator reads the file; do not repeat the report in the reply.

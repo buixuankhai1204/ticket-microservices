@@ -29,3 +29,9 @@ mockall = "0.15"
 pact_consumer = "1.4"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 testcontainers-modules = { version = "0.15", features = ["postgres", "kafka", "redis"] }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
