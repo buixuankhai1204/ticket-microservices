@@ -3,30 +3,29 @@ import type { Booking } from '@/features/bookings/api/bookings';
 import { BookingCard } from '@/features/bookings/components/BookingCard';
 import { useEventsById } from '@/features/events/api/events';
 import { EventNameLink } from '@/features/events/components/EventName';
-import { hasEnded } from '@/features/events/model/ended';
 import { DateBlock } from '@/shared/ui/DateBlock';
+import {
+  byStart,
+  isMuted,
+  walletGroupOf,
+  type WalletGroup,
+} from './walletGroups';
 
 type Lookup = ReturnType<typeof useEventsById>;
 
-const groups = [
+const groups: { key: WalletGroup; title: string }[] = [
   { key: 'upcoming', title: 'Upcoming' },
-  { key: 'past', title: 'Past events' },
+  { key: 'past', title: 'Past and cancelled' },
   { key: 'unknown', title: 'Event details unavailable' },
-] as const;
-
-function groupOf(booking: Booking, events: Lookup) {
-  const lookup = events.get(booking.event_id);
-  if (lookup?.data) {
-    return hasEnded(lookup.data) ? 'past' : 'upcoming';
-  }
-  return lookup && lookup.errorUpdateCount > 0 ? 'unknown' : 'upcoming';
-}
+];
 
 function Group({
+  group,
   title,
   bookings,
   events,
 }: {
+  group: WalletGroup;
   title: string;
   bookings: Booking[];
   events: Lookup;
@@ -35,10 +34,10 @@ function Group({
 
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
-      <h2 id={id} className="text-xl font-semibold">
+      <h2 id={id} className="text-title font-semibold">
         {title}
       </h2>
-      <ul className="flex flex-col gap-3">
+      <ul className="flex flex-col gap-4">
         {bookings.map((booking) => {
           const lookup = events.get(booking.event_id);
           const event = lookup?.data;
@@ -46,6 +45,7 @@ function Group({
             <BookingCard
               key={booking.id}
               booking={booking}
+              muted={isMuted(group, booking)}
               date={event && <DateBlock iso={event.starts_at} />}
               title={
                 <EventNameLink eventId={booking.event_id} lookup={lookup} />
@@ -63,13 +63,22 @@ export function BookingGroups({ bookings }: { bookings: Booking[] }) {
   const events = useEventsById(bookings.map((booking) => booking.event_id));
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-8">
       {groups.map(({ key, title }) => {
-        const inGroup = bookings.filter(
-          (booking) => groupOf(booking, events) === key,
-        );
+        const inGroup = bookings
+          .filter(
+            (booking) =>
+              walletGroupOf(booking, events.get(booking.event_id)) === key,
+          )
+          .sort(byStart((booking) => events.get(booking.event_id)));
         return inGroup.length > 0 ? (
-          <Group key={key} title={title} bookings={inGroup} events={events} />
+          <Group
+            key={key}
+            group={key}
+            title={title}
+            bookings={inGroup}
+            events={events}
+          />
         ) : null;
       })}
     </div>
