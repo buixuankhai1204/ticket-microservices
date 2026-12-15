@@ -124,6 +124,22 @@ describe('admin overview', () => {
       '/admin/events/jazz',
     );
     expect(screen.queryByText(/cover the first 100/)).not.toBeInTheDocument();
+
+    const draftList = within(screen.getByRole('region', { name: 'Drafts' }));
+    expect(
+      draftList.getByRole('link', { name: 'Secret show' }),
+    ).toHaveAttribute('href', '/admin/events/sketch');
+    expect(draftList.getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('says there are no drafts when none exist', async () => {
+    server.use(
+      http.get('*/api/v1/admin/events', () => page([events[2]!])),
+      http.get('*/api/v1/admin/bookings/summary', () => summary(0)),
+    );
+    renderApp('/admin');
+
+    expect(await screen.findByText('No drafts.')).toBeVisible();
   });
 
   it('says the figures cover the first 100 when more events exist', async () => {
@@ -214,9 +230,14 @@ describe('admin overview', () => {
     expect(
       await screen.findByText('The overview could not be loaded.'),
     ).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      card('Check-ins').getByText('Check-ins could not be loaded.'),
+    ).toBeVisible();
+    expect(card('Check-ins').queryByText('0')).not.toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'Try again' })[0]!);
 
     expect(await screen.findByText('No seats sold yet.')).toBeVisible();
+    expect(card('Check-ins').getByText('0')).toBeVisible();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

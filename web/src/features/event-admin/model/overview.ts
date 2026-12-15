@@ -6,7 +6,10 @@ const SOON_MS = 7 * DAY_MS;
 export const DASHBOARD_EVENTS = 100;
 export const TOP_EVENTS = 5;
 
-export function sellThrough({ booked, capacity }: AdminEvent['seats']): number {
+export function sellThrough({
+  booked,
+  capacity,
+}: Pick<AdminEvent['seats'], 'booked' | 'capacity'>): number {
   return capacity > 0 ? Math.floor((booked * 100) / capacity) : 0;
 }
 
@@ -17,12 +20,7 @@ export function dashboardFigures(events: AdminEvent[]) {
   return {
     onSale: events.filter((event) => event.status === 'on_sale').length,
     seatsSold: booked,
-    sellThrough: sellThrough({
-      capacity,
-      booked,
-      available: 0,
-      reserved: 0,
-    }),
+    sellThrough: sellThrough({ capacity, booked }),
   };
 }
 
@@ -31,6 +29,13 @@ export function topEvents(events: AdminEvent[]): AdminEvent[] {
     .filter((event) => event.status !== 'cancelled' && event.seats.booked > 0)
     .sort((a, b) => b.seats.booked - a.seats.booked)
     .slice(0, TOP_EVENTS);
+}
+
+export function drafts(events: AdminEvent[]): AttentionItem[] {
+  return events
+    .filter((event) => event.status === 'draft')
+    .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))
+    .map((event) => ({ event, reason: 'Not published' }));
 }
 
 export interface AttentionItem {

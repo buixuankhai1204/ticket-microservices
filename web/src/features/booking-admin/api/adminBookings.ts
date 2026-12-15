@@ -1,6 +1,5 @@
 import {
   keepPreviousData,
-  queryOptions,
   skipToken,
   useQueries,
   useQuery,
@@ -58,23 +57,27 @@ export function useAdminBooking(bookingId: string) {
   });
 }
 
-function summaryQuery(eventId: string) {
-  return queryOptions({
-    queryKey: [...adminBookingsKey, 'summary', eventId],
-    queryFn: ({ signal }) =>
-      request('/admin/bookings/summary', {
-        query: { event_id: eventId },
-        schema: bookingSummarySchema,
-        cache: 'no-store',
-        signal,
-      }),
-    staleTime: 0,
+function fetchSummary(eventId: string, signal: AbortSignal) {
+  return request('/admin/bookings/summary', {
+    query: { event_id: eventId },
+    schema: bookingSummarySchema,
+    cache: 'no-store',
+    signal,
   });
+}
+
+function summaryKey(eventId: string | undefined) {
+  return [...adminBookingsKey, 'summary', eventId] as const;
 }
 
 export function useCheckInTotals(eventIds: string[]) {
   return useQueries({
-    queries: eventIds.map(summaryQuery),
+    queries: eventIds.map((eventId) => ({
+      queryKey: summaryKey(eventId),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        fetchSummary(eventId, signal),
+      staleTime: 0,
+    })),
     combine: (results) => ({
       pending: results.some((result) => result.isPending),
       forbidden: results.some((result) => hasStatus(result.error, 403)),
@@ -98,15 +101,9 @@ export function useBookingSummary(
   { draining = false } = {},
 ) {
   return useQuery({
-    queryKey: [...adminBookingsKey, 'summary', eventId],
+    queryKey: summaryKey(eventId),
     queryFn: eventId
-      ? ({ signal }) =>
-          request('/admin/bookings/summary', {
-            query: { event_id: eventId },
-            schema: bookingSummarySchema,
-            cache: 'no-store',
-            signal,
-          })
+      ? ({ signal }) => fetchSummary(eventId, signal)
       : skipToken,
     staleTime: 0,
     refetchInterval:

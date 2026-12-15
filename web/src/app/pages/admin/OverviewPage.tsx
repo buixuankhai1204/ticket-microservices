@@ -6,6 +6,7 @@ import { TopEvents } from '@/features/event-admin/components/TopEvents';
 import {
   DASHBOARD_EVENTS,
   dashboardFigures,
+  drafts,
   needsAttention,
   topEvents,
 } from '@/features/event-admin/model/overview';
@@ -23,14 +24,32 @@ const UNAVAILABLE = 'Unavailable';
 function CheckInsValue({
   eventIds,
   waiting,
+  unavailable,
+  onRetryEvents,
 }: {
   eventIds: string[];
   waiting: boolean;
+  unavailable: boolean;
+  onRetryEvents: () => void;
 }) {
   const totals = useCheckInTotals(eventIds);
 
   if (waiting || totals.pending) {
     return <Skeleton className="h-9 w-12" />;
+  }
+  if (unavailable) {
+    return (
+      <span className="flex flex-col items-start gap-1 text-small font-normal">
+        Check-ins could not be loaded.
+        <button
+          type="button"
+          onClick={onRetryEvents}
+          className="font-medium underline"
+        >
+          Try again
+        </button>
+      </span>
+    );
   }
   if (totals.forbidden) {
     return (
@@ -141,6 +160,8 @@ export function OverviewPage() {
             <CheckInsValue
               eventIds={top.map(({ id }) => id)}
               waiting={events.isPending}
+              unavailable={!list}
+              onRetryEvents={() => void events.refetch()}
             />
           }
         />
@@ -155,7 +176,12 @@ export function OverviewPage() {
         {events.isPending && (
           <LoadingState label="Loading what needs attention" />
         )}
-        {list && <AttentionList items={needsAttention(list)} />}
+        {list && (
+          <AttentionList
+            items={needsAttention(list)}
+            emptyTitle="Nothing needs attention."
+          />
+        )}
       </section>
       <section aria-labelledby="top-heading" className="flex flex-col gap-3">
         <h2 id="top-heading" className="text-title font-semibold">
@@ -163,6 +189,13 @@ export function OverviewPage() {
         </h2>
         {events.isPending && <LoadingState label="Loading top events" />}
         {list && <TopEvents events={top} />}
+      </section>
+      <section aria-labelledby="drafts-heading" className="flex flex-col gap-3">
+        <h2 id="drafts-heading" className="text-title font-semibold">
+          Drafts
+        </h2>
+        {events.isPending && <LoadingState label="Loading drafts" />}
+        {list && <AttentionList items={drafts(list)} emptyTitle="No drafts." />}
       </section>
     </div>
   );

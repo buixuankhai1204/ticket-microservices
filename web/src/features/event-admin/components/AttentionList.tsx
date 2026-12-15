@@ -4,9 +4,15 @@ import { EmptyState } from '@/shared/ui/EmptyState';
 import type { AttentionItem } from '../model/overview';
 import { AdminStatusBadge } from './AdminStatusBadge';
 
-export function AttentionList({ items }: { items: AttentionItem[] }) {
+export function AttentionList({
+  items,
+  emptyTitle,
+}: {
+  items: AttentionItem[];
+  emptyTitle: string;
+}) {
   if (items.length === 0) {
-    return <EmptyState title="Nothing needs attention." />;
+    return <EmptyState title={emptyTitle} />;
   }
   return (
     <ul className="divide-y divide-line rounded-card border border-line bg-surface">

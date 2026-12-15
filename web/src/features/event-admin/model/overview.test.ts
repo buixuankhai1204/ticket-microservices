@@ -87,8 +87,6 @@ describe('dashboard figures', () => {
     [999, 1000, 99],
     [0, 0, 0],
   ])('reports %i of %i seats as %i%% sold', (booked, capacity, percent) => {
-    expect(sellThrough({ booked, capacity, available: 0, reserved: 0 })).toBe(
-      percent,
-    );
+    expect(sellThrough({ booked, capacity })).toBe(percent);
   });
 });

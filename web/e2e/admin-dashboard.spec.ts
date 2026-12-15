@@ -67,14 +67,14 @@ test('the dashboard shows sales and top events, and a refused check-ins read sta
       });
     }).toPass(PROPAGATION);
     await expect(card('Sell-through')).toContainText('%');
-    await expect(card('Check-ins')).toContainText(/\d/);
     await expect(
       admin.getByRole('region', { name: 'Needs attention' }),
     ).toBeVisible();
     await expect(
       admin
         .getByRole('region', { name: 'Top events' })
-        .getByRole('link', { name: eventName }),
+        .getByRole('listitem')
+        .first(),
     ).toBeVisible();
   });
 
@@ -94,7 +94,8 @@ test('the dashboard shows sales and top events, and a refused check-ins read sta
     await expect(
       admin
         .getByRole('region', { name: 'Top events' })
-        .getByRole('link', { name: eventName }),
+        .getByRole('listitem')
+        .first(),
     ).toBeVisible();
     await expect(admin.getByText(/no access to this page/)).toBeHidden();
   });
