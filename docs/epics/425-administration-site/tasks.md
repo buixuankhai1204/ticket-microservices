@@ -581,3 +581,6 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
 - 2026-12-15, T22-fix added at integration: merge `main` into the epic branch and resolve the
   `scripts/run-web-e2e.sh` conflict with the per-ticket environment script (#460). No requirement or
   diagram changes.
+- 2026-12-15, T23-fix added at integration: `docs/sagas/event-cancellation.md` and
+  `seat-reservation.md` do not describe the quarantine path built by T9b. Docs only; no requirement
+  or design diagram changes.
