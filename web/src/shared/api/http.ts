@@ -65,6 +65,7 @@ function httpError(response: Response, payload: unknown): ApiError {
     message: body?.error ?? body?.message ?? `HTTP ${response.status}`,
     origin: body?.error === undefined ? 'gateway' : 'service',
     requestId: response.headers.get('X-Request-Id') ?? undefined,
+    body: payload,
   });
 }
 

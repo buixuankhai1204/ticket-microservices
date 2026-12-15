@@ -15,6 +15,7 @@ export const adminGroups: AdminGroup[] = [
     items: [
       { label: 'Events', to: '/admin/events' },
       { label: 'New event', to: '/admin/events/new' },
+      { label: 'Check-in', to: '/admin/check-in' },
     ],
   },
   {

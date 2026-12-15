@@ -1,0 +1,216 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw/http';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { sessionStore } from '@/shared/session/sessionStore';
+import { server } from '@/shared/testing/server';
+import { TEST_USER_ID, testToken } from '@/shared/testing/token';
+import { renderApp } from './testing/renderApp';
+
+const jazzNight = {
+  id: 'event-1',
+  name: 'Jazz night',
+  description: '',
+  venue: 'Main hall',
+  starts_at: '2030-07-01T18:00:00Z',
+  ends_at: '2099-07-01T21:00:00Z',
+};
+
+function summary(checkedIn: number) {
+  return HttpResponse.json({
+    by_status: { pending: 0, held: 0, confirmed: 12, cancelled: 0 },
+    confirmed_seats: 29,
+    ticket_value_minor: 145000,
+    discount_minor: 0,
+    net_minor: 145000,
+    checked_in_bookings: 3,
+    checked_in_seats: checkedIn,
+    open_bookings: 12,
+  });
+}
+
+function admitted(id: string) {
+  return HttpResponse.json({
+    id,
+    user_id: 'customer-1',
+    event_id: 'event-1',
+    seat_ids: ['seat-1', 'seat-2'],
+    status: 'confirmed',
+    failure_reason: null,
+    hold_expires_at: null,
+    subtotal_minor: 5000,
+    total_minor: 5000,
+    discount: null,
+    created_at: '2030-06-01T12:00:00Z',
+    updated_at: '2030-07-01T17:00:00Z',
+    cancelled_by: null,
+    cancel_note: null,
+    checked_in_at: '2030-07-01T17:00:00Z',
+    checked_in_by: TEST_USER_ID,
+  });
+}
+
+function refused(status: number, extra: object = {}) {
+  return HttpResponse.json({ error: 'refused', ...extra }, { status });
+}
+
+const field = () => screen.findByRole('textbox', { name: 'Booking id' });
+
+const scan = async (id: string) =>
+  userEvent.type(await field(), `${id}{Enter}`, { skipClick: true });
+
+const result = (bookingId: string) =>
+  screen.getByText(`Booking ${bookingId}`).parentElement;
+
+describe('door check-in', () => {
+  beforeEach(() => {
+    sessionStore.signIn(testToken());
+    server.use(
+      http.get('*/config.json', () =>
+        HttpResponse.json({ adminUserIds: TEST_USER_ID }),
+      ),
+      http.get('*/api/v1/events', ({ request }) => {
+        const upcoming = new URL(request.url).searchParams.get('upcoming');
+        const data = upcoming === 'true' ? [jazzNight] : [];
+        return HttpResponse.json({
+          data,
+          pagination: {
+            limit: 100,
+            offset: 0,
+            total: data.length,
+            has_more: false,
+          },
+        });
+      }),
+      http.get('*/api/v1/admin/bookings/summary', () => summary(7)),
+    );
+  });
+
+  it('accepts a scan, counts it and is ready for the next one', async () => {
+    let checkedIn = 7;
+    let sent: unknown;
+    server.use(
+      http.get('*/api/v1/admin/bookings/summary', () => summary(checkedIn)),
+      http.post('*/api/v1/admin/bookings/b1/check-in', async ({ request }) => {
+        sent = await request.json();
+        checkedIn = 9;
+        return admitted('b1');
+      }),
+    );
+    const { router } = renderApp('/admin/check-in');
+    const user = userEvent.setup();
+
+    await screen.findByRole('option', { name: /Jazz night/ });
+    await user.selectOptions(screen.getByLabelText('Event'), 'event-1');
+    expect(router.state.location.search).toBe('?event=event-1');
+    expect(await field()).toHaveFocus();
+    const count = await screen.findByText('Checked in 7 of 29 seats');
+    expect(count.parentElement).toHaveAttribute('aria-live', 'polite');
+
+    await scan('b1');
+
+    expect(await screen.findByText('Accepted')).toBeVisible();
+    expect(result('b1')).toHaveTextContent('2 seats.');
+    expect(sent).toEqual({ event_id: 'event-1' });
+    expect(await screen.findByText('Checked in 9 of 29 seats')).toBeVisible();
+    expect(await field()).toHaveValue('');
+    expect(await field()).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Check in' }));
+    expect(await field()).toHaveFocus();
+    await user.click(document.body);
+    await waitFor(async () => expect(await field()).toHaveFocus());
+  });
+
+  it.each([
+    [
+      'a repeated scan',
+      () =>
+        refused(409, {
+          code: 'already_checked_in',
+          checked_in_at: '2030-07-01T17:00:00Z',
+        }),
+      /^RefusedAlready checked in at .*2030.*\./,
+    ],
+    [
+      'a booking for another event',
+      () => refused(409, { code: 'wrong_event' }),
+      /^RefusedThis booking is for another event\./,
+    ],
+    [
+      'an unconfirmed booking',
+      () => refused(409, { code: 'not_confirmed' }),
+      /^RefusedThis booking is not confirmed\./,
+    ],
+    [
+      'an unknown booking',
+      () => refused(404),
+      /^RefusedNo booking has this id\./,
+    ],
+    [
+      'a code that is no booking id',
+      () => refused(400),
+      /^RefusedThis is not a booking id\./,
+    ],
+    [
+      'a lost connection',
+      () => HttpResponse.error(),
+      /^Check failedCannot reach the server\..*Scan the booking again\./,
+    ],
+  ])('gives the reason for %s', async (_, answer, text) => {
+    server.use(http.post('*/api/v1/admin/bookings/b1/check-in', answer));
+    renderApp('/admin/check-in?event=event-1');
+
+    await scan('b1');
+
+    await waitFor(() => expect(result('b1')).toHaveTextContent(text));
+    expect(await field()).toHaveFocus();
+    expect(await field()).toHaveValue('');
+  });
+
+  it('holds back a scan that arrives while one is being checked', async () => {
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const sent: string[] = [];
+    server.use(
+      http.post('*/api/v1/admin/bookings/:id/check-in', async ({ params }) => {
+        sent.push(String(params.id));
+        await answered;
+        return admitted(String(params.id));
+      }),
+    );
+    renderApp('/admin/check-in?event=event-1');
+
+    await scan('b1');
+    expect(await screen.findByText('Checking…')).toBeVisible();
+    await scan('b2');
+    answer();
+
+    expect(await screen.findByText('Accepted')).toBeVisible();
+    expect(result('b1')).toBeVisible();
+    expect(await field()).toHaveValue('b2');
+    expect(sent).toEqual(['b1']);
+
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(sent).toEqual(['b1', 'b2']));
+  });
+
+  it.each([
+    ['the count', http.get, 'summary'],
+    ['the check-in', http.post, 'b1/check-in'],
+  ])('says there is no access when %s is a 403', async (_, on, path) => {
+    server.use(on(`*/api/v1/admin/bookings/${path}`, () => refused(403)));
+    renderApp('/admin/check-in?event=event-1');
+
+    if (on === http.post) {
+      await scan('b1');
+    }
+
+    expect(await screen.findByText(/no access/)).toBeVisible();
+    expect(
+      screen.queryByRole('textbox', { name: 'Booking id' }),
+    ).not.toBeInTheDocument();
+  });
+});
