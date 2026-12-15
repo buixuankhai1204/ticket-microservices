@@ -25,6 +25,7 @@ test('the dashboard shows sales and top events, and a refused check-ins read sta
       .getByRole('region', { name: 'All events' })
       .getByRole('link', { name: eventName })
       .click();
+    await page.getByRole('link', { name: 'Book tickets' }).click();
     for (const seat of [1, 2, 3, 4, 5]) {
       await page
         .getByRole('button', {
@@ -32,7 +33,7 @@ test('the dashboard shows sales and top events, and a refused check-ins read sta
         })
         .click();
     }
-    await page.getByRole('button', { name: 'Book 5 seats' }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByRole('timer')).toBeVisible(SAGA);
     await page.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(page.getByText('Your booking is confirmed.')).toBeVisible();
