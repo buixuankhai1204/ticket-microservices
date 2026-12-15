@@ -38,6 +38,10 @@ Run `python3 scripts/check-diagrams.py --format json docs/epics/<id>/design.md` 
 **tasks.md**
 - Every requirement and every new arrow is covered by a task; every task cites both.
 - Dependencies form a DAG and the waves match it; nothing depends on a later wave.
+- No two tasks that can run at the same time list the same file under `Files`: make one depend on
+  the other, or merge them. Parallel edits to one file cost a conflict and a fix round.
+- A requirement that implies repeat, concurrent, interrupted or failed use has a "Done when" line
+  for that case, not only for the happy path.
 - Each task is one service, one PR (about 400 lines), mergeable alone, tests included.
 - Skill names exist under `.claude/skills/`; Verify commands exist (`scripts/`, `package.json`
   scripts); reviewers follow the rules in the `/epic` skill.

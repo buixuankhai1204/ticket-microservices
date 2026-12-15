@@ -52,12 +52,24 @@ environment (`Env: <env id> services: <list | none>`).
   that can show it, and run it to see it fail for the reason the issue describes. If you cannot
   make it fail, stop and return `CANNOT_REPRODUCE` with what you tried. The PR names the test; it
   does not paste before-and-after logs.
+- Before coding, list the edge cases the requirement implies: the action repeated or made twice
+  at once, made while a previous one is still running, the user leaving and returning, a refused
+  or failed call, a stale view. Each gets a test or a line in the PR saying why not. Reviewers
+  find these otherwise, and each fix round costs a full re-verification.
 - Tests come with the code, by the preloaded `testing` skill: every "Done when" criterion has
   evidence a reviewer can rerun.
 - In issue mode, if your change alters a flow drawn in `docs/sagas/`, update that diagram in the
   same PR so it keeps matching the code.
 - If the task clearly needs more than one PR (about 400 changed lines, generated and lock files
   excluded), return `NEEDS_SPLIT` with a proposed split before writing it all.
+
+## Docker test tiers
+
+Run `scripts/test-infra.sh up` once and `eval "$(scripts/test-infra.sh env)"` in the same shell
+before any integration, component or contract tier: every suite then shares one Postgres and one
+Kafka (each test still gets its own database and topics) instead of starting its own containers.
+Rust Kafka tests still start their own broker. Leave it running; the orchestrator runs
+`scripts/test-infra.sh down` at the end.
 
 ## Keep the run cheap
 

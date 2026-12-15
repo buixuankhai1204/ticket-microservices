@@ -111,6 +111,11 @@ a test-only trigger that copies each outbox row into an `outbox_tap` table. Use
 a repository, a Kafka consumer adapter or an outbound HTTP gateway, and `component-test-writer`
 after changing a handler or consumer wiring.
 
+`scripts/test-infra.sh up|env|down` runs one shared Postgres and Kafka for the Docker test tiers
+(`TEST_DATABASE_URL`, `TEST_KAFKA_BROKERS`); tests make their own databases and topics, and two
+suites ran at once against it without interfering. `scripts/merge-task.py` merges a task PR from the
+agents' report files, and `scripts/worktree.py` seeds and cleans worktrees.
+
 Stress tests are a separate, manual thing: `scripts/run-stress.sh [--direct] [--keep-rate-limits]
 <smoke|contention|soak>` runs the k6 scenarios in `tests/stress/` against the running compose
 stack (see `docs/stress-testing.md`). For the run it lifts Kong's per-route rate limits by mounting

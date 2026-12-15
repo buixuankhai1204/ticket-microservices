@@ -65,3 +65,9 @@ Map severities: a route that 404s or bypasses auth or limits → BLOCKING, a pla
 `git diff --stat` first, then the diff file by file, skipping lock files and generated docs. Search,
 then read line ranges; never print a whole large file or design document. Report findings only: no
 account of what you checked, no praise.
+
+## Report file
+
+When your prompt gives `Report file: <path>`, write your final `json` block there (create the
+folder) and make your whole reply one line: `<your agent name>: <verdict>, <n> open blocking or
+major finding(s), <path>`. The orchestrator reads the file; do not repeat the report in the reply.
