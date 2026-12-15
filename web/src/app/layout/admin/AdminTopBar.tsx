@@ -52,7 +52,7 @@ export function AdminTopBar({ current, granted, onSearch }: AdminTopBarProps) {
         to="/admin"
         className={cn(
           'rounded-control text-title font-extrabold tracking-tight italic focus-visible:outline-2 focus-visible:outline-chrome-ink',
-          granted && 'hidden',
+          granted && 'md:hidden',
         )}
       >
         Tickets admin

@@ -22,9 +22,7 @@ export function useSidebarCollapsed(): [boolean, () => void] {
       } else {
         localStorage.removeItem(STORAGE_KEY);
       }
-    } catch {
-      return;
-    }
+    } catch {}
   };
 
   return [collapsed, toggle];

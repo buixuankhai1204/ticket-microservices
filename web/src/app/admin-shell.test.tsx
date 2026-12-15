@@ -115,6 +115,52 @@ describe('admin shell', () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe('/admin/inventory'),
     );
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
+  });
+
+  it('puts focus on the page after choosing the section already open', async () => {
+    renderApp('/admin');
+    const user = userEvent.setup();
+    await screen.findByRole('navigation', { name: 'Admin' });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('overview{Enter}');
+
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('tabs from the skip link through the sidebar to the collapse button with a light focus ring', async () => {
+    renderApp('/admin');
+    const user = userEvent.setup();
+    await screen.findByRole('navigation', { name: 'Admin' });
+
+    const order = [
+      'Skip to content',
+      'Tickets admin',
+      'Overview',
+      'Events',
+      'New event',
+      'Bookings',
+      'Check-in',
+      'Products',
+      'Stock',
+      'Users',
+      'Analytics',
+      'Collapse sidebar',
+    ];
+    for (const name of order) {
+      await user.tab();
+      expect(document.activeElement).toBe(
+        screen.getAllByRole(name === 'Collapse sidebar' ? 'button' : 'link', {
+          name,
+        })[0],
+      );
+    }
+    expect(screen.getByRole('link', { name: 'Events' })).toHaveClass(
+      'focus-visible:outline-2',
+      'focus-visible:outline-chrome-ink',
+    );
   });
 
   it('moves focus to the main region from the skip link', async () => {

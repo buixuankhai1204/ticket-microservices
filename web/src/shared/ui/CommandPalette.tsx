@@ -1,5 +1,11 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { cn } from './cn';
 import { useReturnFocus } from './useReturnFocus';
 
@@ -39,6 +45,7 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const id = useId();
   const returnFocus = useReturnFocus();
+  const chosen = useRef(false);
   const [active, setActive] = useState(0);
   const flat = groups.flatMap((group) =>
     group.items.map((item) => ({ heading: group.heading, item })),
@@ -49,6 +56,7 @@ export function CommandPalette({
   const choose = (index: number) => {
     const entry = flat[index];
     if (entry) {
+      chosen.current = true;
       onChoose(entry.heading, entry.item);
     }
   };
@@ -79,7 +87,18 @@ export function CommandPalette({
         <Dialog.Content
           aria-describedby={undefined}
           className="fixed top-[10vh] left-1/2 z-50 flex max-h-[70vh] w-[min(36rem,calc(100vw-2rem))] -translate-x-1/2 flex-col overflow-hidden rounded-panel bg-surface text-ink shadow-overlay"
-          {...returnFocus}
+          onOpenAutoFocus={() => {
+            chosen.current = false;
+            returnFocus.onOpenAutoFocus();
+          }}
+          onCloseAutoFocus={(event) => {
+            if (!chosen.current) {
+              returnFocus.onCloseAutoFocus(event);
+              return;
+            }
+            event.preventDefault();
+            document.querySelector('main')?.focus({ preventScroll: true });
+          }}
         >
           <Dialog.Title className="sr-only">{title}</Dialog.Title>
           <input

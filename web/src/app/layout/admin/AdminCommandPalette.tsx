@@ -86,10 +86,10 @@ export function AdminCommandPalette({
     );
   } else if (searching && events.isFetching) {
     status = 'Searching events';
-  } else if (groups.length === 0) {
-    status = `Nothing matches “${text}”.`;
   } else if (text.length > 0 && text.length < SEARCH_FROM) {
     status = 'Type two letters to search events.';
+  } else if (groups.length === 0) {
+    status = `Nothing matches “${text}”.`;
   }
 
   const close = (next: boolean) => {
@@ -112,7 +112,9 @@ export function AdminCommandPalette({
       onChoose={(heading, item) => {
         close(false);
         void navigate(
-          heading === EVENTS ? `/admin/events/${item.id}` : item.id,
+          heading === EVENTS
+            ? `/admin/events/${encodeURIComponent(item.id)}`
+            : item.id,
         );
       }}
     />

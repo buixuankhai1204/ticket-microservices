@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   Outlet,
   ScrollRestoration,
@@ -29,7 +29,8 @@ export function AdminLayout() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const granted = access === 'granted';
   useExpiryRedirect();
-  useCommandShortcut(granted, () => setPaletteOpen(true));
+  const openPalette = useCallback(() => setPaletteOpen(true), []);
+  useCommandShortcut(granted, openPalette);
 
   const current = activeSection(pathname);
 
@@ -86,7 +87,7 @@ export function AdminLayout() {
         <AdminTopBar
           current={current}
           granted={granted}
-          onSearch={() => setPaletteOpen(true)}
+          onSearch={openPalette}
         />
         {navigation.state === 'loading' && (
           <output className="block h-1 animate-pulse bg-primary motion-reduce:animate-none">

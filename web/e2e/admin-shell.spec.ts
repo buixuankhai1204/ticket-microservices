@@ -68,6 +68,7 @@ test('the admin shell works from the keyboard and remembers the sidebar', async 
     ).toBeVisible();
     await admin.keyboard.press('Enter');
     await expect(admin).toHaveURL(new RegExp(`/admin/events/${eventId}$`));
+    await expect(admin.getByRole('main')).toBeFocused();
     await expect(admin.getByRole('heading', { name: eventName })).toBeVisible();
   });
 
