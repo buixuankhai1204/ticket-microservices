@@ -1,6 +1,6 @@
 ---
 name: issues
-description: Work through the issue backlog with agents — triage every untriaged open issue, then fix the ones marked status ready-for-agent, up to three at a time, one PR per issue, merging the low-risk ones on green and handing the rest to the user, and finish with one report. The user typing /issues is the approval to fix every issue the run lists as ready. Re-run to continue.
+description: Work through the issue backlog with agents — triage every untriaged open issue, then fix the ones marked status ready-for-agent, several at a time, one PR per issue, merging the low-risk ones on green and handing the rest to the user, and finish with one report. The user typing /issues is the approval to fix every issue the run lists as ready. Re-run to continue.
 argument-hint: "[--triage-only] [--limit N] [label filter, e.g. \"area: booking\"]"
 disable-model-invocation: true
 ---
@@ -33,7 +33,7 @@ does not fix them.
 ## 3. Fix
 
 For each picked issue, follow steps 2–7 of `.claude/skills/issue/SKILL.md` (read the file: that
-skill is user-only, so it cannot be invoked as a tool), with up to three implementers at once. Rust and Docker builds are heavy and the disk once filled up, so never more.
+skill is user-only, so it cannot be invoked as a tool), with up to six implementers at once, at most three of them heavy (Rust or a ticket environment). Before starting, run `python3 scripts/worktree.py gc --apply`.
 Each issue gets its own environment, `issue-<n>`, with only the services its plan names; run
 `python3 scripts/ticket-env.py gc` before the first one starts so idle environments free room
 under the `TICKET_ENV_MAX` cap.

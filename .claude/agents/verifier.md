@@ -18,8 +18,8 @@ main checkout path, and maybe an environment (`Env: <env id> services: <list>`).
 
 1. `cd <checkout path>`. Touched services: `git diff --name-only <base>...HEAD`, mapped to
    `services/<name>/` and `web/`. Scope `epic` means every service the epic touched.
-2. Share caches: cargo with `CARGO_TARGET_DIR=<main>/services/<service>/target`; Node packages:
-   symlink `<main>/<package dir>/node_modules` when the lock files match (`cmp`), else `npm ci`.
+2. `python3 scripts/worktree.py seed .` for copy-on-write build caches, then build in place with
+   `CARGO_BUILD_JOBS=4`; `npm ci` where it says a lock file differs.
 3. Per touched service:
 
 | Stack | Commands |
