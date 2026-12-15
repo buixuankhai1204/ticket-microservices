@@ -211,7 +211,7 @@ describe('event page', () => {
   it.each([
     ['paused', 'Sales paused', /sales are paused/],
     ['cancelled', 'Cancelled', /has been cancelled/],
-  ])('shows a %s event without seats to book', async (...row) => {
+  ])('shows a %s event with its notice and no way to book', async (...row) => {
     const [status, badge, notice] = row;
     server.use(
       http.get('*/api/v1/events/event-1', () =>
@@ -230,7 +230,44 @@ describe('event page', () => {
       status === 'cancelled',
     );
     expect(
+      screen.queryByRole('link', { name: 'Book tickets' }),
+    ).not.toBeInTheDocument();
+    expect(
       screen.queryByRole('heading', { name: 'Seats' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('offers Book tickets, keeps the tab in the address and opens the booking route', async () => {
+    server.use(
+      emptyMenu(),
+      http.get('*/api/v1/events/event-1', () =>
+        HttpResponse.json(event('event-1', 'Opening night')),
+      ),
+      http.get('*/api/v1/events/event-1/seats', () =>
+        HttpResponse.json({
+          data: [],
+          pagination: { limit: 100, offset: 0, total: 0, has_more: false },
+        }),
+      ),
+    );
+    const { router } = renderApp('/events/event-1?tab=food');
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByRole('tab', { name: 'Food and drinks' }),
+    ).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('tab', { name: 'About' }));
+    expect(router.state.location.search).toBe('?tab=about');
+    expect(screen.getByText('Doors at <b>18:00</b>')).toBeVisible();
+
+    await user.click(screen.getAllByRole('link', { name: 'Book tickets' })[0]!);
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Book tickets for Opening night',
+      }),
+    ).toBeVisible();
+    expect(router.state.location.pathname).toBe('/events/event-1/book');
+    expect(await screen.findByText('This event has no seats')).toBeVisible();
   });
 });

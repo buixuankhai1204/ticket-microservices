@@ -1,19 +1,28 @@
 import type { ReactNode } from 'react';
 import { cn } from './cn';
 
+const pinnedBelow = {
+  lg: 'max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:max-h-48 max-lg:overflow-y-auto max-lg:border-t max-lg:border-line-strong max-lg:bg-surface max-lg:p-3 max-lg:shadow-raised',
+  md: 'max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-10 max-md:max-h-48 max-md:overflow-y-auto max-md:border-t max-md:border-line-strong max-md:bg-surface max-md:p-3 max-md:shadow-raised md:hidden',
+} as const;
+
 interface StickyBarProps {
   pinned?: boolean;
+  below?: keyof typeof pinnedBelow;
   children: ReactNode;
 }
 
-export function StickyBar({ pinned = true, children }: StickyBarProps) {
+export function StickyBar({
+  pinned = true,
+  below = 'lg',
+  children,
+}: StickyBarProps) {
   return (
     <div
       data-sticky-bar={pinned || undefined}
       className={cn(
         'flex flex-wrap items-center justify-between gap-2',
-        pinned &&
-          'max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:max-h-48 max-lg:overflow-y-auto max-lg:border-t max-lg:border-line-strong max-lg:bg-surface max-lg:p-3 max-lg:shadow-raised',
+        pinned && pinnedBelow[below],
       )}
     >
       {children}

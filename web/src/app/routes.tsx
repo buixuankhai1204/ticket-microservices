@@ -144,6 +144,12 @@ const pages: RouteObject[] = [
     }),
   },
   {
+    path: 'events/:eventId/book',
+    lazy: async () => ({
+      Component: (await import('./pages/EventBookPage')).EventBookPage,
+    }),
+  },
+  {
     path: 'login',
     lazy: async () => ({
       Component: (await import('./pages/LoginPage')).LoginPage,
