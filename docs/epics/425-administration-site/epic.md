@@ -2,7 +2,7 @@
 id: 425-administration-site
 title: Administration site
 issue: 425
-status: integrating
+status: done
 merge_policy: auto
 services: [event-service, booking-service, user-service, web]
 approved_by: buixuankhai1204
