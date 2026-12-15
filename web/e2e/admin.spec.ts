@@ -74,8 +74,9 @@ test('publish an event, check a buyer in and cancel the event', async ({
       .getByRole('region', { name: 'All events' })
       .getByRole('link', { name: eventName })
       .click();
+    await page.getByRole('link', { name: 'Book tickets' }).click();
     await page.getByRole('button', { name: /^Floor, row 1, seat 1,/ }).click();
-    await page.getByRole('button', { name: 'Book 1 seat' }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByRole('timer')).toBeVisible(SAGA);
     await page.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(page.getByText('Your booking is confirmed.')).toBeVisible();

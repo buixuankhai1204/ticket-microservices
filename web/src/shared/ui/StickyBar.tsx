@@ -8,9 +8,6 @@ const pinnedBelow = {
 
 export type StickyBarKind = 'book' | 'seats';
 
-export const HIDE_BOOK_BAR_WHILE_CHOOSING_SEATS =
-  '[&:has([data-sticky-kind=seats])_[data-sticky-kind=book]]:hidden';
-
 interface StickyBarProps {
   pinned?: boolean;
   below?: keyof typeof pinnedBelow;

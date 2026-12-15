@@ -9,15 +9,10 @@ import { MoreAtVenue } from '@/features/events/components/MoreAtVenue';
 import { whyNotBookable } from '@/features/events/model/whyNotBookable';
 import { SeatAvailability } from '@/features/seats/components/SeatAvailability';
 import { formatEventTime } from '@/shared/lib/dates';
-import {
-  HIDE_BOOK_BAR_WHILE_CHOOSING_SEATS,
-  StickyBar,
-} from '@/shared/ui/StickyBar';
-import { cn } from '@/shared/ui/cn';
+import { StickyBar } from '@/shared/ui/StickyBar';
 import { Tabs } from '@/shared/ui/Tabs';
 import { BookTicketsLink } from './event/BookTicketsLink';
 import { EventGate } from './event/EventGate';
-import { EventSeats } from './event/EventSeats';
 
 function EventDetails({ event }: { event: TicketEvent }) {
   const [params, setParams] = useSearchParams();
@@ -58,9 +53,7 @@ function EventDetails({ event }: { event: TicketEvent }) {
   }, [unknownTab, setParams]);
 
   return (
-    <div
-      className={cn('flex flex-col gap-6', HIDE_BOOK_BAR_WHILE_CHOOSING_SEATS)}
-    >
+    <div className="flex flex-col gap-6">
       <EventBanner
         event={event}
         action={
@@ -73,12 +66,7 @@ function EventDetails({ event }: { event: TicketEvent }) {
           )
         }
       />
-      {!notBookable && (
-        <>
-          <SeatAvailability eventId={event.id} />
-          <EventSeats key={event.id} eventId={event.id} />
-        </>
-      )}
+      {!notBookable && <SeatAvailability eventId={event.id} />}
       <Tabs
         key={`tabs-${event.id}`}
         label="Event sections"
