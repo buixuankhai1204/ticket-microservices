@@ -51,6 +51,7 @@ test('the site shell moves its links to a bottom tab bar on a phone', async ({
     };
 
     await sitsAboveTabBar('book');
+    await page.goto(`/events/${eventId}/book`);
     await page.getByRole('button', { name: /^Floor, row 1, seat 1,/ }).click();
     await sitsAboveTabBar('seats');
   });
