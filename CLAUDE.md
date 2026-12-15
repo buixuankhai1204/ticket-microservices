@@ -446,6 +446,8 @@ Claude Code features it leans on:
   finished ones; every epic, task and review runs in `.claude/worktrees/`; the user's checkout
   is never switched.
   Each worktree builds in its own copy-on-write clone, never a shared `target`.
+- **Context** — a long run is kept cheap by state on GitHub, small agent reports and a fresh session
+  every few merges; `docs/context-management.md` has the standard, `scripts/epic-state.py` the state.
 - **Subagents** — each role (implementer, verifier, reviewers) is a separate agent so nobody
   grades their own work; an implementer is resumed with SendMessage for fix rounds.
 - **Extended thinking** (`/effort high`, or "ultrathink") — for the design step of an epic that
