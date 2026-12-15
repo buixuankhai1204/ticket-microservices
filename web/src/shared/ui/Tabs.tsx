@@ -58,7 +58,7 @@ export function Tabs({ label, tabs, value, onChange }: TabsProps) {
       <div
         role="tablist"
         aria-label={label}
-        className="flex gap-1 overflow-x-auto border-b border-slate-200"
+        className="flex gap-1 overflow-x-auto border-b border-line"
       >
         {tabs.map((tab, index) => (
           <button
@@ -75,10 +75,10 @@ export function Tabs({ label, tabs, value, onChange }: TabsProps) {
             aria-selected={index === selected}
             tabIndex={index === selected ? 0 : -1}
             className={cn(
-              'min-h-10 border-b-2 px-4 text-sm font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-700',
+              'min-h-10 border-b-2 px-4 text-small font-medium whitespace-nowrap transition-colors duration-(--duration-fast) ease-standard focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
               index === selected
-                ? 'border-indigo-700 text-indigo-800'
-                : 'border-transparent text-slate-600 hover:text-slate-900',
+                ? 'border-primary text-primary'
+                : 'border-transparent text-ink-muted hover:text-ink',
             )}
             onClick={() => onChange(tab.value)}
             onKeyDown={move}
