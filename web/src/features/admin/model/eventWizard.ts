@@ -7,15 +7,15 @@ export const REVIEW = 3;
 
 export function rejectionStep(
   message: string,
+  startsAt: string,
   endsAt: string,
-  now: number,
 ): number | null {
   const text = message.toLowerCase();
   if (text.includes('seat')) {
     return SEATING;
   }
   if (text.includes('invalid event')) {
-    return Date.parse(endsAt) <= now ? SCHEDULE : BASICS;
+    return Date.parse(endsAt) <= Date.parse(startsAt) ? SCHEDULE : BASICS;
   }
   return null;
 }

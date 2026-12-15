@@ -54,13 +54,22 @@ describe('CreateEventForm wizard', () => {
     ).toBeVisible();
     expect(step()).toBe('Schedule');
 
+    await wizard.user.clear(screen.getByLabelText('Ends'));
+    await type('Ends', '2027-01-01T21:00');
+    await press('Next');
+    expect(step()).toBe('Seating');
+    await type('Section name', 'Floor');
+
+    await press('Back');
+    expect(step()).toBe('Schedule');
+    expect(screen.getByLabelText('Starts')).toHaveValue('2027-01-01T19:00');
+    expect(screen.getByLabelText('Ends')).toHaveValue('2027-01-01T21:00');
     await press('Back');
     expect(screen.getByLabelText('Name')).toHaveValue('Gala');
+    expect(screen.getByLabelText('Venue')).toHaveValue('Hall');
     await press('Next');
-    expect(screen.getByLabelText('Starts')).toHaveValue('2027-01-01T19:00');
-
     await press('Next');
-    expect(step()).toBe('Schedule');
+    expect(screen.getByLabelText('Section name')).toHaveValue('Floor');
   });
 
   it('counts seats, checks the layout on Seating, reviews and creates once', async () => {
@@ -89,6 +98,7 @@ describe('CreateEventForm wizard', () => {
     expect(screen.getByLabelText('Section')).toHaveValue('Floor A');
     await user.clear(screen.getByLabelText('Section name'));
     await type('Section name', 'Floor');
+    expect(screen.getByLabelText('Section')).toHaveValue('Floor');
     await type('Row', '4');
     await type('Seat', '1');
     expect(screen.getByRole('status')).toHaveTextContent('12');
@@ -122,7 +132,7 @@ describe('CreateEventForm wizard', () => {
 
   it('returns to the step the service rejected and keeps every entry', async () => {
     const wizard = setup();
-    const { user, type, press, step } = wizard;
+    const { type, press, step } = wizard;
     server.use(
       http.post('*/api/v1/events', () =>
         HttpResponse.json({ error: 'invalid seat layout' }, { status: 400 }),
@@ -139,13 +149,21 @@ describe('CreateEventForm wizard', () => {
     await press('Save as draft');
 
     expect(
-      await screen.findByText(/The service did not accept this event: /),
+      await screen.findByText(/The service did not accept this event/),
     ).toBeVisible();
+    expect(screen.getByText('Invalid seat layout.')).toBeVisible();
     expect(step()).toBe('Seating');
     expect(screen.getByLabelText('Section name')).toHaveValue('Floor');
     await press('Back');
     expect(screen.getByLabelText('Starts')).toHaveValue('2027-01-01T19:00');
-    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await press('Next');
     expect(step()).toBe('Seating');
+
+    await press('Next');
+    expect(step()).toBe('Review');
+    expect(screen.queryByText('Invalid seat layout.')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/The service did not accept this event/),
+    ).not.toBeInTheDocument();
   });
 });

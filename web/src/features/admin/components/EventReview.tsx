@@ -12,6 +12,13 @@ function price(text: string) {
   return formatMoney(parseAmount(text, SEAT_CURRENCY) ?? 0, SEAT_CURRENCY);
 }
 
+function localTime(text: string) {
+  const time = Date.parse(text);
+  return Number.isNaN(time)
+    ? text
+    : formatDateTime(new Date(time).toISOString());
+}
+
 function Group({
   title,
   editLabel,
@@ -74,12 +81,8 @@ export function EventReview({
         onEdit={() => onEdit(SCHEDULE)}
       >
         <dl className="flex flex-col gap-2">
-          <Row term="Starts">
-            {formatDateTime(new Date(values.startsAt).toISOString())}
-          </Row>
-          <Row term="Ends">
-            {formatDateTime(new Date(values.endsAt).toISOString())}
-          </Row>
+          <Row term="Starts">{localTime(values.startsAt)}</Row>
+          <Row term="Ends">{localTime(values.endsAt)}</Row>
           <Row term="Time zone">{deviceTimeZone()}</Row>
         </dl>
       </Group>

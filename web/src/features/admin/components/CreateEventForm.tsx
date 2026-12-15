@@ -25,6 +25,7 @@ import { Button } from '@/shared/ui/Button';
 import { LeaveGuard } from '@/shared/ui/LeaveGuard';
 import { Notice } from '@/shared/ui/Notice';
 import { SelectField } from '@/shared/ui/SelectField';
+import { Stepper } from '@/shared/ui/Stepper';
 import { TextAreaField } from '@/shared/ui/TextAreaField';
 import { TextField } from '@/shared/ui/TextField';
 import { createEvent, type CreatedEvent } from '../api/events';
@@ -45,7 +46,6 @@ import {
 import { countSeats } from '../model/seatCount';
 import { AdminError } from './AdminError';
 import { EventReview } from './EventReview';
-import { WizardSteps } from './WizardSteps';
 
 type Field = FieldPath<EventFormValues>;
 
@@ -134,8 +134,8 @@ export function CreateEventForm({
       if (hasStatus(error, 400)) {
         const target = rejectionStep(
           error.message,
+          getValues('startsAt'),
           getValues('endsAt'),
-          Date.now(),
         );
         if (target !== null) {
           setRejection({ step: target, message: describeError(error) });
@@ -195,6 +195,7 @@ export function CreateEventForm({
       }
     }
     setRejection(null);
+    create.reset();
     goTo(step + 1);
   };
 
@@ -213,7 +214,7 @@ export function CreateEventForm({
 
   return (
     <form noValidate className="flex flex-col gap-5" onSubmit={submit}>
-      <WizardSteps label="Event steps" steps={wizardSteps} current={step} />
+      <Stepper label="Event steps" steps={wizardSteps} current={step} />
       <h2
         key={step}
         ref={focusHeading}
@@ -224,8 +225,9 @@ export function CreateEventForm({
       </h2>
       {wrong && (
         <Notice tone="danger">
-          The service did not accept this event: {wrong} Fix it here, then go on
-          to Review and save again.
+          <p className="font-medium">The service did not accept this event.</p>
+          <p>{wrong}</p>
+          <p>Fix it here, then go on to Review and save again.</p>
         </Notice>
       )}
       {step === BASICS && (

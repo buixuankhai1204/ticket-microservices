@@ -1,6 +1,6 @@
 import { cn } from '@/shared/ui/cn';
 
-export function WizardSteps({
+export function Stepper({
   label,
   steps,
   current,

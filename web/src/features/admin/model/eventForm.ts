@@ -83,13 +83,6 @@ function checkLayout(values: Fields, context: z.RefinementCtx) {
   const report = (path: (string | number)[], message: string) =>
     context.addIssue({ code: 'custom', path, message });
 
-  if (
-    Number.isNaN(Date.parse(values.startsAt)) ||
-    Number.isNaN(Date.parse(values.endsAt))
-  ) {
-    return;
-  }
-
   const schedule = scheduleError(values.startsAt, values.endsAt);
   if (schedule) {
     report(['endsAt'], schedule);
@@ -158,9 +151,12 @@ function checkLayout(values: Fields, context: z.RefinementCtx) {
     report(['sections'], 'At least one seat must remain.');
   }
 
-  const bytes = new TextEncoder().encode(
-    JSON.stringify(toRequest(values)),
-  ).length;
+  const datesValid =
+    !Number.isNaN(Date.parse(values.startsAt)) &&
+    !Number.isNaN(Date.parse(values.endsAt));
+  const bytes = datesValid
+    ? new TextEncoder().encode(JSON.stringify(toRequest(values))).length
+    : 0;
   if (bytes > EVENT_LIMITS.bodyBytes) {
     report(
       ['sections'],
