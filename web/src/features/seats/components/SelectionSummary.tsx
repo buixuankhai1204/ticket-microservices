@@ -52,27 +52,27 @@ export function SelectionSummary({ selection, action }: SelectionSummaryProps) {
         )
       ) : (
         <>
-          <ul className="divide-y divide-slate-200 text-sm">
-            {selectedSeats.map((seat) => (
-              <li
-                key={seat.id}
-                className="flex flex-wrap items-center justify-between gap-2 py-1"
-              >
-                <span>{seatName(seat)}</span>
-                <span className="flex items-center gap-2">
-                  {formatMoney(seat.price_minor, SEAT_CURRENCY)}
-                  <Button
-                    variant="ghost"
-                    aria-label={`Remove ${seatName(seat)}`}
-                    onClick={() => toggle(seat.id)}
-                  >
-                    Remove
-                  </Button>
-                </span>
-              </li>
-            ))}
-          </ul>
-          <StickyBar>
+          <StickyBar kind="seats">
+            <ul className="w-full divide-y divide-slate-200 text-sm max-lg:max-h-28 max-lg:overflow-y-auto">
+              {selectedSeats.map((seat) => (
+                <li
+                  key={seat.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-1"
+                >
+                  <span>{seatName(seat)}</span>
+                  <span className="flex items-center gap-2">
+                    {formatMoney(seat.price_minor, SEAT_CURRENCY)}
+                    <Button
+                      variant="ghost"
+                      aria-label={`Remove ${seatName(seat)}`}
+                      onClick={() => toggle(seat.id)}
+                    >
+                      Remove
+                    </Button>
+                  </span>
+                </li>
+              ))}
+            </ul>
             <p className="font-semibold">
               Total for {selectedSeats.length}{' '}
               {selectedSeats.length === 1 ? 'seat' : 'seats'}:{' '}

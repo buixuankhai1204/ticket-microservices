@@ -1,11 +1,89 @@
 @import 'tailwindcss';
 
-@theme {
-  --color-brand-50: var(--color-indigo-50);
-  --color-brand-200: var(--color-indigo-200);
-  --color-brand-700: var(--color-indigo-700);
-  --color-brand-800: var(--color-indigo-800);
-  --color-brand-950: var(--color-indigo-950);
+@theme static {
+  --color-surface: #ffffff;
+  --color-surface-muted: #f4f4f5;
+  --color-ink: #18181b;
+  --color-ink-muted: #52525b;
+  --color-line: #e4e4e7;
+  --color-line-strong: #8a8a93;
+  --color-scrim: rgb(24 24 27 / 0.5);
+  --color-focus: #a3122a;
+
+  --color-chrome: #0b0b0f;
+  --color-chrome-raised: #17171d;
+  --color-chrome-ink: #fafafa;
+  --color-chrome-muted: #a1a1aa;
+  --color-chrome-line: #2a2a33;
+
+  --color-primary: #a3122a;
+  --color-primary-hover: #7f0f20;
+  --color-primary-soft: #fdecee;
+  --color-primary-line: #f4b4bd;
+  --color-on-primary: #ffffff;
+
+  --color-success: #15803d;
+  --color-success-soft: #f0fdf4;
+  --color-success-ink: #14532d;
+
+  --color-warning: #b45309;
+  --color-warning-soft: #fffbeb;
+  --color-warning-ink: #78350f;
+
+  --color-danger: #b91c1c;
+  --color-danger-hover: #991b1b;
+  --color-danger-soft: #fef2f2;
+  --color-danger-ink: #7f1d1d;
+  --color-on-danger: #ffffff;
+
+  --color-poster-glow: rgb(255 255 255 / 0.45);
+  --color-poster-stripe: rgb(255 255 255 / 0.07);
+
+  --color-brand-50: var(--color-primary-soft);
+  --color-brand-200: var(--color-primary-line);
+  --color-brand-700: var(--color-primary);
+  --color-brand-800: var(--color-primary-hover);
+  --color-brand-950: var(--color-chrome);
+
+  --radius-control: 0.375rem;
+  --radius-card: 0.75rem;
+  --radius-panel: 1rem;
+  --radius-pill: 9999px;
+
+  --shadow-raised:
+    0 1px 3px 0 rgb(0 0 0 / 0.12), 0 1px 2px -1px rgb(0 0 0 / 0.12);
+  --shadow-overlay:
+    0 20px 25px -5px rgb(0 0 0 / 0.25), 0 8px 10px -6px rgb(0 0 0 / 0.2);
+
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.25rem;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-title: 1.25rem;
+  --text-title--line-height: 1.75rem;
+  --text-heading: 1.5rem;
+  --text-heading--line-height: 2rem;
+  --text-display: 2.25rem;
+  --text-display--line-height: 2.5rem;
+  --text-stat: 1.875rem;
+  --text-stat--line-height: 2.25rem;
+
+  --duration-fast: 150ms;
+  --duration-base: 250ms;
+  --duration-slow: 400ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @media (width < 64rem) {

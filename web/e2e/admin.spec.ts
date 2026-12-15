@@ -45,12 +45,15 @@ test('publish an event, check a buyer in and cancel the event', async ({
     await admin.goto('/admin/events/new');
     await admin.getByLabel('Name', { exact: true }).fill(eventName);
     await admin.getByLabel('Venue').fill('Test hall');
+    await admin.getByRole('button', { name: 'Next' }).click();
     await admin.getByLabel('Starts').fill(localDateTime(30));
     await admin.getByLabel('Ends').fill(localDateTime(31));
+    await admin.getByRole('button', { name: 'Next' }).click();
     await admin.getByLabel('Section name').fill('Floor');
     await admin.getByLabel('Rows', { exact: true }).fill('2');
     await admin.getByLabel('Seats per row').fill('5');
     await admin.getByLabel('Price (USD)', { exact: true }).fill('25');
+    await admin.getByRole('button', { name: 'Next' }).click();
     await admin.getByRole('button', { name: 'Save as draft' }).click();
     await expect(admin.getByRole('heading', { name: eventName })).toBeVisible();
     await expect(status('Draft')).toBeVisible();
@@ -74,8 +77,9 @@ test('publish an event, check a buyer in and cancel the event', async ({
       .getByRole('region', { name: 'All events' })
       .getByRole('link', { name: eventName })
       .click();
+    await page.getByRole('link', { name: 'Book tickets' }).click();
     await page.getByRole('button', { name: /^Floor, row 1, seat 1,/ }).click();
-    await page.getByRole('button', { name: 'Book 1 seat' }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByRole('timer')).toBeVisible(SAGA);
     await page.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(page.getByText('Your booking is confirmed.')).toBeVisible();

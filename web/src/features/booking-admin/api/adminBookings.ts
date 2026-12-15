@@ -1,4 +1,9 @@
-import { keepPreviousData, skipToken, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  skipToken,
+  useQueries,
+  useQuery,
+} from '@tanstack/react-query';
 import { hasStatus } from '@/shared/api/errors';
 import { request } from '@/shared/api/http';
 import { pageOf } from '@/shared/api/page';
@@ -52,20 +57,53 @@ export function useAdminBooking(bookingId: string) {
   });
 }
 
+function fetchSummary(eventId: string, signal: AbortSignal) {
+  return request('/admin/bookings/summary', {
+    query: { event_id: eventId },
+    schema: bookingSummarySchema,
+    cache: 'no-store',
+    signal,
+  });
+}
+
+function summaryKey(eventId: string | undefined) {
+  return [...adminBookingsKey, 'summary', eventId] as const;
+}
+
+export function useCheckInTotals(eventIds: string[]) {
+  return useQueries({
+    queries: eventIds.map((eventId) => ({
+      queryKey: summaryKey(eventId),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        fetchSummary(eventId, signal),
+      staleTime: 0,
+    })),
+    combine: (results) => ({
+      pending: results.some((result) => result.isPending),
+      forbidden: results.some((result) => hasStatus(result.error, 403)),
+      failed: results.find((result) => result.error)?.error ?? null,
+      checkedIn: results.reduce(
+        (sum, { data }) => sum + (data?.checked_in_seats ?? 0),
+        0,
+      ),
+      refetch: () =>
+        results.forEach((result) => {
+          if (result.error) {
+            void result.refetch();
+          }
+        }),
+    }),
+  });
+}
+
 export function useBookingSummary(
   eventId: string | undefined,
   { draining = false } = {},
 ) {
   return useQuery({
-    queryKey: [...adminBookingsKey, 'summary', eventId],
+    queryKey: summaryKey(eventId),
     queryFn: eventId
-      ? ({ signal }) =>
-          request('/admin/bookings/summary', {
-            query: { event_id: eventId },
-            schema: bookingSummarySchema,
-            cache: 'no-store',
-            signal,
-          })
+      ? ({ signal }) => fetchSummary(eventId, signal)
       : skipToken,
     staleTime: 0,
     refetchInterval:

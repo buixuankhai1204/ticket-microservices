@@ -21,7 +21,7 @@ export function Pagination({ page, onChange }: PaginationProps) {
       aria-label="Pagination"
       className="flex flex-wrap items-center justify-between gap-2"
     >
-      <p className="text-sm">{range}</p>
+      <p className="text-small">{range}</p>
       <div className="flex gap-2">
         <Button
           variant="secondary"

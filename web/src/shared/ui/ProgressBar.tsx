@@ -14,9 +14,9 @@ export function ProgressBar({ label, value, max }: ProgressBarProps) {
         aria-label={label}
         max={maximum || 1}
         value={Math.min(actual, maximum)}
-        className="h-2 w-full appearance-none overflow-hidden rounded-full bg-slate-200 [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-brand-700 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-brand-700"
+        className="h-2 w-full appearance-none overflow-hidden rounded-pill bg-line [&::-moz-progress-bar]:rounded-pill [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:rounded-pill [&::-webkit-progress-value]:rounded-pill [&::-webkit-progress-value]:bg-primary"
       />
-      <span className="text-xs text-slate-600">
+      <span className="text-caption text-ink-muted">
         {actual} / {maximum}
       </span>
     </div>

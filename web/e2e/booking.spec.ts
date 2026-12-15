@@ -63,11 +63,22 @@ test('register, book, order an add-on during the hold and cancel', async ({
       .getByRole('region', { name: 'All events' })
       .getByRole('link', { name: eventName })
       .click();
+    await page.getByRole('link', { name: 'Book tickets' }).click();
+    await expect(page).toHaveURL(/\/events\/[^/]+\/book$/);
+    await expect(
+      page.getByRole('navigation', { name: 'Booking steps' }),
+    ).toBeVisible();
     await seat(1).click();
     await seat(2).click();
     await expect(page.getByText('Total for 2 seats: $50.00')).toBeVisible();
-    await page.getByRole('button', { name: 'Book 2 seats' }).click();
+    await page.reload();
+    await expect(page.getByText('Total for 2 seats: $50.00')).toBeVisible();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page).toHaveURL(/\/bookings\/[^/]+$/);
     await expect(page.getByRole('timer')).toBeVisible(SAGA);
+    await expect(
+      page.locator('[aria-current=step]', { hasText: 'Food and drinks' }),
+    ).toBeVisible();
   });
   const bookingUrl = page.url();
 
@@ -106,6 +117,20 @@ test('register, book, order an add-on during the hold and cancel', async ({
     ).toBeVisible(SAGA);
   });
 
+  await test.step('the cancelled ticket sits in the wallet under past and cancelled', async () => {
+    await page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'My tickets' })
+      .click();
+    const past = page.getByRole('region', { name: 'Past and cancelled' });
+    await expect(
+      past.getByRole('link', { name: eventName, exact: true }),
+    ).toBeVisible();
+    await expect(past.getByText('Cancelled', { exact: true })).toBeVisible();
+    await past.getByRole('link', { name: /^View ticket/ }).click();
+    await expect(page).toHaveURL(bookingUrl);
+  });
+
   await test.step('the order and the seats follow', async () => {
     await page.goto(orderUrl);
     await eventuallyAfterReload(page, () =>
@@ -113,7 +138,7 @@ test('register, book, order an add-on during the hold and cancel', async ({
         page.getByText('Cancelled because the booking was cancelled.'),
       ).toBeVisible({ timeout: 2_000 }),
     );
-    await page.goto(`/events/${eventId}`);
+    await page.goto(`/events/${eventId}/book`);
     await eventuallyAfterReload(page, () =>
       expect(seat(1)).toHaveAccessibleName(/available$/, { timeout: 2_000 }),
     );
@@ -146,14 +171,11 @@ test('earn stars on one booking, spend them on the next and get them back', asyn
       .getByRole('region', { name: 'All events' })
       .getByRole('link', { name: eventName })
       .click();
+    await page.getByRole('link', { name: 'Book tickets' }).click();
     for (const number of seats) {
       await seat(number).click();
     }
-    await page
-      .getByRole('button', {
-        name: seats.length === 1 ? 'Book 1 seat' : `Book ${seats.length} seats`,
-      })
-      .click();
+    await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByRole('timer')).toBeVisible(SAGA);
   }
 

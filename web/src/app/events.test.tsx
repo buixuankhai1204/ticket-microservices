@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
@@ -171,12 +171,6 @@ describe('event page', () => {
           pagination: { limit: 100, offset: 0, total: 0, has_more: false },
         }),
       ),
-      http.get('*/api/v1/events/past', () =>
-        HttpResponse.json({
-          ...event('past', 'Last year'),
-          ends_at: '2020-01-01T21:00:00Z',
-        }),
-      ),
       http.get('*/api/v1/events/gone', () =>
         HttpResponse.json({ error: 'not found' }, { status: 404 }),
       ),
@@ -194,13 +188,6 @@ describe('event page', () => {
     ).toBeVisible();
     expect(screen.getByRole('main')).toHaveFocus();
     expect(screen.getByText('Doors at <b>18:00</b>')).toBeVisible();
-    expect(await screen.findByText('This event has no seats')).toBeVisible();
-
-    await router.navigate('/events/past');
-    expect(await screen.findByText(/This event has ended/)).toBeVisible();
-    expect(
-      screen.queryByRole('heading', { name: 'Seats' }),
-    ).not.toBeInTheDocument();
 
     await router.navigate('/events/gone');
     expect(
@@ -211,7 +198,7 @@ describe('event page', () => {
   it.each([
     ['paused', 'Sales paused', /sales are paused/],
     ['cancelled', 'Cancelled', /has been cancelled/],
-  ])('shows a %s event without seats to book', async (...row) => {
+  ])('shows a %s event with its notice and no way to book', async (...row) => {
     const [status, badge, notice] = row;
     server.use(
       http.get('*/api/v1/events/event-1', () =>
@@ -230,7 +217,107 @@ describe('event page', () => {
       status === 'cancelled',
     );
     expect(
+      screen.queryByRole('link', { name: 'Book tickets' }),
+    ).not.toBeInTheDocument();
+    expect(
       screen.queryByRole('heading', { name: 'Seats' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('shows an ended event with its notice and no way to book', async () => {
+    server.use(
+      http.get('*/api/v1/events/past', () =>
+        HttpResponse.json({
+          ...event('past', 'Last year'),
+          ends_at: '2020-01-01T21:00:00Z',
+        }),
+      ),
+    );
+    renderApp('/events/past');
+
+    expect(await screen.findByText(/This event has ended/)).toBeVisible();
+    expect(
+      screen.queryByRole('link', { name: 'Book tickets' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Seats' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('falls back to About and cleans the address when the tab is not offered', async () => {
+    server.use(
+      http.get('*/api/v1/events/event-1', () =>
+        HttpResponse.json({
+          ...event('event-1', 'Opening night'),
+          status: 'paused',
+        }),
+      ),
+    );
+    const { router } = renderApp('/events/event-1?tab=food');
+
+    expect(await screen.findByRole('tab', { name: 'About' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(
+      screen.queryByRole('tab', { name: 'Food and drinks' }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+  });
+
+  it('shows the notice, not the seats, on the booking route of a cancelled event', async () => {
+    server.use(
+      http.get('*/api/v1/events/event-1', () =>
+        HttpResponse.json({
+          ...event('event-1', 'Opening night'),
+          status: 'cancelled',
+          cancel_reason: 'The band is ill',
+        }),
+      ),
+    );
+    renderApp('/events/event-1/book');
+
+    expect(await screen.findByText(/has been cancelled/)).toBeVisible();
+    expect(screen.getByText(/The band is ill/)).toBeVisible();
+    expect(
+      screen.queryByRole('heading', { name: 'Seats' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^Book/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('offers Book tickets, keeps the tab in the address and opens the booking route', async () => {
+    server.use(
+      emptyMenu(),
+      http.get('*/api/v1/events/event-1', () =>
+        HttpResponse.json(event('event-1', 'Opening night')),
+      ),
+      http.get('*/api/v1/events/event-1/seats', () =>
+        HttpResponse.json({
+          data: [],
+          pagination: { limit: 100, offset: 0, total: 0, has_more: false },
+        }),
+      ),
+    );
+    const { router } = renderApp('/events/event-1?tab=food');
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByRole('tab', { name: 'Food and drinks' }),
+    ).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('tab', { name: 'About' }));
+    expect(router.state.location.search).toBe('?tab=about');
+    expect(screen.getByText('Doors at <b>18:00</b>')).toBeVisible();
+
+    await user.click(screen.getAllByRole('link', { name: 'Book tickets' })[0]!);
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Book tickets for Opening night',
+      }),
+    ).toBeVisible();
+    expect(router.state.location.pathname).toBe('/events/event-1/book');
+    expect(await screen.findByText('This event has no seats')).toBeVisible();
   });
 });

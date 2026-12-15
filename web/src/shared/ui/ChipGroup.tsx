@@ -23,10 +23,10 @@ export function ChipGroup<T extends string>({
         <label
           key={option.value}
           className={cn(
-            'flex min-h-10 cursor-pointer items-center rounded-full border px-4 text-sm font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-700',
+            'flex min-h-10 cursor-pointer items-center rounded-pill border px-4 text-small font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus',
             value === option.value
-              ? 'border-brand-950 bg-brand-950 text-white'
-              : 'border-slate-300 bg-white hover:border-brand-700',
+              ? 'border-chrome bg-chrome text-chrome-ink'
+              : 'border-line-strong bg-surface hover:border-primary',
           )}
         >
           <input

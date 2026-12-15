@@ -35,7 +35,7 @@ function ToastItem({
 
   return (
     <div
-      className="pointer-events-auto flex max-w-sm items-start gap-3 rounded-md bg-slate-900 px-4 py-3 text-sm text-white shadow-lg"
+      className="pointer-events-auto flex max-w-sm items-start gap-3 rounded-control bg-chrome px-4 py-3 text-small text-chrome-ink shadow-raised"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}

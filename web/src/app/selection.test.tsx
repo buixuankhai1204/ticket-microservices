@@ -9,6 +9,56 @@ import { emptyMenu } from './testing/emptyMenu';
 import { renderApp } from './testing/renderApp';
 
 describe('seat selection', () => {
+  it('marks the screen, lists the four seat states and names each seat by its state', async () => {
+    server.use(
+      emptyMenu(),
+      http.get('*/api/v1/events/event-1', () =>
+        HttpResponse.json({
+          id: 'event-1',
+          name: 'Opening night',
+          description: '',
+          venue: 'Hall',
+          starts_at: '2099-01-01T19:00:00Z',
+          ends_at: '2099-01-01T21:00:00Z',
+        }),
+      ),
+      http.get('*/api/v1/events/event-1/seats', () =>
+        HttpResponse.json({
+          data: [
+            testSeat('A 1 1'),
+            testSeat('A 1 2'),
+            testSeat('A 1 3', { status: 'reserved' }),
+            testSeat('A 1 4', { status: 'booked' }),
+          ],
+          pagination: { limit: 100, offset: 0, total: 4, has_more: false },
+        }),
+      ),
+    );
+    renderApp('/events/event-1/book');
+    const user = userEvent.setup();
+
+    await user.click(
+      await screen.findByRole('button', { name: /^A, row 1, seat 2,/ }),
+    );
+
+    expect(screen.getByText('Screen')).toBeVisible();
+    const bar = within(
+      document.querySelector<HTMLElement>('[data-sticky-bar]')!,
+    );
+    expect(bar.getByText('A, row 1, seat 2')).toBeVisible();
+    expect(bar.getByText('Total for 1 seat: $50.00')).toBeVisible();
+    expect(
+      within(screen.getByRole('list', { name: 'Seat legend' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent?.replace(/^\S/, '')),
+    ).toEqual(['Available', 'Selected', 'Reserved', 'Booked']);
+    expect(
+      screen
+        .getAllByRole('button', { name: /^A, row 1, seat \d,/ })
+        .map((seat) => seat.getAttribute('aria-label')?.split(', ').pop()),
+    ).toEqual(['available', 'selected', 'reserved', 'booked']);
+  });
+
   it('picks the best seats only from the section being looked at', async () => {
     server.use(
       emptyMenu(),
@@ -34,7 +84,7 @@ describe('seat selection', () => {
         }),
       ),
     );
-    renderApp('/events/event-1');
+    renderApp('/events/event-1/book');
     const user = userEvent.setup();
 
     await user.click(
@@ -78,7 +128,7 @@ describe('seat selection', () => {
         HttpResponse.json({ token: testToken() }),
       ),
     );
-    const { client } = renderApp('/events/event-1');
+    const { client } = renderApp('/events/event-1/book');
     const user = userEvent.setup();
     const seat = (number: number) =>
       screen.getByRole('button', {
