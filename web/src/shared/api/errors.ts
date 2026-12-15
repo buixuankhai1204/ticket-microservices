@@ -6,6 +6,7 @@ export interface ApiErrorDetails {
   status?: number;
   origin?: 'service' | 'gateway';
   requestId?: string;
+  body?: unknown;
   cause?: unknown;
 }
 
@@ -14,6 +15,7 @@ export class ApiError extends Error {
   readonly status: number | null;
   readonly origin: 'service' | 'gateway' | null;
   readonly requestId: string | null;
+  readonly body: unknown;
 
   constructor(details: ApiErrorDetails) {
     super(details.message, { cause: details.cause });
@@ -22,6 +24,7 @@ export class ApiError extends Error {
     this.status = details.status ?? null;
     this.origin = details.origin ?? null;
     this.requestId = details.requestId ?? null;
+    this.body = details.body;
   }
 }
 

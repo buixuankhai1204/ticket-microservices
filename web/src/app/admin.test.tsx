@@ -34,9 +34,10 @@ describe('admin area', () => {
       'href',
       '/admin/bookings',
     );
-    expect(
-      navigation.queryByRole('link', { name: 'Check-in' }),
-    ).not.toBeInTheDocument();
+    expect(navigation.getByRole('link', { name: 'Check-in' })).toHaveAttribute(
+      'href',
+      '/admin/check-in',
+    );
     expect(navigation.getByRole('link', { name: 'Products' })).toHaveAttribute(
       'aria-current',
       'page',
