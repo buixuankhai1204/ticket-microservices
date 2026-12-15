@@ -22,12 +22,12 @@ test('the event page keeps Book tickets in view on a phone and in the header on 
     await expect(book).toHaveCount(1);
   });
 
-  await test.step('on a phone choosing a seat swaps the bar for the selection bar', async () => {
+  await test.step('on a phone the booking step pins the selection bar', async () => {
+    await page.goto(`/events/${eventId}/book`);
     await page.getByRole('button', { name: /^Floor, row 1, seat 1,/ }).click();
     await expect(
       page.getByRole('link', { name: 'Sign in to book' }),
     ).toBeInViewport();
-    await expect(stickyBar).toBeHidden();
   });
 
   await test.step('on a desktop the header carries it and the bar is gone', async () => {

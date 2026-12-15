@@ -13,6 +13,7 @@ import { sessionStore } from '@/shared/session/sessionStore';
 import { server } from '@/shared/testing/server';
 import { testToken } from '@/shared/testing/token';
 import { emptyMenu } from './testing/emptyMenu';
+import { noOrders } from './testing/noOrders';
 import { renderApp } from './testing/renderApp';
 
 function eventWithSeats() {
@@ -48,12 +49,12 @@ function answerBooking(answer: () => Response) {
   return sent;
 }
 
-async function chooseSeatAndBook() {
+async function chooseSeatAndBook(press: 'click' | 'dblClick' = 'click') {
   const user = userEvent.setup();
   await user.click(
     await screen.findByRole('button', { name: /^A, row 1, seat 2,/ }),
   );
-  await user.dblClick(screen.getByRole('button', { name: 'Book 1 seat' }));
+  await user[press](screen.getByRole('button', { name: 'Continue' }));
   return user;
 }
 
@@ -68,9 +69,9 @@ describe('booking seats', () => {
     server.use(
       http.get('*/api/v1/bookings/booking-1', () => HttpResponse.json(created)),
     );
-    const { router } = renderApp('/events/event-1');
+    const { router } = renderApp('/events/event-1/book');
 
-    await chooseSeatAndBook();
+    await chooseSeatAndBook('dblClick');
 
     expect(await screen.findByText('Reserving your seats…')).toBeVisible();
     expect(router.state.location.pathname).toBe('/bookings/booking-1');
@@ -84,12 +85,12 @@ describe('booking seats', () => {
     const sent = answerBooking(() =>
       HttpResponse.json({ error: 'seat limit reached' }, { status: 409 }),
     );
-    renderApp('/events/event-1');
+    renderApp('/events/event-1/book');
 
     const user = await chooseSeatAndBook();
     expect(await screen.findByText(/at most 10 seats/)).toBeVisible();
     const sentSoFar = sent.length;
-    await user.click(screen.getByRole('button', { name: 'Book 1 seat' }));
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
 
     await waitFor(() => expect(sent).toHaveLength(sentSoFar + 1));
   });
@@ -115,7 +116,7 @@ describe('booking seats', () => {
         }),
       ),
     );
-    const { router, client } = renderApp('/events/event-1');
+    const { router, client } = renderApp('/events/event-1/book');
 
     await chooseSeatAndBook();
     await act(() => router.navigate('/bookings'));
@@ -130,22 +131,219 @@ describe('booking seats', () => {
     expect(sessionStorage.getItem('tickets.selection.event-1')).toBeNull();
   });
 
-  it.each([
-    ['a server error', () => new HttpResponse(null, { status: 503 })],
-    ['a lost connection', () => HttpResponse.error()],
-  ])('does not resend after %s, and says to check', async (_, answer) => {
+  it('shows a refused create with Retry, keeps the selection and sends again on Retry', async () => {
     sessionStore.signIn(testToken());
     eventWithSeats();
-    const sent = answerBooking(answer);
-    const { router } = renderApp('/events/event-1');
+    let answers = 0;
+    const created = testBooking({ seat_ids: ['A 1 2'] });
+    const sent = answerBooking(() =>
+      answers++ === 0
+        ? HttpResponse.json({ error: 'boom' }, { status: 500 })
+        : HttpResponse.json(created, { status: 201 }),
+    );
+    server.use(
+      http.get('*/api/v1/bookings/booking-1', () => HttpResponse.json(created)),
+    );
+    const { router } = renderApp('/events/event-1/book');
+
+    const user = await chooseSeatAndBook();
+    expect(
+      await screen.findByText(/Something went wrong on our side/),
+    ).toBeVisible();
+    expect(router.state.location.pathname).toBe('/events/event-1/book');
+    expect(sent).toHaveLength(1);
+    expect(screen.getByText('Total for 1 seat: $50.00')).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText('Reserving your seats…')).toBeVisible();
+    expect(sent).toHaveLength(2);
+  });
+
+  it.each([
+    ['a gateway timeout', () => new HttpResponse(null, { status: 504 })],
+    ['a lost connection', () => HttpResponse.error()],
+  ])(
+    'after %s opens the booking made since the request began instead of sending again',
+    async (_, answer) => {
+      sessionStore.signIn(testToken());
+      eventWithSeats();
+      const made = testBooking({
+        seat_ids: ['A 1 2'],
+        created_at: new Date(Date.now() + 1_000).toISOString(),
+      });
+      const sent = answerBooking(answer);
+      server.use(
+        http.get('*/api/v1/bookings', () =>
+          HttpResponse.json({
+            data: [made],
+            pagination: { limit: 20, offset: 0, total: 1, has_more: false },
+          }),
+        ),
+        http.get('*/api/v1/bookings/booking-1', () => HttpResponse.json(made)),
+      );
+      const { router } = renderApp('/events/event-1/book');
+
+      await chooseSeatAndBook();
+
+      expect(await screen.findByText('Reserving your seats…')).toBeVisible();
+      expect(router.state.location.pathname).toBe('/bookings/booking-1');
+      expect(sent).toHaveLength(1);
+    },
+  );
+
+  it('offers Retry only after the list shows no booking made since the request began', async () => {
+    sessionStore.signIn(testToken());
+    eventWithSeats();
+    const older = testBooking({
+      seat_ids: ['A 1 2'],
+      status: 'cancelled',
+      created_at: '2020-01-01T00:00:00Z',
+    });
+    const sent = answerBooking(() => new HttpResponse(null, { status: 504 }));
+    server.use(
+      http.get('*/api/v1/bookings', () =>
+        HttpResponse.json({
+          data: [older],
+          pagination: { limit: 20, offset: 0, total: 1, has_more: false },
+        }),
+      ),
+    );
+    const { router } = renderApp('/events/event-1/book');
+
+    const user = await chooseSeatAndBook();
+
+    expect(
+      await screen.findByText(/found no booking for these seats/),
+    ).toBeVisible();
+    expect(router.state.location.pathname).toBe('/events/event-1/book');
+    expect(sent).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+  });
+
+  it('checks the list again instead of sending again when the list cannot be read', async () => {
+    sessionStore.signIn(testToken());
+    eventWithSeats();
+    const sent = answerBooking(() => new HttpResponse(null, { status: 503 }));
+    server.use(
+      http.get(
+        '*/api/v1/bookings',
+        () => new HttpResponse(null, { status: 500 }),
+      ),
+    );
+    renderApp('/events/event-1/book');
 
     await chooseSeatAndBook();
 
     expect(
-      await screen.findByText(/could not confirm whether your booking/),
+      await screen.findByText(
+        'We could not check whether your booking went through.',
+      ),
     ).toBeVisible();
-    expect(router.state.location.pathname).toBe('/bookings');
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeVisible();
     expect(sent).toHaveLength(1);
+  });
+
+  it('says the event is cancelled when the create is refused for that reason', async () => {
+    sessionStore.signIn(testToken());
+    eventWithSeats();
+    answerBooking(() =>
+      HttpResponse.json({ error: 'event cancelled' }, { status: 409 }),
+    );
+    renderApp('/events/event-1/book');
+
+    await chooseSeatAndBook();
+
+    expect(await screen.findByText(/has been cancelled/)).toBeVisible();
+    expect(screen.queryByText(/at most 10 seats/)).not.toBeInTheDocument();
+  });
+});
+
+describe('a booking resumed from its address', () => {
+  function bookingAt(booking: Booking) {
+    sessionStore.signIn(testToken());
+    eventWithSeats();
+    server.use(
+      http.get('*/api/v1/bookings/booking-1', () => HttpResponse.json(booking)),
+    );
+  }
+
+  const stepper = () =>
+    within(screen.getByRole('navigation', { name: 'Booking steps' }));
+
+  it.each([
+    [testBooking({ status: 'pending' }), 'Seats'],
+    [
+      testBooking({ status: 'held', hold_seconds_remaining: 600 }),
+      'Food and drinks',
+    ],
+    [testBooking({ status: 'confirmed' }), 'Ticket'],
+  ])('opens on the step that matches the status %#', async (booking, step) => {
+    bookingAt(booking);
+    renderApp('/bookings/booking-1');
+
+    await screen.findByRole('navigation', { name: 'Booking steps' });
+
+    expect(
+      stepper()
+        .getAllByRole('listitem')
+        .filter((item) => item.getAttribute('aria-current') === 'step')
+        .map((item) => item.textContent),
+    ).toEqual([expect.stringContaining(step)]);
+    expect(stepper().getAllByRole('listitem')).toHaveLength(4);
+  });
+
+  it('keeps the star discount, add-on and cancel controls on a held booking', async () => {
+    bookingAt(
+      testBooking({
+        status: 'held',
+        hold_seconds_remaining: 600,
+        subtotal_minor: 2000,
+        total_minor: 2000,
+      }),
+    );
+    server.use(
+      noOrders(),
+      http.get('*/api/v1/membership', () =>
+        HttpResponse.json(testMembership()),
+      ),
+    );
+    renderApp('/bookings/booking-1');
+
+    expect(
+      await screen.findByRole('region', { name: 'Add food, drinks and more' }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('region', { name: 'Price and stars' }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Cancel booking' }),
+    ).toBeVisible();
+  });
+
+  it('says the seats were taken and offers to choose seats again with the same event', async () => {
+    bookingAt(
+      testBooking({
+        status: 'cancelled',
+        failure_reason: 'seat_unavailable',
+        seat_ids: ['A 1 1', 'A 1 2'],
+      }),
+    );
+    const { router } = renderApp('/bookings/booking-1');
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByText('Someone else took one of the seats first.'),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('navigation', { name: 'Booking steps' }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Choose seats again' }));
+
+    expect(router.state.location.pathname).toBe('/events/event-1/book');
+    expect(await screen.findByText('Total for 2 seats: $100.00')).toBeVisible();
   });
 });
 

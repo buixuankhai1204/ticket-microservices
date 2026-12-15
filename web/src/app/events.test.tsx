@@ -188,7 +188,6 @@ describe('event page', () => {
     ).toBeVisible();
     expect(screen.getByRole('main')).toHaveFocus();
     expect(screen.getByText('Doors at <b>18:00</b>')).toBeVisible();
-    expect(await screen.findByText('This event has no seats')).toBeVisible();
 
     await router.navigate('/events/gone');
     expect(

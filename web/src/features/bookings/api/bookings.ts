@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { request } from '@/shared/api/http';
+import { pageOf } from '@/shared/api/page';
 
 export const discountSchema = z.object({
   status: z.enum(['pending', 'applied', 'rejected']),
@@ -42,6 +43,14 @@ export function createBooking({ eventId, seatIds }: NewBooking) {
     method: 'POST',
     body: { event_id: eventId, seat_ids: seatIds },
     schema: bookingSchema,
+  });
+}
+
+export function listBookings(offset: number, signal?: AbortSignal) {
+  return request('/bookings', {
+    query: { limit: 20, offset },
+    schema: pageOf(bookingSchema),
+    signal,
   });
 }
 

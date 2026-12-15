@@ -3,13 +3,15 @@ import { useNavigate, useParams } from 'react-router';
 import { menuKey } from '@/features/addons/api/menu';
 import { orderKeys } from '@/features/addons/api/orders';
 import type { Booking } from '@/features/bookings/api/bookings';
-import { BookingProgress } from '@/features/bookings/components/BookingProgress';
 import { CancelBooking } from '@/features/bookings/components/CancelBooking';
 import { FollowedBooking } from '@/features/bookings/components/FollowedBooking';
 import { seatMapKey } from '@/features/seats/api/seats';
 import { PageHeading } from '@/shared/ui/PageHeading';
 import { BookingAddOns } from './booking/BookingAddOns';
+import { BookingStepper } from './booking/BookingStepper';
+import { ChooseSeatsAgain } from './booking/ChooseSeatsAgain';
 import { StarDiscount } from './booking/StarDiscount';
+import { stepOf } from './booking/stepOf';
 import { TicketStub } from './booking/TicketStub';
 
 export function BookingPage() {
@@ -33,10 +35,14 @@ export function BookingPage() {
         key={bookingId}
         bookingId={bookingId}
         onStatusChange={statusChanged}
+        renderHeader={(booking) => {
+          const step = stepOf(booking.status);
+          return step === null ? null : <BookingStepper current={step} />;
+        }}
       >
         {(booking) => (
           <>
-            <BookingProgress status={booking.status} />
+            <ChooseSeatsAgain booking={booking} />
             <TicketStub booking={booking} />
             <StarDiscount booking={booking} />
             {booking.status !== 'pending' && (
