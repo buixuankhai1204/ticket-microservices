@@ -3,6 +3,8 @@ import { expect, test } from '@playwright/test';
 import { fillCredentials, SAGA, watchForProblems } from './support/page';
 import { adminToken, seedEventWithAddOn } from './support/seed';
 
+const PROPAGATION = { timeout: 60_000, intervals: [1_000, 2_000, 5_000] };
+
 test('the dashboard shows sales and top events, and a refused check-ins read stays on its card', async ({
   browser,
   baseURL,
@@ -13,7 +15,7 @@ test('the dashboard shows sales and top events, and a refused check-ins read sta
   const email = `e2e-${randomUUID()}@example.com`;
   const password = randomUUID();
 
-  await test.step('a buyer books and confirms two seats', async () => {
+  await test.step('a buyer books and confirms the whole first row', async () => {
     await page.goto('/register');
     await fillCredentials(page, email, password);
     await page.getByRole('button', { name: 'Create account' }).click();
@@ -23,9 +25,14 @@ test('the dashboard shows sales and top events, and a refused check-ins read sta
       .getByRole('region', { name: 'All events' })
       .getByRole('link', { name: eventName })
       .click();
-    await page.getByRole('button', { name: /^Floor, row 1, seat 1,/ }).click();
-    await page.getByRole('button', { name: /^Floor, row 1, seat 2,/ }).click();
-    await page.getByRole('button', { name: 'Book 2 seats' }).click();
+    for (const seat of [1, 2, 3, 4, 5]) {
+      await page
+        .getByRole('button', {
+          name: new RegExp(`^Floor, row 1, seat ${seat},`),
+        })
+        .click();
+    }
+    await page.getByRole('button', { name: 'Book 5 seats' }).click();
     await expect(page.getByRole('timer')).toBeVisible(SAGA);
     await page.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(page.getByText('Your booking is confirmed.')).toBeVisible();
@@ -53,7 +60,12 @@ test('the dashboard shows sales and top events, and a refused check-ins read sta
       admin.getByRole('heading', { name: 'Overview' }),
     ).toBeVisible();
     await expect(card('Events on sale')).toContainText(/[1-9]/);
-    await expect(card('Seats sold')).toContainText(/[1-9]/);
+    await expect(async () => {
+      await admin.reload();
+      await expect(card('Seats sold')).toContainText(/[1-9]/, {
+        timeout: 2_000,
+      });
+    }).toPass(PROPAGATION);
     await expect(card('Sell-through')).toContainText('%');
     await expect(card('Check-ins')).toContainText(/\d/);
     await expect(
