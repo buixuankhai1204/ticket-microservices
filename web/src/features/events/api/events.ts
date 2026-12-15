@@ -22,6 +22,8 @@ const eventSchema = z.object({
   venue: z.string(),
   starts_at: z.string(),
   ends_at: z.string(),
+  status: z.enum(['on_sale', 'paused', 'cancelled']).default('on_sale'),
+  cancel_reason: z.string().nullish(),
 });
 
 export type TicketEvent = z.infer<typeof eventSchema>;

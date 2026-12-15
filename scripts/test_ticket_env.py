@@ -60,6 +60,20 @@ class Rendering(unittest.TestCase):
         self.assertEqual(user["environment"]["JWT_ISSUER"], "user-service")
 
 
+    def test_the_environment_admin_is_in_every_admin_list(self):
+        cfg = self.render(*tool.MANIFEST["services"])
+        lists = {(name, key): value for name, svc in cfg["services"].items()
+                 for key, value in svc["environment"].items() if key.endswith("_ADMIN_USER_IDS")}
+        self.assertEqual({key: "admin" for key in lists}, lists)
+
+    def test_only_a_listed_setting_reaches_a_service(self):
+        settings = tool.parse_settings(["BOOKING_REAPER_INTERVAL=2"])
+        booking = self.render("booking", settings=settings)["services"]["booking-service"]
+        self.assertEqual(booking["environment"]["BOOKING_REAPER_INTERVAL"], "2")
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            tool.parse_settings(["HOST_BIND_IP=0.0.0.0"])
+
+
 class Rules(unittest.TestCase):
     def test_slots_never_share_a_port(self):
         slots = [set(tool.ports_for(n).values()) for n in range(tool.MANIFEST["max_slots"])]

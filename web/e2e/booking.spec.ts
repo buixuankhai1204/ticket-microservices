@@ -1,14 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { fillCredentials, SAGA, watchForProblems } from './support/page';
 import { seedEventWithAddOn } from './support/seed';
 
-const SAGA = { timeout: 150_000 };
 const PROPAGATION = { timeout: 60_000, intervals: [1_000, 2_000, 5_000] };
-
-async function fillCredentials(page: Page, email: string, password: string) {
-  await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(password);
-}
 
 async function eventuallyAfterReload(page: Page, check: () => Promise<void>) {
   await expect(async () => {
@@ -21,13 +16,7 @@ test('register, book, order an add-on during the hold and cancel', async ({
   page,
   request,
 }) => {
-  const problems: string[] = [];
-  page.on('pageerror', (error) => problems.push(error.message));
-  page.on('console', (message) => {
-    if (message.text().includes('Content Security Policy')) {
-      problems.push(message.text());
-    }
-  });
+  const problems = watchForProblems(page);
   const { eventId, eventName, productName } = await seedEventWithAddOn(request);
   const email = `e2e-${randomUUID()}@example.com`;
   const password = randomUUID();

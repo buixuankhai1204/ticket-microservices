@@ -2,9 +2,13 @@ import { Link } from 'react-router';
 import { formatCardTime } from '@/shared/lib/dates';
 import { buttonClass } from '@/shared/ui/Button';
 import type { TicketEvent } from '../api/events';
+import { isBookable } from '../model/ended';
+import { EventStatusBadge } from './EventStatusBadge';
 import { PosterArt } from '@/shared/ui/PosterArt';
 
 export function FeaturedEvent({ event }: { event: TicketEvent }) {
+  const bookable = isBookable(event);
+
   return (
     <section
       aria-labelledby="featured-heading"
@@ -16,6 +20,7 @@ export function FeaturedEvent({ event }: { event: TicketEvent }) {
         <p className="text-xs font-semibold tracking-widest uppercase">
           Next up
         </p>
+        {!bookable && <EventStatusBadge event={event} />}
         <h2
           id="featured-heading"
           className="text-2xl font-extrabold break-words sm:text-4xl"
@@ -27,10 +32,12 @@ export function FeaturedEvent({ event }: { event: TicketEvent }) {
         </p>
         <Link
           to={`/events/${event.id}`}
-          aria-label={`Find tickets for ${event.name}`}
+          aria-label={
+            bookable ? `Find tickets for ${event.name}` : `View ${event.name}`
+          }
           className={buttonClass('inverse', 'mt-2')}
         >
-          Find tickets
+          {bookable ? 'Find tickets' : 'View event'}
         </Link>
       </div>
     </section>

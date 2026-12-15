@@ -53,15 +53,15 @@ func (uc *ReserveSeatUseCase) reserveOrFail(ctx context.Context, tx pgx.Tx, ev d
 		return domain.NewSeatReservationFailedEvent(ev.BookingID, ev.TicketedEventID, ev.SeatIDs, reason, now)
 	}
 
-	event, err := uc.repo.GetEvent(ctx, tx, ev.TicketedEventID)
+	event, err := uc.repo.GetEventForKeyShare(ctx, tx, ev.TicketedEventID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return refuse(domain.ReasonEventNotFound), nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if event.HasEnded(now) {
-		return refuse(domain.ReasonEventEnded), nil
+	if reason, refused := event.ReservationRefusal(now); refused {
+		return refuse(reason), nil
 	}
 
 	seats, err := uc.repo.LockSeatsForReservation(ctx, tx, ev.TicketedEventID, ev.SeatIDs)

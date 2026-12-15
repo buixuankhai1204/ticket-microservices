@@ -1,13 +1,14 @@
 use std::sync::Arc;
 
 use booking_service::adapter::messaging::kafka::consumer::{
-    ApplyDiscountHandler, CancelBookingHandler, HoldBookingHandler, RejectDiscountHandler,
-    SagaHandler,
+    ApplyDiscountHandler, CancelBookingHandler, EventCancelledHandler, HoldBookingHandler,
+    RejectDiscountHandler, SagaHandler,
 };
 use booking_service::adapter::repository::postgres::PostgresBookingRepository;
 use booking_service::platform::port::{BookingRepository, PgTransactor, Transactor};
 use booking_service::usecase::{
-    ApplyDiscountUseCase, CancelBookingUseCase, HoldBookingUseCase, RejectDiscountUseCase,
+    ApplyDiscountUseCase, CancelBookingUseCase, HoldBookingUseCase, RecordEventClosureUseCase,
+    RejectDiscountUseCase,
 };
 use pact_consumer::prelude::*;
 use sqlx::postgres::PgPoolOptions;
@@ -49,7 +50,11 @@ fn example_of<'a>(examples: &'a [Example], event_type: &str) -> &'a Example {
         .unwrap_or_else(|| panic!("the pact has no {event_type} interaction"))
 }
 
-fn handlers() -> (HoldBookingHandler, CancelBookingHandler) {
+fn handlers() -> (
+    HoldBookingHandler,
+    CancelBookingHandler,
+    EventCancelledHandler,
+) {
     let pool = PgPoolOptions::new()
         .connect_lazy("postgres://nobody@127.0.0.1:1/none")
         .unwrap();
@@ -65,7 +70,14 @@ fn handlers() -> (HoldBookingHandler, CancelBookingHandler) {
             "",
         ),
         CancelBookingHandler::new(
-            Arc::new(CancelBookingUseCase::new(transactor, repository)),
+            Arc::new(CancelBookingUseCase::new(
+                transactor.clone(),
+                repository.clone(),
+            )),
+            "",
+        ),
+        EventCancelledHandler::new(
+            Arc::new(RecordEventClosureUseCase::new(transactor, repository)),
             "",
         ),
     )
@@ -106,7 +118,8 @@ fn uuid(raw: &str) -> Uuid {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn seat_outcomes_from_the_event_service_are_understood_by_the_booking_consumers() {
+async fn seat_outcomes_and_event_cancellations_from_the_event_service_are_understood_by_the_booking_consumers(
+) {
     std::env::set_var("PACT_DO_NOT_TRACK", "true");
     let mut pact = PactBuilder::new_v4("booking-service", "event-service");
     pact.with_output_dir(PACT_DIR)
@@ -135,9 +148,22 @@ async fn seat_outcomes_from_the_event_service_are_understood_by_the_booking_cons
                 "failed_at": term!(TIMESTAMP_PATTERN, "2030-05-01T12:00:00Z")
             }));
             i
+        })
+        .message_interaction("an on-sale event was cancelled", |mut i| {
+            i.given("an event is on sale");
+            i.metadata("event_type", "EventCancelled");
+            i.metadata("event_id", EVENT_ID);
+            i.json_body(json_pattern!({
+                "event_id": term!(UUID_PATTERN, EVENT_ID),
+                "ticketed_event_id": term!(UUID_PATTERN, TICKETED_EVENT_ID),
+                "reason": like!("The venue is flooded"),
+                "cancelled_at": term!(TIMESTAMP_PATTERN, "2030-05-01T12:00:00Z")
+            }));
+            i
         });
     let examples = examples(&pact);
-    let (confirm, cancel) = handlers();
+    let (confirm, cancel, close) = handlers();
+    assert_eq!(close.group_id(), "booking-service-EventCancelled");
 
     let reserved = parse(&confirm, example_of(&examples, "SeatReserved"));
     let failed = parse(&cancel, example_of(&examples, "SeatReservationFailed"));
@@ -157,6 +183,15 @@ async fn seat_outcomes_from_the_event_service_are_understood_by_the_booking_cons
     assert_eq!(failed.seat_ids, [uuid(SEAT_ID)]);
     assert_eq!(failed.reason, "seat_unavailable");
     assert_eq!(failed.failed_at.to_rfc3339(), "2030-05-01T12:00:00+00:00");
+
+    let closed = parse(&close, example_of(&examples, "EventCancelled"));
+    assert_eq!(closed.event_id, uuid(EVENT_ID));
+    assert_eq!(closed.ticketed_event_id, uuid(TICKETED_EVENT_ID));
+    assert_eq!(closed.reason, "The venue is flooded");
+    assert_eq!(
+        closed.cancelled_at.to_rfc3339(),
+        "2030-05-01T12:00:00+00:00"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

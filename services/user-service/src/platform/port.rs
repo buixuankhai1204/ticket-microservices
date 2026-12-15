@@ -7,8 +7,9 @@ use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::domain::{
-    BillingInterval, DomainEvent, Membership, MembershipBooking, Pagination, Plan, RenewalAttempt,
-    StarRedemption, StarTransaction, Subscription, SubscriptionStatus, User, UserError,
+    BillingInterval, ClaimedEmail, DomainEvent, Membership, MembershipBooking, Pagination, Plan,
+    RenewalAttempt, RescheduleNotice, StarRedemption, StarTransaction, Subscription,
+    SubscriptionStatus, User, UserError,
 };
 
 #[async_trait]
@@ -341,6 +342,88 @@ pub trait MembershipRepository: Send + Sync {
     ) -> Result<(), UserError>;
 
     async fn write_outbox(&self, tx: &mut Tx, event: &DomainEvent) -> Result<(), UserError>;
+}
+
+#[cfg_attr(test, mockall::automock)]
+#[async_trait]
+pub trait EmailNotificationRepository: Send + Sync {
+    async fn bound_lock_wait(&self, tx: &mut Tx) -> Result<(), UserError>;
+
+    async fn lock_event(&self, tx: &mut Tx, ticketed_event_id: Uuid) -> Result<(), UserError>;
+
+    async fn withdraw_pending_for_event(
+        &self,
+        tx: &mut Tx,
+        ticketed_event_id: Uuid,
+    ) -> Result<u64, UserError>;
+
+    async fn withdraw_pending_for_user_event(
+        &self,
+        tx: &mut Tx,
+        ticketed_event_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<u64, UserError>;
+
+    async fn record_reschedule(
+        &self,
+        tx: &mut Tx,
+        ticketed_event_id: Uuid,
+        source_event_id: Uuid,
+        notice: &RescheduleNotice,
+    ) -> Result<(), UserError>;
+
+    async fn clear_reschedule(&self, tx: &mut Tx, ticketed_event_id: Uuid)
+        -> Result<(), UserError>;
+
+    async fn queue_latest_reschedule_for_holder(
+        &self,
+        tx: &mut Tx,
+        ticketed_event_id: Uuid,
+        user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<u64, UserError>;
+
+    async fn queue_for_confirmed_holders(
+        &self,
+        tx: &mut Tx,
+        ticketed_event_id: Uuid,
+        source_event_id: Uuid,
+        notice: &RescheduleNotice,
+        now: DateTime<Utc>,
+    ) -> Result<u64, UserError>;
+
+    async fn claim_due(
+        &self,
+        tx: &mut Tx,
+        max_attempts: i32,
+        batch: i64,
+        lease: Duration,
+    ) -> Result<Vec<ClaimedEmail>, UserError>;
+
+    async fn mark_sent(&self, tx: &mut Tx, id: Uuid, attempts: i32) -> Result<bool, UserError>;
+
+    async fn mark_skipped(&self, tx: &mut Tx, id: Uuid, attempts: i32) -> Result<bool, UserError>;
+
+    async fn reschedule(
+        &self,
+        tx: &mut Tx,
+        id: Uuid,
+        attempts: i32,
+        next_attempt_at: DateTime<Utc>,
+        last_error: &str,
+    ) -> Result<bool, UserError>;
+
+    async fn mark_failed(
+        &self,
+        tx: &mut Tx,
+        id: Uuid,
+        attempts: i32,
+        last_error: &str,
+    ) -> Result<bool, UserError>;
+
+    async fn count_overdue(&self, tx: &mut Tx, overdue_after: Duration) -> Result<i64, UserError>;
+
+    async fn count_failed(&self, tx: &mut Tx) -> Result<i64, UserError>;
 }
 
 #[cfg(test)]

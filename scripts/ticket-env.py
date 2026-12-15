@@ -230,12 +230,23 @@ def snapshot(source, files_dir):
     return dest
 
 
+def parse_settings(pairs):
+    settings = {}
+    for pair in pairs or []:
+        name, sep, value = pair.partition("=")
+        if not sep or name not in MANIFEST["settable_vars"]:
+            die(f"--set takes NAME=value with NAME from: {', '.join(MANIFEST['settable_vars'])}")
+        settings[name] = value
+    return settings
+
+
 def compose_config(state):
     checkout = state["checkout"]
     env = clean_env()
     env["COMPOSE_PROJECT_NAME"] = project(state["id"])
     env.update({f"{k}_HOST_PORT": str(p) for k, p in ports_for(state["slot"]).items()})
     env.update({var: state["admin_id"] for var in MANIFEST["admin_vars"]})
+    env.update(state.get("settings", {}))
     r = run(["docker", "compose", "--env-file", os.devnull, "-f", f"{checkout}/docker-compose.yml",
              "--project-directory", checkout, "config", "--format", "json"], capture_output=True, env=env)
     if r.returncode != 0:
@@ -608,6 +619,7 @@ def cmd_up(a):
                      "services": [], "extras": [], "gateway": True, "branch": None, "pushed": False}
         state["services"] = closure(state["services"] + parse_list(a.services))
         state["extras"] = sorted({*state["extras"], *(a.with_ or [])})
+        state["settings"] = {**state.get("settings", {}), **parse_settings(a.set_)}
         if a.gateway is not None:
             state["gateway"] = a.gateway
         state["checkout"] = str(checkout)
@@ -884,6 +896,8 @@ def parser():
     selection(command("plan", cmd_plan, "show what an environment would contain, start nothing", with_id=False), True)
     up = command("up", cmd_up, "create an environment, or bring it to this checkout's code")
     selection(up, False)
+    up.add_argument("--set", dest="set_", action="append", metavar="NAME=VALUE",
+                    help=f"keep this value in the environment; NAME from: {', '.join(MANIFEST['settable_vars'])}")
     up.add_argument("--fresh", action="store_true", help="delete its data first")
     up.add_argument("--checkout", help="worktree to build from (default: the current one)")
     command("add", cmd_add, "start more services").add_argument("services", nargs="+")

@@ -1,28 +1,16 @@
 import { z } from 'zod';
 import { parseAmount } from '@/shared/lib/amount';
+import { eventFields, requiredText } from '@/shared/lib/eventFields';
 import { SEAT_CURRENCY } from '@/shared/lib/seatCurrency';
 import { countSeats } from './seatCount';
 
 const EVENT_LIMITS = {
   seats: 200_000,
   bodyBytes: 1_048_576,
-  name: 200,
-  venue: 200,
-  description: 5_000,
   sectionName: 50,
 };
 
 const PRICE_HELP = 'Enter a price such as 25 or 25.50.';
-
-const withinLength = (max: number) => (value: string) =>
-  [...value].length <= max;
-
-const requiredText = (what: string, max: number) =>
-  z
-    .string()
-    .trim()
-    .min(1, `Enter ${what}.`)
-    .refine(withinLength(max), `Use at most ${max} characters.`);
 
 const count = z
   .string()
@@ -48,16 +36,7 @@ const exception = z.object({
 });
 
 const fields = z.object({
-  name: requiredText('a name', EVENT_LIMITS.name),
-  venue: requiredText('a venue', EVENT_LIMITS.venue),
-  description: z
-    .string()
-    .refine(
-      withinLength(EVENT_LIMITS.description),
-      `Use at most ${EVENT_LIMITS.description} characters.`,
-    ),
-  startsAt: z.string().min(1, 'Enter when it starts.'),
-  endsAt: z.string().min(1, 'Enter when it ends.'),
+  ...eventFields,
   sections: z.array(section).min(1, 'Add at least one section.'),
   exceptions: z.array(exception),
 });
@@ -71,6 +50,7 @@ function toRequest(values: Fields) {
     venue: values.venue,
     starts_at: new Date(values.startsAt).toISOString(),
     ends_at: new Date(values.endsAt).toISOString(),
+    status: 'draft' as const,
     layout: {
       sections: values.sections.map((each) => ({
         name: each.name,

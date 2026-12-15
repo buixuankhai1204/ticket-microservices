@@ -3,11 +3,11 @@ import { formatWeekdayTime } from '@/shared/lib/dates';
 import { buttonClass } from '@/shared/ui/Button';
 import { DateBlock } from '@/shared/ui/DateBlock';
 import type { TicketEvent } from '../api/events';
-import { hasEnded } from '../model/ended';
+import { isBookable } from '../model/ended';
 import { EventStatusBadge } from './EventStatusBadge';
 
 export function EventRow({ event }: { event: TicketEvent }) {
-  const ended = hasEnded(event);
+  const bookable = isBookable(event);
 
   return (
     <Link
@@ -27,11 +27,11 @@ export function EventRow({ event }: { event: TicketEvent }) {
       </span>
       <span
         className={buttonClass(
-          ended ? 'secondary' : 'primary',
+          bookable ? 'primary' : 'secondary',
           'w-full sm:w-auto',
         )}
       >
-        {ended ? 'View event' : 'Find tickets'}
+        {bookable ? 'Find tickets' : 'View event'}
       </span>
     </Link>
   );

@@ -202,6 +202,7 @@ sum by (topic) (kafka_topic_partition_current_offset{topic=~".+[.]dlq"}
 
 bookings_oversold_seats
 bookings_stuck_pending
+bookings_open_for_cancelled_events
 seat_reservations_stuck_held
 probe_success{job="kafka-connect-connectors"}
 up
@@ -390,9 +391,76 @@ cancelled them.
    `SELECT id, status, created_at, hold_expires_at FROM bookings WHERE (status='pending' AND created_at < now() - interval '120 seconds') OR (status='held' AND hold_expires_at < now())`.
 2. Is the reaper alive: `docker compose logs booking-service | grep -E 'reaper (started|tick)|cancelled stale'`.
 3. If the reaper is alive and the rows stay pending, the cancel path is failing too: look for
-   `ERROR` lines from it.
+   `ERROR` lines from it. For `booking reaper phase error` lines, follow *Repeating booking reaper
+   errors* below.
 4. Either way, bisect one booking through the saga (section 5) to find the hop that never
    happened.
+
+### Bookings of cancelled events not draining (page)
+
+`bookings_open_for_cancelled_events` has been above zero for the whole last 15 minutes and has not
+dropped over them. Bookings of a closed event are still pending, held or confirmed. The reaper
+cancels at least 40 of them a minute (A7), so a flat gauge means it is stopped, failing, or not
+reaching closed events. A gauge that is falling, however slowly, does not page.
+
+1. Count them, the same query as the gauge, and see which events are closed:
+   `SELECT count(*) FROM bookings JOIN event_closures USING (event_id) WHERE status IN ('pending', 'held', 'confirmed')`
+   and `SELECT event_id, reason, closed_at FROM event_closures ORDER BY closed_at DESC LIMIT 5`.
+2. Is the reaper alive: `docker compose logs booking-service | grep 'booking reaper'`.
+   `booking reaper started` is logged once at startup. A `booking reaper phase error` line names
+   the phase (`stale` or `closed`), the error class (`transaction`, `claim`, `stuck booking`,
+   `claimed row`, `unreadable booking` or `quarantine`), the booking id when one is known, and the
+   error. Each tick's `booking reaper tick` line counts the cancelled and the quarantined bookings. The counter
+   `booking_reaper_errors_total{phase,error_class}` counts the same failures.
+3. If `booking reaper phase error` lines repeat, follow *Repeating booking reaper errors* below.
+4. Pending bookings that are quarantined are skipped by every later tick, so one row that cannot be cancelled or
+   read cannot hold back the drain. The reaper quarantines a booking when Postgres reports an error
+   code outside the transient set, or the row cannot be decoded. The transient set is `40001`,
+   `40P01`, `55P03`, `55006`, `53300`, `57014`, `57P01`, `57P02`, `57P03` and every `08` code.
+   Those, and a failure with no database code, are retried on the next tick and are not
+   quarantined. A server-wide fault with another code, such as `53200` (out of memory), quarantines
+   the pending rows it hits, so clear their flags once the server is healthy. Only a
+   pending booking is quarantined: a held or confirmed booking whose cancel or expiry fails stays on
+   the normal expiry path. A quarantined pending booking keeps holding its owner's seat quota and
+   keeps `bookings_stuck_pending` firing until an operator repairs it and clears the flag (the step
+   below). The flag applies only to pending rows: the reaper expires and cancels held and confirmed
+   rows whatever the flag says, so a flag left by an older binary cannot stall a hold. After a
+   lost commit, the reaper reads the booking again and counts it as reaped if the cancel landed. A
+   pending booking that gets a late `SeatReserved` while quarantined is cancelled with reason
+   `booking_quarantined`, so event-service releases the seat. List them:
+   `docker compose exec -T postgres-booking psql -U booking_service -d booking_service -c "SELECT id, event_id, status, reap_quarantined_at FROM bookings WHERE reap_quarantined_at IS NOT NULL ORDER BY reap_quarantined_at"`.
+   Find the cause in the `booking reaper phase error` lines for that `booking_id`, and repair it
+   (a trigger, a bad row, a lock). Then clear the flag so the reaper takes the booking again:
+   `UPDATE bookings SET reap_quarantined_at = NULL WHERE id = '<id>'`. A row that still fails is
+   quarantined again on the next tick, with a new error line.
+5. If the reaper runs but the count stays flat, a transaction may be holding the rows:
+   `docker compose exec -T postgres-booking psql -U booking_service -d booking_service -c "SELECT pid, now()-query_start AS age, state, wait_event_type, left(query,80) FROM pg_stat_activity WHERE datname=current_database() ORDER BY age DESC LIMIT 10"`.
+   Look for an `idle in transaction` session or a long `UPDATE` on `bookings`.
+6. If the closure itself has not reached booking-service, no booking is claimed yet: check the lag
+   of `booking-service-EventCancelled` and `event.events.dlq` (section 6, "Consumer lag not draining").
+
+### Repeating booking reaper errors (page)
+
+`booking_reaper_errors_total` has kept rising for 10 minutes in one phase. The `stale` phase times
+out pending bookings and expires seat holds. The `closed` phase cancels the bookings of cancelled
+events. The reaper cannot cancel or load a booking, or cannot open or claim in that phase, and it
+retries on every tick. A held or confirmed booking is never quarantined, so one that keeps failing
+takes one claim slot each time. In the `stale` phase, 80 expired holds that keep failing fill its
+share of the 100 claims per tick: healthy expired holds behind them then get only the claims the
+`closed` phase leaves unused, and from 100 failing holds they never expire. Failing rows in the
+`closed` phase can hold back the drain in the same way. A pending booking with a permanent database error is
+quarantined instead (step 4 of the drain playbook above). Operator action is needed.
+
+1. Read the errors: `docker compose logs booking-service | grep 'booking reaper phase error'`.
+2. For `stuck booking`, `claimed row` and `unreadable booking` lines, take the `booking_id` and
+   repair the cause on that row (a bad value, a trigger, a lock). The next tick takes a held or
+   confirmed booking again. A quarantined pending booking also needs its flag cleared. Do not set
+   the status by hand: that publishes no `BookingCancelled`, so the seats stay held.
+3. In the `stale` phase, list the holds that are waiting:
+   `SELECT id, event_id, hold_expires_at FROM bookings WHERE status = 'held' AND hold_expires_at < now() ORDER BY hold_expires_at`.
+4. `transaction` and `claim` lines without a `booking_id` point at the database itself: check
+   `booking-service` readiness and Postgres.
+5. Confirm the counter stops rising. The alert resolves after 5 minutes without a new error.
 
 ### Seat holds stuck (page)
 
@@ -481,9 +549,13 @@ What is accurate to say:
 
 - Every service exposes the same RED metrics with identical names and labels, scraped by
   Prometheus and shown on one provisioned Grafana dashboard.
-- There are nine alert rules. Three of them watch business invariants (no seat sold twice, no
-  booking stuck pending, no seat hold stuck), not just CPU or errors. Four watch the asynchronous path that HTTP
-  metrics cannot see: new dead letters, consumer lag, connector health and pool saturation.
+- There are eleven alert rules, in five groups. Four watch business invariants (no seat sold
+  twice, no booking stuck pending, no seat hold stuck, no booking of a cancelled event left open),
+  not just CPU or errors. Three watch the asynchronous path that HTTP metrics cannot see (new dead
+  letters, consumer lag, Debezium connector health). Two watch the HTTP routes (5xx and p95
+  latency on the booking and login routes). One watches database pool saturation. One watches the
+  booking reaper's errors that keep coming back, a booking that it cannot
+  cancel or load.
 - Every request has an id from the gateway through each service's JSON access log, and every
   consumed message is logged with its `event_id` and `aggregate_id`.
 - Delivery is at-least-once with an idempotent consumer, so a failure shows up as a retry, a

@@ -7,10 +7,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Four services exist besides `product-service`: `user-service` (Rust/axum — register, login, profile, list; publishes
 `UserCreated` + `UserLoggedIn` through the outbox; consumes `booking.events` in group `user-service-booking-events` to
 earn and revoke membership stars and to decide star redemptions, answering `StarsRedeemed` / `StarRedemptionRejected` on
-`membership.events` through the outbox), `event-service` (Go — events + seat reads,
+`membership.events` through the outbox; consumes `event.events` in group `user-service-event-events` to queue an email to
+each ticket holder of a rescheduled event and withdraw pending ones on a newer reschedule or a cancel; sends queued `email_notifications` through a `Mailer` port from a dispatcher loop
+that claims up to `EMAIL_DISPATCH_BATCH` (20) due emails every `EMAIL_DISPATCH_INTERVAL` (30 s) under an
+`EMAIL_CLAIM_LEASE_SECS` (600) lease, sends each outside any transaction, retries transient failures with backoff and
+gives up after 10 attempts; with no SMTP configured the log-only mailer logs the id and kind and marks the email
+`skipped`, and an address or body is never logged or stored in `last_error`), `event-service` (Go — events + seat reads,
 paginated; reserves seats for the saga), `booking-service` (Rust/axum — creates a pending
 booking, then holds or cancels it from `SeatReserved` / `SeatReservationFailed`, lets the owner
-confirm a held one within 10 minutes, reaps stale pending ones and expired holds, lets the owner cancel, and caps one user at 10 seats per event), and `analytics-service` (Go — consumes `user.events` into read models). Each has
+confirm a held one within 10 minutes, reaps stale pending ones and expired holds, lets the owner cancel, caps one user at 10 seats per event, and lets the admins in `BOOKING_ADMIN_USER_IDS` list and read any booking and summarise an event's bookings), and `analytics-service` (Go — consumes `user.events` into read models). Each has
 its own `go.mod` / `Cargo.toml` — build/lint per service (`go build ./...` + `go vet` +
 `gofmt` for Go; `cargo build` + `cargo clippy -- -D warnings` + `cargo fmt` for Rust). Every
 lock file (`go.sum`, `Cargo.lock`, `package-lock.json`) is committed, and images build with
@@ -41,8 +46,8 @@ Planned services, each expected to be its own deployable unit reachable at
 | Service | Port | Routes | Auth / limits |
 |---|---|---|---|
 | `user-service` | 8081 | `/api/v1/auth` (60 req/min), `/api/v1/users` (100 req/min), `/api/v1/membership` (100 req/min) | `/api/v1/users` and `/api/v1/membership` require JWT (`exp` claim verified); a user reads only their own record, the list and other records need `USER_ADMIN_USER_IDS`; membership reads are always the caller's own |
-| `event-service` | 8082 | `/api/v1/events` — `GET` public (1000 req/min), `POST` JWT (60 req/min); creating events also gated in-service by `EVENT_ADMIN_USER_IDS` | JWT (`exp` claim verified) on writes, signature re-checked in-service |
-| `booking-service` | 8083 | `/api/v1/bookings` (300 req/min) | JWT (`exp` claim verified) |
+| `event-service` | 8082 | `/api/v1/events` — `GET` public (1000 req/min), `POST` JWT (60 req/min); `/api/v1/admin/events` JWT (300 req/min); creating events and every admin route also gated in-service by `EVENT_ADMIN_USER_IDS` | JWT (`exp` claim verified) on writes and admin routes, signature re-checked in-service |
+| `booking-service` | 8083 | `/api/v1/bookings` (300 req/min), `/api/v1/admin/bookings` (600 req/min) | JWT (`exp` claim verified); the admin routes are also gated in-service by `BOOKING_ADMIN_USER_IDS` |
 | `analytics-service` | 8084 | `/api/v1/analytics` (60 req/min) | JWT (`exp` claim verified), signature re-checked in-service; admins only (`ANALYTICS_ADMIN_USER_IDS`) |
 | `product-service` | 8086 | `/api/v1/products` — `GET` public (600 req/min), `POST`/`PUT` JWT (60 req/min), `GET .../events/{id}/inventory` JWT (60 req/min); admin writes and that list also gated in-service by `PRODUCT_ADMIN_USER_IDS`; `/api/v1/product-orders` (300 req/min) | JWT (`exp` claim verified) on writes, the inventory list and all orders |
 | `web` | 8080 | `/` (1200 req/min) — the static web app | none |
@@ -223,18 +228,22 @@ running stack. What is implemented today:
   labels on every stack (Go: `prometheus/client_golang`; Rust: `metrics` +
   `metrics-exporter-prometheus`, with a hand-rolled middleware rather than `axum-prometheus`;
   Node: the Prometheus client) —
-  plus `db_pool_*` gauges and the invariant gauges `bookings_oversold_seats` and
-  `bookings_stuck_pending` (`booking-service`) and `seat_reservations_stuck_held`
-  (`event-service`).
+  plus `db_pool_*` gauges and the invariant gauges `bookings_oversold_seats`,
+  `bookings_stuck_pending` and `bookings_open_for_cancelled_events` (`booking-service`),
+  `seat_reservations_stuck_held` (`event-service`), and `email_notifications_overdue` (pending more
+  than 15 minutes past due) and `email_notifications_failed` (`user-service`, dashboard panels, no
+  alert).
 - **`kafka-exporter` and `blackbox-exporter`** report consumer-group lag, DLQ offsets and each
-  Debezium connector's status. Prometheus + Grafana OSS run in the dev `docker-compose.yml`
-  (config under `monitoring/`) with the provisioned "Service RED Metrics" dashboard and nine
-  Grafana alert rules (`monitoring/grafana/provisioning/alerting/`: 5xx and p95 on the booking
-  and login routes, DB pool saturation, new dead letters, consumer lag, oversold seats, stuck pending
-  bookings, stuck seat holds, Debezium connector down). Kong doesn't front either; they're reached directly on
-  their own host ports (`${PROMETHEUS_HOST_PORT:-9090}`, `${GRAFANA_HOST_PORT:-3000}`). Compose
-  publishes every port on `127.0.0.1` (`HOST_BIND_IP`, and `KONG_PROXY_BIND_IP` for the proxy)
-  and does not publish the Kong admin API; keep both rules for any new service.
+  Debezium connector's status. Prometheus + Grafana OSS run in the dev `docker-compose.yml` (config
+  under `monitoring/`) with the provisioned "Service RED Metrics" dashboard and eleven Grafana alert
+  rules (`monitoring/grafana/provisioning/alerting/`: 5xx and p95 on the booking and login routes,
+  DB pool saturation, new dead letters, consumer lag, oversold seats, stuck pending bookings, stuck
+  seat holds, open bookings of cancelled events not draining, repeating booking reaper errors,
+  Debezium connector down). Kong doesn't
+  front either; they're reached directly on their own host ports (`${PROMETHEUS_HOST_PORT:-9090}`,
+  `${GRAFANA_HOST_PORT:-3000}`). Compose publishes every port on `127.0.0.1` (`HOST_BIND_IP`, and
+  `KONG_PROXY_BIND_IP` for the proxy) and does not publish the Kong admin API; keep both rules for
+  any new service.
 
 **Not implemented — do not describe these as done:**
 
@@ -379,6 +388,20 @@ nothing. The user-service consumer's one group handles four `booking.events` typ
 partition holds. booking-service consumes the two answers in groups `booking-service-StarsRedeemed` and
 `booking-service-StarRedemptionRejected` (`KAFKA_MEMBERSHIP_EVENTS_TOPIC`) and applies or rejects the discount.
 
+The event-reschedule emails (`docs/sagas/event-reschedule-emails.md`): `user-service` consumes `EventRescheduled` and
+`EventCancelled` from `event.events` (`KAFKA_EVENT_EVENTS_TOPIC`, one group, `user-service-event-events`) and queues or
+withdraws rows in `email_notifications`; it shares a per-event advisory lock with earning and revoking stars.
+event-service publishes `EventRescheduled` when an edit moves the dates of an on-sale or paused event; replaying a
+dead-lettered reschedule is not ordered against later ones.
+
+The event-cancellation saga (`docs/sagas/event-cancellation.md`): an event is `draft`, `on_sale`, `paused` or
+`cancelled`; only `on_sale` takes reservations, and every status change is recorded in `event_changes` in its
+transaction. An admin cancels an on-sale or paused event that has not ended with a reason (1 to 500 characters), for
+good; `event-service` writes `EventCancelled` (`aggregate_type = "event"`, key `ticketed_event_id`, topic
+`event.events`) in that transaction. `booking-service` (group `booking-service-EventCancelled`) records the closure,
+refuses new bookings and confirmations for the event, and its reaper cancels the open bookings one per transaction with
+reason `event_cancelled`.
+
 The seat-reservation saga (`docs/sagas/seat-reservation.md`): `booking-service` publishes
 `BookingRequested` → `event-service` reserves the seat and publishes
 `SeatReserved`/`SeatReservationFailed` → `booking-service` holds the booking for 10 minutes or
@@ -417,7 +440,9 @@ web/src/
   `web/nginx.conf.template`; a script from another origin or an inline script is blocked.
 - **Admin screens:** tokens carry no role, so the app shows `/admin` to the ids in
   `WEB_ADMIN_USER_IDS`, served at runtime as `/config.json` (the dev server reads the same
-  variable). The services stay the authority; every admin screen handles 403.
+  variable). The services stay the authority, each with its own list (`EVENT_ADMIN_USER_IDS`,
+  `BOOKING_ADMIN_USER_IDS`, `PRODUCT_ADMIN_USER_IDS`, `USER_ADMIN_USER_IDS`,
+  `ANALYTICS_ADMIN_USER_IDS`); every admin screen handles 403.
 - **Keep `web-routes` matching on the path only.** Kong ranks a route with more match rules
   above a longer path, so adding `methods` to it would take requests from the API routes that
   match on the path alone.

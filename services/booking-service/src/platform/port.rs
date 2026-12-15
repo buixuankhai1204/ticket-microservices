@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::domain::{Booking, BookingError, DomainEvent, Pagination};
+use crate::domain::{Booking, BookingError, BookingFilter, BookingTally, DomainEvent, Pagination};
 
 #[async_trait]
 pub trait TxBackend: Send {
@@ -109,11 +109,13 @@ pub trait BookingRepository: Send + Sync {
         &self,
         tx: &mut Tx,
         older_than_secs: i64,
+        excluded: &[Uuid],
     ) -> Result<Option<Booking>, BookingError>;
     async fn claim_oldest_expired_hold(
         &self,
         tx: &mut Tx,
         now: DateTime<Utc>,
+        excluded: &[Uuid],
     ) -> Result<Option<Booking>, BookingError>;
     async fn count_oversold_seats(&self, tx: &mut Tx) -> Result<i64, BookingError>;
     async fn count_stuck(
@@ -131,8 +133,44 @@ pub trait BookingRepository: Send + Sync {
     async fn create(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError>;
     async fn update_status(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError>;
     async fn update_pricing(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError>;
+    async fn update_admin_cancel(&self, tx: &mut Tx, booking: &Booking)
+        -> Result<(), BookingError>;
+    async fn update_check_in(&self, tx: &mut Tx, booking: &Booking) -> Result<(), BookingError>;
     async fn mark_processed(&self, tx: &mut Tx, event_id: Uuid) -> Result<bool, BookingError>;
     async fn write_outbox(&self, tx: &mut Tx, event: &DomainEvent) -> Result<(), BookingError>;
+    async fn find_by_id(&self, tx: &mut Tx, id: Uuid) -> Result<Booking, BookingError>;
+    async fn list_filtered(
+        &self,
+        tx: &mut Tx,
+        filter: BookingFilter,
+        pagination: Pagination,
+    ) -> Result<(Vec<Booking>, i64), BookingError>;
+    async fn tally_for_event(
+        &self,
+        tx: &mut Tx,
+        event_id: Uuid,
+    ) -> Result<Vec<BookingTally>, BookingError>;
+    async fn record_event_closure(
+        &self,
+        tx: &mut Tx,
+        event_id: Uuid,
+        reason: &str,
+        closed_at: DateTime<Utc>,
+    ) -> Result<(), BookingError>;
+    async fn lock_event_closures_shared(
+        &self,
+        tx: &mut Tx,
+        event_id: Uuid,
+    ) -> Result<(), BookingError>;
+    async fn is_event_closed(&self, tx: &mut Tx, event_id: Uuid) -> Result<bool, BookingError>;
+    async fn claim_open_booking_of_closed_event(
+        &self,
+        tx: &mut Tx,
+        excluded: &[Uuid],
+    ) -> Result<Option<Booking>, BookingError>;
+    async fn quarantine_booking(&self, tx: &mut Tx, booking_id: Uuid)
+        -> Result<bool, BookingError>;
+    async fn count_open_bookings_of_closed_events(&self, tx: &mut Tx) -> Result<i64, BookingError>;
 }
 
 #[cfg(test)]

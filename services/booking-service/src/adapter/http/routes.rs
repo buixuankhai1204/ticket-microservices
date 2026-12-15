@@ -4,8 +4,9 @@ use axum::routing::{get, post};
 use axum::Router;
 
 use super::handlers::{
-    cancel_own_booking, confirm_booking, create_booking, get_booking, healthz, list_bookings,
-    readyz, request_discount, withdraw_discount, AppState,
+    admin_booking_summary, admin_cancel_booking, admin_get_booking, admin_list_bookings,
+    cancel_own_booking, check_in_booking, confirm_booking, create_booking, get_booking, healthz,
+    list_bookings, readyz, request_discount, withdraw_discount, AppState,
 };
 
 pub fn build_router(state: Arc<AppState>) -> Router {
@@ -19,6 +20,17 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/api/v1/bookings/{id}/discount",
             post(request_discount).delete(withdraw_discount),
+        )
+        .route("/api/v1/admin/bookings", get(admin_list_bookings))
+        .route("/api/v1/admin/bookings/summary", get(admin_booking_summary))
+        .route("/api/v1/admin/bookings/{id}", get(admin_get_booking))
+        .route(
+            "/api/v1/admin/bookings/{id}/cancel",
+            post(admin_cancel_booking),
+        )
+        .route(
+            "/api/v1/admin/bookings/{id}/check-in",
+            post(check_in_booking),
         )
         .with_state(state)
 }

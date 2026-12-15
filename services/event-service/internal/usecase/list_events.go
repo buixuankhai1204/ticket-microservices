@@ -19,6 +19,8 @@ func NewListEventsUseCase(db port.Transactor, repo port.Repository) *ListEventsU
 }
 
 func (uc *ListEventsUseCase) Execute(ctx context.Context, f domain.EventFilter, p domain.Pagination) ([]domain.Event, int, error) {
+	f.Statuses = domain.PubliclyListedStatuses()
+
 	tx, err := uc.db.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, 0, &domain.RepositoryError{Err: err}

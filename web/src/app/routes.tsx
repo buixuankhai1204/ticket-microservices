@@ -48,8 +48,8 @@ const pages: RouteObject[] = [
           {
             index: true,
             lazy: async () => ({
-              Component: (await import('./pages/admin/AdminHomePage'))
-                .AdminHomePage,
+              Component: (await import('./pages/admin/OverviewPage'))
+                .OverviewPage,
             }),
           },
           {
@@ -94,10 +94,37 @@ const pages: RouteObject[] = [
             }),
           },
           {
+            path: 'events',
+            lazy: async () => ({
+              Component: (await import('./pages/admin/EventsPage')).EventsPage,
+            }),
+          },
+          {
+            path: 'check-in',
+            lazy: async () => ({
+              Component: (await import('./pages/admin/CheckInPage'))
+                .CheckInPage,
+            }),
+          },
+          {
             path: 'events/new',
             lazy: async () => ({
               Component: (await import('./pages/admin/CreateEventPage'))
                 .CreateEventPage,
+            }),
+          },
+          {
+            path: 'events/:eventId',
+            lazy: async () => ({
+              Component: (await import('./pages/admin/EventDetailPage'))
+                .EventDetailPage,
+            }),
+          },
+          {
+            path: 'bookings',
+            lazy: async () => ({
+              Component: (await import('./pages/admin/BookingsPage'))
+                .BookingsPage,
             }),
           },
         ],

@@ -22,7 +22,7 @@ npm --prefix "$root/web" ci --no-audit --no-fund
 
 trap cleanup EXIT
 
-up=(up "$env_id" --checkout "$root" --services web,product)
+up=(up "$env_id" --checkout "$root" --services web,product --set BOOKING_REAPER_INTERVAL=2)
 [[ -n "${E2E_ENV:-}" ]] || up+=(--fresh)
 ticket_env "${up[@]}"
 exports="$(ticket_env env "$env_id")"

@@ -13,6 +13,9 @@ const (
 	ReasonEventNotFound   = "event_not_found"
 	ReasonEventEnded      = "event_ended"
 	ReasonUserCancelled   = "user_cancelled"
+	ReasonSalesPaused     = "sales_paused"
+	ReasonEventCancelled  = "event_cancelled"
+	ReasonAdminCancelled  = "admin_cancelled"
 )
 
 type OutboxEvent interface {
@@ -110,3 +113,55 @@ func (e SeatReservationFailedEvent) EventID() uuid.UUID     { return e.ID }
 func (e SeatReservationFailedEvent) AggregateID() uuid.UUID { return e.BookingID }
 func (e SeatReservationFailedEvent) EventType() string      { return "SeatReservationFailed" }
 func (e SeatReservationFailedEvent) AggregateType() string  { return "seat_reservation" }
+
+type EventCancelledEvent struct {
+	ID              uuid.UUID `json:"event_id"`
+	TicketedEventID uuid.UUID `json:"ticketed_event_id"`
+	Reason          string    `json:"reason"`
+	CancelledAt     time.Time `json:"cancelled_at"`
+}
+
+func NewEventCancelledEvent(ticketedEventID uuid.UUID, reason string, cancelledAt time.Time) EventCancelledEvent {
+	return EventCancelledEvent{
+		ID:              uuid.New(),
+		TicketedEventID: ticketedEventID,
+		Reason:          reason,
+		CancelledAt:     cancelledAt,
+	}
+}
+
+func (e EventCancelledEvent) EventID() uuid.UUID     { return e.ID }
+func (e EventCancelledEvent) AggregateID() uuid.UUID { return e.TicketedEventID }
+func (e EventCancelledEvent) EventType() string      { return "EventCancelled" }
+func (e EventCancelledEvent) AggregateType() string  { return "event" }
+
+type EventRescheduledEvent struct {
+	ID              uuid.UUID `json:"event_id"`
+	TicketedEventID uuid.UUID `json:"ticketed_event_id"`
+	Name            string    `json:"name"`
+	Venue           string    `json:"venue"`
+	OldStartsAt     time.Time `json:"old_starts_at"`
+	OldEndsAt       time.Time `json:"old_ends_at"`
+	NewStartsAt     time.Time `json:"new_starts_at"`
+	NewEndsAt       time.Time `json:"new_ends_at"`
+	RescheduledAt   time.Time `json:"rescheduled_at"`
+}
+
+func NewEventRescheduledEvent(rescheduled Event, oldStartsAt, oldEndsAt, rescheduledAt time.Time) EventRescheduledEvent {
+	return EventRescheduledEvent{
+		ID:              uuid.New(),
+		TicketedEventID: rescheduled.ID,
+		Name:            rescheduled.Name,
+		Venue:           rescheduled.Venue,
+		OldStartsAt:     oldStartsAt.UTC(),
+		OldEndsAt:       oldEndsAt.UTC(),
+		NewStartsAt:     rescheduled.StartsAt.UTC(),
+		NewEndsAt:       rescheduled.EndsAt.UTC(),
+		RescheduledAt:   rescheduledAt.UTC(),
+	}
+}
+
+func (e EventRescheduledEvent) EventID() uuid.UUID     { return e.ID }
+func (e EventRescheduledEvent) AggregateID() uuid.UUID { return e.TicketedEventID }
+func (e EventRescheduledEvent) EventType() string      { return "EventRescheduled" }
+func (e EventRescheduledEvent) AggregateType() string  { return "event" }

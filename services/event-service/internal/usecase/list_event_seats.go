@@ -26,6 +26,10 @@ func (uc *ListEventSeatsUseCase) Execute(ctx context.Context, eventID uuid.UUID,
 	}
 	defer tx.Rollback(ctx)
 
+	if _, err := publiclyVisibleEvent(ctx, uc.repo, tx, eventID); err != nil {
+		return nil, 0, err
+	}
+
 	seats, total, err := uc.repo.ListSeatsForEvent(ctx, tx, eventID, f, p)
 	if err != nil {
 		return nil, 0, err

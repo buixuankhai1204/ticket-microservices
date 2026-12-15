@@ -1,0 +1,1000 @@
+openapi: 3.0.3
+info:
+  title: event-service API
+  description: >
+    Events and seat maps for the ticket booking platform, reached through the
+    Kong API Gateway. Implemented in Go under `services/event-service`.
+
+    Kong routes and rate limits (per client IP): `GET` under `/api/v1/events` is
+    public, 1000 requests/minute; `POST /api/v1/events` needs a JWT, 60
+    requests/minute; everything under `/api/v1/admin/events` needs a JWT, 300
+    requests/minute. Kong verifies the `exp` claim. For event creation and every
+    admin route the service also verifies the signature and issuer and requires
+    the token's `sub` to be listed in `EVENT_ADMIN_USER_IDS`.
+  version: "1.0.0"
+servers:
+  - url: http://localhost:8000
+    description: Kong API Gateway (local docker-compose)
+
+tags:
+  - name: events
+    description: Event and seat reads, and event creation, under `/api/v1/events`.
+  - name: admin-events
+    description: The admin console's event routes, under `/api/v1/admin/events`.
+
+paths:
+  /api/v1/events:
+    get:
+      tags: [events]
+      summary: List events
+      description: >
+        Events that are on sale or paused, newest first. Drafts and cancelled
+        events are never listed. Rate limit: 1000 req/min.
+      operationId: listEvents
+      parameters:
+        - name: upcoming
+          in: query
+          description: Only events that have not ended. Any value other than `true` is ignored.
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: A page of events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedEventsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [events]
+      summary: Create an event with its seat map
+      description: >
+        Creates the event, expands the layout into seats and records a `created`
+        history entry. `status` is `draft` or `on_sale` (the default); a draft
+        is hidden from every public read. Rate limit: 60 req/min.
+      operationId: createEvent
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEventRequest'
+      responses:
+        '201':
+          description: Event created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateEventResponse'
+        '400':
+          description: >
+            Malformed body, invalid event or over-long text, `status` other than
+            `draft` or `on_sale`, invalid or too-large layout, or no seats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          description: The request body is larger than 1 MiB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/events/{eventID}:
+    parameters:
+      - $ref: '#/components/parameters/EventID'
+    get:
+      tags: [events]
+      summary: Get one event
+      description: >
+        A draft is not found; a cancelled event is returned with its
+        `cancel_reason`. Rate limit: 1000 req/min.
+      operationId: getEvent
+      responses:
+        '200':
+          description: Event found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/events/{eventID}/seats:
+    parameters:
+      - $ref: '#/components/parameters/EventID'
+    get:
+      tags: [events]
+      summary: List an event's seats
+      description: >
+        Ordered by section, row and number. Ids that are not seats of this event
+        are left out. Rate limit: 1000 req/min.
+      operationId: listEventSeats
+      parameters:
+        - name: section
+          in: query
+          description: Only seats of the section with exactly this name.
+          schema:
+            type: string
+        - name: ids
+          in: query
+          description: Only these seats, comma-separated UUIDs, at most 100 distinct.
+          style: form
+          explode: false
+          schema:
+            type: array
+            maxItems: 100
+            items:
+              type: string
+              format: uuid
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: A page of seats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSeatsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/events/{eventID}/sections:
+    parameters:
+      - $ref: '#/components/parameters/EventID'
+    get:
+      tags: [events]
+      summary: List an event's sections
+      description: One row per section, ordered by name. Rate limit 1000 req/min.
+      operationId: listEventSections
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: A page of sections
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSectionsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/events:
+    get:
+      tags: [admin-events]
+      summary: List events for admins
+      description: >
+        Events in every status, newest first, each with its seat counts. Rate
+        limit: 300 req/min.
+      operationId: adminListEvents
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          description: Only these statuses. Repeat the parameter for several.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/EventStatus'
+        - name: q
+          in: query
+          description: The name contains this text, in any case.
+          schema:
+            type: string
+            maxLength: 100
+        - name: when
+          in: query
+          description: "`upcoming`: not ended yet. `past`: ended."
+          schema:
+            type: string
+            enum: [upcoming, past]
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: A page of events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAdminEventsResponse'
+        '400':
+          description: Unknown `status` or `when`, `q` too long, or invalid `limit`/`offset`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/events/{eventID}:
+    parameters:
+      - $ref: '#/components/parameters/EventID'
+    get:
+      tags: [admin-events]
+      summary: Get one event for admins
+      description: Any status, drafts included. Rate limit 300 req/min.
+      operationId: adminGetEvent
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Event found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEventResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags: [admin-events]
+      summary: Edit an event's details
+      description: >
+        Replaces the name, description, venue and dates of an event that is not
+        cancelled and has not ended. `ends_at` must be after now and after
+        `starts_at`. Each save is recorded in the history. Rate limit: 300
+        req/min.
+      operationId: adminUpdateEvent
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEventRequest'
+      responses:
+        '200':
+          description: The event after the edit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdatedEventResponse'
+        '400':
+          description: >
+            `eventID` is not a UUID, a body that is not one JSON object or is
+            over 1 MiB, or invalid details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/events/{eventID}/summary:
+    parameters:
+      - $ref: '#/components/parameters/EventID'
+    get:
+      tags: [admin-events]
+      summary: Summarise an event's seats
+      description: >
+        Seat counts by status and the face value of booked seats, per section
+        (ordered by name) and in total. Rate limit: 300 req/min.
+      operationId: adminGetEventSummary
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventSummaryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/events/{eventID}/history:
+    parameters:
+      - $ref: '#/components/parameters/EventID'
+    get:
+      tags: [admin-events]
+      summary: List an event's history
+      description: The event's changes, newest first. Rate limit 300 req/min.
+      operationId: adminListEventHistory
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: A page of changes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedEventChangesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/events/{eventID}/publish:
+    parameters:
+      - $ref: '#/components/parameters/EventID'
+    post:
+      tags: [admin-events]
+      summary: Publish a draft event
+      description: Moves a draft that has not ended on sale. Rate limit 300 req/min.
+      operationId: adminPublishEvent
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The event is on sale
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishedEventResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/events/{eventID}/pause:
+    parameters:
+      - $ref: '#/components/parameters/EventID'
+    post:
+      tags: [admin-events]
+      summary: Pause sales for an event
+      description: >
+        Moves an on-sale event that has not ended to `paused`. Rate limit: 300
+        req/min.
+      operationId: adminPauseEvent
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The new status (`paused`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventStatusResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/events/{eventID}/resume:
+    parameters:
+      - $ref: '#/components/parameters/EventID'
+    post:
+      tags: [admin-events]
+      summary: Resume sales for an event
+      description: >
+        Moves a paused event that has not ended back on sale. Rate limit: 300
+        req/min.
+      operationId: adminResumeEvent
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The new status (`on_sale`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventStatusResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/events/{eventID}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/EventID'
+    post:
+      tags: [admin-events]
+      summary: Cancel an event
+      description: >
+        Cancels an on-sale or paused event that has not ended, for good. The
+        reason is shown on the public event page. Publishes `EventCancelled`,
+        which cancels the event's bookings. Rate limit: 300 req/min.
+      operationId: adminCancelEvent
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelEventRequest'
+      responses:
+        '200':
+          description: The new status (`cancelled`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventStatusResponse'
+        '400':
+          description: >
+            `eventID` is not a UUID, a body that is not one JSON object or is
+            over 8 KiB, or a reason that is empty or longer than 500 characters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    EventID:
+      name: eventID
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Limit:
+      name: limit
+      in: query
+      description: Page size. Values above 100 are clamped to 100.
+      schema:
+        type: integer
+        minimum: 1
+        default: 20
+    Offset:
+      name: offset
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+
+  responses:
+    BadRequest:
+      description: A path or query value is invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: >
+        Missing or invalid JWT. The service answers `{"error": "..."}`; the
+        gateway, which rejects some such requests first, has its own JSON body.
+      content:
+        application/json:
+          schema:
+            type: object
+    Forbidden:
+      description: The caller is not listed in `EVENT_ADMIN_USER_IDS`
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: No such event (on public reads, also when the event is a draft)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: The event's status, or its having ended, does not allow this action
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    RateLimited:
+      description: Rate limit exceeded
+    InternalError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    EventStatus:
+      type: string
+      enum: [draft, on_sale, paused, cancelled]
+
+    EventResponse:
+      type: object
+      required: [id, name, description, venue, starts_at, ends_at, created_at, status, cancel_reason]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        venue:
+          type: string
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/EventStatus'
+        cancel_reason:
+          type: string
+          nullable: true
+
+    SeatResponse:
+      type: object
+      required: [id, event_id, section, row, number, status, price_minor]
+      properties:
+        id:
+          type: string
+          format: uuid
+        event_id:
+          type: string
+          format: uuid
+        section:
+          type: string
+        row:
+          type: string
+        number:
+          type: string
+        status:
+          type: string
+          enum: [available, reserved, booked]
+        price_minor:
+          type: integer
+          format: int64
+
+    SectionResponse:
+      type: object
+      required: [name, total_seats, available_seats, min_price_minor]
+      properties:
+        name:
+          type: string
+        total_seats:
+          type: integer
+        available_seats:
+          type: integer
+        min_price_minor:
+          type: integer
+          format: int64
+
+    PaginationMeta:
+      type: object
+      required: [limit, offset, total, has_more]
+      properties:
+        limit:
+          type: integer
+        offset:
+          type: integer
+        total:
+          type: integer
+        has_more:
+          type: boolean
+
+    PaginatedEventsResponse:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventResponse'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    PaginatedSeatsResponse:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SeatResponse'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    PaginatedSectionsResponse:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SectionResponse'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    CreateEventRequest:
+      type: object
+      required: [name, venue, starts_at, ends_at, layout]
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 5000
+        venue:
+          type: string
+          maxLength: 200
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+          description: Must be after `starts_at`.
+        status:
+          type: string
+          enum: [draft, on_sale]
+          default: on_sale
+        layout:
+          $ref: '#/components/schemas/LayoutRequest'
+
+    LayoutRequest:
+      type: object
+      required: [sections]
+      description: At most 200000 seats in total.
+      properties:
+        sections:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SectionRequest'
+        exceptions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExceptionRequest'
+
+    SectionRequest:
+      type: object
+      required: [name, rows, seats_per_row]
+      properties:
+        name:
+          type: string
+          maxLength: 50
+          description: Unique within the layout.
+        rows:
+          type: integer
+          minimum: 1
+        seats_per_row:
+          type: integer
+          minimum: 1
+        price_minor:
+          type: integer
+          format: int64
+          minimum: 0
+
+    ExceptionRequest:
+      type: object
+      required: [section, row, number]
+      description: Removes one seat, or gives it another price. One of `remove` or `price_minor` must be set.
+      properties:
+        section:
+          type: string
+        row:
+          type: string
+        number:
+          type: string
+        remove:
+          type: boolean
+        price_minor:
+          type: integer
+          format: int64
+          minimum: 0
+
+    CreateEventResponse:
+      type: object
+      required: [event, seat_count]
+      properties:
+        event:
+          $ref: '#/components/schemas/EventResponse'
+        seat_count:
+          type: integer
+
+    UpdateEventRequest:
+      type: object
+      required: [name, venue, starts_at, ends_at]
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 5000
+          description: Replaces the stored value; omitting it empties the description.
+        venue:
+          type: string
+          maxLength: 200
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+
+    UpdatedEventResponse:
+      type: object
+      required: [event]
+      properties:
+        event:
+          $ref: '#/components/schemas/EventResponse'
+
+    AdminEventResponse:
+      type: object
+      required: [event, status, cancel_reason, status_changed_at]
+      properties:
+        event:
+          $ref: '#/components/schemas/EventResponse'
+        status:
+          $ref: '#/components/schemas/EventStatus'
+        cancel_reason:
+          type: string
+          nullable: true
+        status_changed_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    PublishedEventResponse:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [on_sale]
+
+    EventStatusResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [paused, on_sale, cancelled]
+
+    CancelEventRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Surrounding whitespace is trimmed.
+
+    SeatCountsResponse:
+      type: object
+      required: [capacity, available, reserved, booked]
+      properties:
+        capacity:
+          type: integer
+        available:
+          type: integer
+        reserved:
+          type: integer
+        booked:
+          type: integer
+
+    AdminEventListItem:
+      type: object
+      required: [event, seats]
+      properties:
+        event:
+          $ref: '#/components/schemas/EventResponse'
+        seats:
+          $ref: '#/components/schemas/SeatCountsResponse'
+
+    PaginatedAdminEventsResponse:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminEventListItem'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    SeatTotalsResponse:
+      allOf:
+        - $ref: '#/components/schemas/SeatCountsResponse'
+        - type: object
+          required: [booked_value_minor]
+          properties:
+            booked_value_minor:
+              type: integer
+              format: int64
+
+    SectionSeatsResponse:
+      allOf:
+        - $ref: '#/components/schemas/SeatTotalsResponse'
+        - type: object
+          required: [name]
+          properties:
+            name:
+              type: string
+
+    EventSummaryResponse:
+      type: object
+      required: [sections, totals]
+      properties:
+        sections:
+          type: array
+          items:
+            $ref: '#/components/schemas/SectionSeatsResponse'
+        totals:
+          $ref: '#/components/schemas/SeatTotalsResponse'
+
+    EventChangeResponse:
+      type: object
+      required: [id, action, actor_id, from_status, to_status, reason, changed_fields, occurred_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        action:
+          type: string
+          enum: [created, updated, published, paused, resumed, cancelled]
+        actor_id:
+          type: string
+          format: uuid
+        from_status:
+          type: string
+          nullable: true
+        to_status:
+          type: string
+          nullable: true
+        reason:
+          type: string
+          nullable: true
+        changed_fields:
+          type: array
+          items:
+            type: string
+        occurred_at:
+          type: string
+          format: date-time
+
+    PaginatedEventChangesResponse:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventChangeResponse'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

@@ -1,0 +1,65 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: booking-reaper
+    folder: Saga integrity
+    interval: 1m
+    rules:
+      - uid: reaper-closed-phase-errors
+        title: Repeating booking reaper errors
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $values.B }} booking reaper error(s) in the {{ $labels.phase }} phase in the last 5 minutes: operator action is needed"
+          description: >-
+            The reaper has kept failing for 10 minutes in one phase. The stale phase times out
+            pending bookings and expires seat holds, the closed phase cancels the bookings of
+            cancelled events. It retries every tick and a failing held or confirmed booking takes
+            one claim slot each time, so enough of them stop healthy ones from being reached.
+            Find the booking_id in the booking-service "booking reaper phase error" log lines,
+            repair the cause (a bad row, a trigger or a lock), then confirm the counter stops
+            rising. See the runbook section "Repeating booking reaper errors".
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              datasource:
+                type: prometheus
+                uid: prometheus
+              expr: 'sum by (phase) (increase(booking_reaper_errors_total{phase=~"stale|closed"}[5m]))'
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              datasource:
+                type: __expr__
+                uid: __expr__

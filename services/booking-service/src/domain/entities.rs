@@ -2,11 +2,27 @@ use chrono::{DateTime, TimeDelta, Utc};
 use uuid::Uuid;
 
 use super::discount::{Discount, DiscountStatus};
-use super::errors::BookingError;
-use super::events::{REASON_HOLD_EXPIRED, REASON_USER_CANCELLED};
+use super::errors::{BookingError, CheckInRefusal};
+use super::events::{
+    REASON_ADMIN_CANCELLED, REASON_EVENT_CANCELLED, REASON_HOLD_EXPIRED, REASON_USER_CANCELLED,
+};
 
 pub const MAX_SEATS_PER_USER_PER_EVENT: usize = 10;
 pub const MAX_SEATS_PER_BOOKING: usize = MAX_SEATS_PER_USER_PER_EVENT;
+pub const MAX_CANCEL_NOTE_CHARS: usize = 500;
+
+#[derive(Debug, Clone)]
+pub struct CancelNote(String);
+
+impl CancelNote {
+    pub fn parse(raw: &str) -> Result<Self, BookingError> {
+        let note = raw.trim();
+        if note.is_empty() || note.chars().count() > MAX_CANCEL_NOTE_CHARS || note.contains('\0') {
+            return Err(BookingError::InvalidCancelNote);
+        }
+        Ok(Self(note.to_string()))
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BookingStatus {
@@ -37,6 +53,14 @@ impl BookingStatus {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AdminRecord {
+    pub cancelled_by: Option<Uuid>,
+    pub cancel_note: Option<String>,
+    pub checked_in_at: Option<DateTime<Utc>>,
+    pub checked_in_by: Option<Uuid>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Booking {
     pub id: Uuid,
@@ -48,8 +72,10 @@ pub struct Booking {
     pub hold_expires_at: Option<DateTime<Utc>>,
     pub subtotal_minor: Option<i64>,
     pub discount: Option<Discount>,
+    pub admin: AdminRecord,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub reap_quarantined: bool,
 }
 
 impl Booking {
@@ -82,8 +108,10 @@ impl Booking {
             hold_expires_at: None,
             subtotal_minor: None,
             discount: None,
+            admin: AdminRecord::default(),
             created_at: now,
             updated_at: now,
+            reap_quarantined: false,
         })
     }
 
@@ -98,6 +126,7 @@ impl Booking {
         hold_expires_at: Option<DateTime<Utc>>,
         subtotal_minor: Option<i64>,
         discount: Option<Discount>,
+        admin: AdminRecord,
         created_at: DateTime<Utc>,
         updated_at: DateTime<Utc>,
     ) -> Self {
@@ -111,8 +140,10 @@ impl Booking {
             hold_expires_at,
             subtotal_minor,
             discount,
+            admin,
             created_at,
             updated_at,
+            reap_quarantined: false,
         }
     }
 
@@ -184,11 +215,54 @@ impl Booking {
     }
 
     pub fn cancel_by_owner(&mut self, now: DateTime<Utc>) -> bool {
+        self.end_open(REASON_USER_CANCELLED, now)
+    }
+
+    pub fn cancel_for_event(&mut self, now: DateTime<Utc>) -> bool {
+        self.end_open(REASON_EVENT_CANCELLED, now)
+    }
+
+    pub fn cancel_by_admin(
+        &mut self,
+        admin_id: Uuid,
+        note: CancelNote,
+        now: DateTime<Utc>,
+    ) -> Result<(), BookingError> {
+        if !self.end_open(REASON_ADMIN_CANCELLED, now) {
+            return Err(BookingError::AlreadyTerminal);
+        }
+        self.admin.cancelled_by = Some(admin_id);
+        self.admin.cancel_note = Some(note.0);
+        Ok(())
+    }
+
+    pub fn check_in(
+        &mut self,
+        event_id: Uuid,
+        admin_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<(), CheckInRefusal> {
+        if self.status != BookingStatus::Confirmed {
+            return Err(CheckInRefusal::NotConfirmed);
+        }
+        if self.event_id != event_id {
+            return Err(CheckInRefusal::WrongEvent);
+        }
+        if let Some(at) = self.admin.checked_in_at {
+            return Err(CheckInRefusal::AlreadyCheckedIn(at));
+        }
+        self.admin.checked_in_at = Some(now);
+        self.admin.checked_in_by = Some(admin_id);
+        self.updated_at = now;
+        Ok(())
+    }
+
+    fn end_open(&mut self, reason: &str, now: DateTime<Utc>) -> bool {
         if self.status == BookingStatus::Cancelled {
             return false;
         }
         self.status = BookingStatus::Cancelled;
-        self.failure_reason = Some(REASON_USER_CANCELLED.to_string());
+        self.failure_reason = Some(reason.to_string());
         self.hold_expires_at = None;
         self.updated_at = now;
         true
@@ -313,22 +387,83 @@ mod tests {
     }
 
     #[test]
-    fn an_owner_can_cancel_a_pending_or_confirmed_booking_but_a_cancelled_one_keeps_its_reason() {
-        for confirmed in [false, true] {
-            let mut booking = if confirmed {
-                confirmed_booking()
-            } else {
-                pending()
-            };
+    fn an_owner_or_a_cancelled_event_ends_any_open_booking_but_a_cancelled_one_keeps_its_reason() {
+        let now = Utc::now();
+        let mut held = pending();
+        held.hold(now, TimeDelta::minutes(10)).unwrap();
+        type End = fn(&mut Booking, DateTime<Utc>) -> bool;
+        let ends: [(End, &str); 2] = [
+            (Booking::cancel_by_owner, "user_cancelled"),
+            (Booking::cancel_for_event, "event_cancelled"),
+        ];
+        for (end, reason) in ends {
+            for mut booking in [pending(), held.clone(), confirmed_booking()] {
+                assert!(end(&mut booking, now));
+                assert_eq!(booking.status, BookingStatus::Cancelled);
+                assert_eq!(booking.failure_reason.as_deref(), Some(reason));
+                assert_eq!(booking.hold_expires_at, None);
+            }
 
-            assert!(booking.cancel_by_owner(Utc::now()));
-            assert_eq!(booking.status, BookingStatus::Cancelled);
-            assert_eq!(booking.failure_reason.as_deref(), Some("user_cancelled"));
+            let mut failed = pending();
+            failed.cancel("seat_unavailable").unwrap();
+            assert!(!end(&mut failed, now));
+            assert_eq!(failed.failure_reason.as_deref(), Some("seat_unavailable"));
         }
+    }
 
-        let mut failed = pending();
-        failed.cancel("seat_unavailable").unwrap();
-        assert!(!failed.cancel_by_owner(Utc::now()));
-        assert_eq!(failed.failure_reason.as_deref(), Some("seat_unavailable"));
+    #[test]
+    fn an_admin_cancels_an_open_booking_once_with_a_note_of_one_to_five_hundred_characters() {
+        for blank_or_long in ["", "  \n ", "a\0b", &"é".repeat(501)] {
+            assert!(matches!(
+                CancelNote::parse(blank_or_long),
+                Err(BookingError::InvalidCancelNote)
+            ));
+        }
+        assert!(CancelNote::parse(&"é".repeat(500)).is_ok());
+
+        let now = Utc::now();
+        let admin = Uuid::new_v4();
+        let mut booking = confirmed_booking();
+        let note = CancelNote::parse("  asked by phone ").unwrap();
+        booking.cancel_by_admin(admin, note.clone(), now).unwrap();
+        assert!(matches!(
+            booking.cancel_by_admin(Uuid::new_v4(), note, now),
+            Err(BookingError::AlreadyTerminal)
+        ));
+        assert_eq!(booking.failure_reason.as_deref(), Some("admin_cancelled"));
+        assert_eq!(booking.admin.cancelled_by, Some(admin));
+        assert_eq!(booking.admin.cancel_note.as_deref(), Some("asked by phone"));
+    }
+
+    #[test]
+    fn check_in_admits_a_confirmed_booking_of_this_event_exactly_once() {
+        let now = Utc::now();
+        let later = now + TimeDelta::minutes(1);
+        let admin = Uuid::new_v4();
+        let mut booking = confirmed_booking();
+        let event = booking.event_id;
+
+        assert_eq!(
+            pending().check_in(event, admin, now),
+            Err(CheckInRefusal::NotConfirmed)
+        );
+        assert_eq!(
+            booking.check_in(Uuid::new_v4(), admin, now),
+            Err(CheckInRefusal::WrongEvent)
+        );
+        assert_eq!(booking.admin, AdminRecord::default());
+        assert_eq!(booking.check_in(event, admin, now), Ok(()));
+        assert_eq!(
+            booking.check_in(event, Uuid::new_v4(), later),
+            Err(CheckInRefusal::AlreadyCheckedIn(now))
+        );
+        assert_eq!(booking.admin.checked_in_at, Some(now));
+        assert_eq!(booking.admin.checked_in_by, Some(admin));
+
+        booking.cancel_by_owner(later);
+        assert_eq!(
+            booking.check_in(event, admin, later),
+            Err(CheckInRefusal::NotConfirmed)
+        );
     }
 }

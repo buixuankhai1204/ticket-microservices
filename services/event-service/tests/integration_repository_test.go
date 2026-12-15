@@ -39,7 +39,7 @@ func inTx(t *testing.T, pool *pgxpool.Pool, fn func(tx pgx.Tx)) {
 
 func seedEvent(t *testing.T, pool *pgxpool.Pool, name string, startsAt, endsAt time.Time, rows, perRow int) (domain.Event, []domain.Seat) {
 	t.Helper()
-	event, seats, err := domain.NewEventWithSeats(name, "", "Hall", startsAt, endsAt, domain.LayoutSpec{
+	event, seats, err := domain.NewEventWithSeats(name, "", "Hall", startsAt, endsAt, "", domain.LayoutSpec{
 		Sections: []domain.SectionSpec{{Name: "A", Rows: rows, SeatsPerRow: perRow, PriceMinor: 100}},
 	})
 	if err != nil {
@@ -118,7 +118,7 @@ func TestSectionsAreSummarisedAndTheSeatListCanBeNarrowedToOne(t *testing.T) {
 	pool := common.NewDatabase(t)
 	start, end := upcoming()
 	cheap := int64(150)
-	event, seats, err := domain.NewEventWithSeats("Gala", "", "Hall", start, end, domain.LayoutSpec{
+	event, seats, err := domain.NewEventWithSeats("Gala", "", "Hall", start, end, "", domain.LayoutSpec{
 		Sections: []domain.SectionSpec{
 			{Name: "Floor", Rows: 2, SeatsPerRow: 2, PriceMinor: 200},
 			{Name: "Balcony", Rows: 1, SeatsPerRow: 3, PriceMinor: 300},
@@ -200,7 +200,7 @@ func TestSeatsThatCannotBeStoredTakeTheEventDownWithThem(t *testing.T) {
 	t.Parallel()
 	pool := common.NewDatabase(t)
 	start, end := upcoming()
-	event, seats, err := domain.NewEventWithSeats("Gala", "", "Hall", start, end, domain.LayoutSpec{
+	event, seats, err := domain.NewEventWithSeats("Gala", "", "Hall", start, end, "", domain.LayoutSpec{
 		Sections: []domain.SectionSpec{{Name: "A", Rows: 1, SeatsPerRow: 2, PriceMinor: 1}},
 	})
 	if err != nil {
@@ -222,6 +222,36 @@ func TestSeatsThatCannotBeStoredTakeTheEventDownWithThem(t *testing.T) {
 	var n int
 	if err := pool.QueryRow(bg, `SELECT count(*) FROM events`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("%d events survived a failed seat insert (err %v), want 0", n, err)
+	}
+}
+
+func TestAnEventStoredWithoutAStatusIsOnSaleAndAnUnknownStatusOrChangeActionIsRefused(t *testing.T) {
+	t.Parallel()
+	pool := common.NewDatabase(t)
+	start, end := upcoming()
+	event, _ := seedEvent(t, pool, "Gala", start, end, 1, 1)
+
+	var status string
+	var changedAt *time.Time
+	if err := pool.QueryRow(bg, `SELECT status, status_changed_at FROM events WHERE id = $1`, event.ID).Scan(&status, &changedAt); err != nil {
+		t.Fatal(err)
+	}
+	if status != "on_sale" || changedAt != nil {
+		t.Fatalf("status = %q, status_changed_at = %v, want on_sale and no change time for an event the running code inserted", status, changedAt)
+	}
+
+	_, err := pool.Exec(bg, `UPDATE events SET status = 'archived' WHERE id = $1`, event.ID)
+	if pgCode(err) != "23514" {
+		t.Fatalf("setting status archived: err = %v (sqlstate %q), want the check violation 23514", err, pgCode(err))
+	}
+
+	_, err = pool.Exec(bg, `INSERT INTO event_changes (event_id, actor_id, action, occurred_at) VALUES ($1, $2, 'published', now())`, event.ID, uuid.New())
+	if err != nil {
+		t.Fatalf("recording a published change: %v", err)
+	}
+	_, err = pool.Exec(bg, `INSERT INTO event_changes (event_id, actor_id, action, occurred_at) VALUES ($1, $2, 'archived', now())`, event.ID, uuid.New())
+	if pgCode(err) != "23514" {
+		t.Fatalf("recording an archived change: err = %v (sqlstate %q), want the check violation 23514", err, pgCode(err))
 	}
 }
 
@@ -289,6 +319,74 @@ func TestLockingSeatsReturnsOnlyThoseOfThatEventAndMakesRivalsWait(t *testing.T)
 	if pgCode(err) != "55P03" {
 		t.Fatalf("rival err = %v (sqlstate %q), want it blocked on the row lock (55P03): two bookings must not reserve one seat", err, pgCode(err))
 	}
+}
+
+func beginWithLockTimeout(t *testing.T, pool *pgxpool.Pool) pgx.Tx {
+	t.Helper()
+	tx, err := pool.Begin(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(bg) })
+	if _, err := tx.Exec(bg, `SET LOCAL lock_timeout = '300ms'`); err != nil {
+		t.Fatal(err)
+	}
+	return tx
+}
+
+func TestAReservationAndAStatusChangeOnOneEventNeverOverlapWhileReservationsShareTheEvent(t *testing.T) {
+	t.Parallel()
+	pool := common.NewDatabase(t)
+	start, end := upcoming()
+	event, _ := seedEvent(t, pool, "Gala", start, end, 1, 1)
+
+	reservation := beginWithLockTimeout(t, pool)
+	if _, err := repo.GetEventForKeyShare(bg, reservation, event.ID); err != nil {
+		t.Fatalf("reservation read: %v", err)
+	}
+	other := beginWithLockTimeout(t, pool)
+	if _, err := repo.GetEventForKeyShare(bg, other, event.ID); err != nil {
+		t.Fatalf("a second reservation read = %v, want it to share the event with the first", err)
+	}
+	cancel := beginWithLockTimeout(t, pool)
+	if _, err := repo.LockEvent(bg, cancel, event.ID); pgCode(err) != "55P03" {
+		t.Fatalf("lock while a reservation reads the event: err = %v (sqlstate %q), want it to wait (55P03)", err, pgCode(err))
+	}
+	if err := reservation.Commit(bg); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Commit(bg); err != nil {
+		t.Fatal(err)
+	}
+
+	inTx(t, pool, func(tx pgx.Tx) {
+		locked, err := repo.LockEvent(bg, tx, event.ID)
+		if err != nil || locked.Status != domain.EventOnSale {
+			t.Fatalf("lock = (%v, %v), want the on-sale event", locked.Status, err)
+		}
+		if _, err := tx.Exec(bg, `UPDATE events SET status = 'cancelled', cancel_reason = 'venue closed', status_changed_at = now() WHERE id = $1`, event.ID); err != nil {
+			t.Fatal(err)
+		}
+		late := beginWithLockTimeout(t, pool)
+		if _, err := repo.GetEventForKeyShare(bg, late, event.ID); pgCode(err) != "55P03" {
+			t.Fatalf("reservation read while the cancel holds the event: err = %v (sqlstate %q), want it to wait (55P03)", err, pgCode(err))
+		}
+	})
+
+	inTx(t, pool, func(tx pgx.Tx) {
+		seen, err := repo.GetEventForKeyShare(bg, tx, event.ID)
+		if err != nil || seen.Status != domain.EventCancelled {
+			t.Fatalf("reservation read after the cancel = (%v, %v), want cancelled", seen.Status, err)
+		}
+	})
+	inTx(t, pool, func(tx pgx.Tx) {
+		if _, err := repo.LockEvent(bg, tx, uuid.New()); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("lock of an unknown event = %v, want ErrNotFound", err)
+		}
+		if _, err := repo.GetEventForKeyShare(bg, tx, uuid.New()); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("reservation read of an unknown event = %v, want ErrNotFound", err)
+		}
+	})
 }
 
 func TestOnlyHeldReservationsOlderThanTheTimeoutAreStaleEvenWhileAnotherTransactionHoldsThem(t *testing.T) {

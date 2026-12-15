@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"crypto"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -12,6 +13,17 @@ import (
 
 	"github.com/google/uuid"
 )
+
+type adminIDKey struct{}
+
+func withAdminID(ctx context.Context, id uuid.UUID) context.Context {
+	return context.WithValue(ctx, adminIDKey{}, id)
+}
+
+func AdminIDFrom(ctx context.Context) (uuid.UUID, bool) {
+	id, ok := ctx.Value(adminIDKey{}).(uuid.UUID)
+	return id, ok
+}
 
 type AdminAuth struct {
 	key    *rsa.PublicKey
@@ -39,7 +51,7 @@ func (a *AdminAuth) Require(next http.HandlerFunc) http.HandlerFunc {
 			writeError(w, http.StatusForbidden, "admin access required")
 			return
 		}
-		next(w, r)
+		next(w, r.WithContext(withAdminID(r.Context(), userID)))
 	}
 }
 

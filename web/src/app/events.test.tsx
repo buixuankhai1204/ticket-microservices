@@ -207,4 +207,30 @@ describe('event page', () => {
       await screen.findByRole('heading', { name: 'Page not found' }),
     ).toBeVisible();
   });
+
+  it.each([
+    ['paused', 'Sales paused', /sales are paused/],
+    ['cancelled', 'Cancelled', /has been cancelled/],
+  ])('shows a %s event without seats to book', async (...row) => {
+    const [status, badge, notice] = row;
+    server.use(
+      http.get('*/api/v1/events/event-1', () =>
+        HttpResponse.json({
+          ...event('event-1', 'Opening night'),
+          status,
+          cancel_reason: status === 'cancelled' ? 'The band is ill' : null,
+        }),
+      ),
+    );
+    renderApp('/events/event-1');
+
+    expect(await screen.findByText(badge)).toBeVisible();
+    expect(screen.getByText(notice)).toBeVisible();
+    expect(screen.queryByText(/The band is ill/) !== null).toBe(
+      status === 'cancelled',
+    );
+    expect(
+      screen.queryByRole('heading', { name: 'Seats' }),
+    ).not.toBeInTheDocument();
+  });
 });

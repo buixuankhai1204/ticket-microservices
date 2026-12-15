@@ -1,4 +1,17 @@
+use chrono::{DateTime, Utc};
+use uuid::Uuid;
+
 use thiserror::Error;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum CheckInRefusal {
+    #[error("booking is not confirmed")]
+    NotConfirmed,
+    #[error("booking is for another event")]
+    WrongEvent,
+    #[error("booking is already checked in")]
+    AlreadyCheckedIn(DateTime<Utc>),
+}
 
 #[derive(Debug, Error)]
 pub enum BookingError {
@@ -18,6 +31,12 @@ pub enum BookingError {
     NotAwaitingConfirmation,
     #[error("the seat hold has expired")]
     HoldExpired,
+    #[error("event cancelled")]
+    EventCancelled,
+    #[error("the note must be 1 to 500 characters")]
+    InvalidCancelNote,
+    #[error(transparent)]
+    CheckInRefused(#[from] CheckInRefusal),
     #[error("invalid stars")]
     InvalidStars,
     #[error("booking is not held")]
@@ -36,10 +55,20 @@ pub enum BookingError {
     InvalidPagination,
     #[error("unknown booking status {0:?}")]
     InvalidStatus(String),
+    #[error("unknown booking status filter {0:?}")]
+    InvalidStatusFilter(String),
     #[error("unknown discount status {0:?}")]
     InvalidDiscountStatus(String),
     #[error("a stored discount has no request id or stars")]
     IncompleteDiscount,
+    #[error("booking {booking_id} cannot be read: {reason}")]
+    UnreadableBooking { booking_id: Uuid, reason: String },
+    #[error("booking {booking_id} could not be loaded: {message}")]
+    ClaimedRowFailed {
+        booking_id: Uuid,
+        message: String,
+        sqlstate: Option<String>,
+    },
     /// `sqlstate` is the Postgres error code when the failure came from the
     /// database (`None` for a non-database repository failure, e.g. a
     /// pool-acquire timeout). Kept alongside the message so the Kafka consumer

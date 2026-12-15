@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"go.uber.org/mock/gomock"
 
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/event-service/internal/domain"
@@ -33,22 +34,35 @@ func TestStaleHoldsAreReportedOnAReadOnlyTransactionAndNothingIsWritten(t *testi
 	}
 }
 
-func TestCreatingAnEventStoresItWithItsSeatsInOneTransaction(t *testing.T) {
+func TestCreatingAnEventStoresItWithItsSeatsAndTheAdminsCreatedEntryInOneTransaction(t *testing.T) {
 	start := time.Date(2030, 6, 1, 19, 0, 0, 0, time.UTC)
+	adminID := uuid.New()
 	in := usecase.CreateNewEventInput{
-		Name: "Gala", Venue: "Hall", StartsAt: start, EndsAt: start.Add(time.Hour),
-		Layout: domain.LayoutSpec{Sections: []domain.SectionSpec{{Name: "A", Rows: 2, SeatsPerRow: 3, PriceMinor: 100}}},
+		Name: "Gala", Venue: "Hall", StartsAt: start, EndsAt: start.Add(time.Hour), Status: domain.EventDraft,
+		Layout:  domain.LayoutSpec{Sections: []domain.SectionSpec{{Name: "A", Rows: 2, SeatsPerRow: 3, PriceMinor: 100}}},
+		ActorID: adminID,
 	}
 	repo := NewMockRepository(gomock.NewController(t))
 	db := &FakeDB{}
-	repo.EXPECT().
-		CreateEventWithSeats(gomock.Any(), inTx(db), gomock.Cond(func(e domain.Event) bool { return e.Name == "Gala" }),
-			gomock.Cond(func(seats []domain.Seat) bool { return len(seats) == 6 })).
-		Return(nil)
+	var stored domain.Event
+	gomock.InOrder(
+		repo.EXPECT().
+			CreateEventWithSeats(gomock.Any(), inTx(db), gomock.Any(), gomock.Cond(func(seats []domain.Seat) bool { return len(seats) == 6 })).
+			DoAndReturn(func(_ context.Context, _ pgx.Tx, e domain.Event, _ []domain.Seat) error {
+				stored = e
+				return nil
+			}),
+		repo.EXPECT().
+			InsertEventChange(gomock.Any(), inTx(db), gomock.Cond(func(c domain.EventChange) bool {
+				return c.EventID == stored.ID && c.ActorID == adminID && c.Action == domain.EventChangeCreated &&
+					c.FromStatus == nil && c.ToStatus != nil && *c.ToStatus == domain.EventDraft
+			})).
+			Return(nil),
+	)
 
 	event, seats, err := usecase.NewCreateNewEventUseCase(db, repo).Execute(context.Background(), in)
 
-	if err != nil || len(seats) != 6 || event.Name != "Gala" || lastCall(db) != "commit" {
+	if err != nil || len(seats) != 6 || event.Status != domain.EventDraft || stored.Status != domain.EventDraft || lastCall(db) != "commit" {
 		t.Fatalf("got (%+v, %d seats, %v) with calls %v", event, len(seats), err, db.Calls())
 	}
 }
@@ -88,7 +102,7 @@ func TestReadsRunInAReadOnlyTransactionAndPassThroughWhatTheRepositoryReturns(t 
 	t.Run("get event", func(t *testing.T) {
 		repo := NewMockRepository(gomock.NewController(t))
 		db := &FakeDB{}
-		repo.EXPECT().GetEvent(gomock.Any(), inTx(db), eventID).Return(domain.Event{ID: eventID, Name: "Gala"}, nil)
+		repo.EXPECT().GetEvent(gomock.Any(), inTx(db), eventID).Return(domain.Event{ID: eventID, Name: "Gala", Status: domain.EventCancelled}, nil)
 
 		event, err := usecase.NewGetEventUseCase(db, repo).Execute(context.Background(), eventID)
 
@@ -96,27 +110,56 @@ func TestReadsRunInAReadOnlyTransactionAndPassThroughWhatTheRepositoryReturns(t 
 			t.Fatalf("got (%+v, %v), read-only %v", event, err, db.ReadOnly())
 		}
 	})
-	t.Run("list events", func(t *testing.T) {
+	t.Run("list events asks only for on sale and paused ones", func(t *testing.T) {
 		repo := NewMockRepository(gomock.NewController(t))
 		db := &FakeDB{}
-		filter := domain.EventFilter{UpcomingOnly: true}
-		repo.EXPECT().ListEvents(gomock.Any(), inTx(db), filter, p).Return([]domain.Event{{ID: eventID}}, 41, nil)
+		want := domain.EventFilter{UpcomingOnly: true, Statuses: []domain.EventStatus{domain.EventOnSale, domain.EventPaused}}
+		repo.EXPECT().ListEvents(gomock.Any(), inTx(db), want, p).Return([]domain.Event{{ID: eventID}}, 41, nil)
 
-		events, total, err := usecase.NewListEventsUseCase(db, repo).Execute(context.Background(), filter, p)
+		events, total, err := usecase.NewListEventsUseCase(db, repo).Execute(context.Background(), domain.EventFilter{UpcomingOnly: true}, p)
 
 		if err != nil || len(events) != 1 || total != 41 || !db.ReadOnly() {
 			t.Fatalf("got (%d events, total %d, %v), read-only %v", len(events), total, err, db.ReadOnly())
 		}
 	})
-	t.Run("list seats of an unknown event", func(t *testing.T) {
-		repo := NewMockRepository(gomock.NewController(t))
-		db := &FakeDB{}
-		repo.EXPECT().ListSeatsForEvent(gomock.Any(), inTx(db), eventID, domain.SeatFilter{}, p).Return(nil, 0, domain.ErrNotFound)
+}
 
-		_, _, err := usecase.NewListEventSeatsUseCase(db, repo).Execute(context.Background(), eventID, domain.SeatFilter{}, p)
+func TestADraftIsNotFoundByAnyPublicReadAndItsSeatsAreNeverQueried(t *testing.T) {
+	eventID := uuid.New()
+	p := domain.Pagination{Limit: 20}
+	reads := map[string]func(db *FakeDB, repo *MockRepository) error{
+		"get event": func(db *FakeDB, repo *MockRepository) error {
+			_, err := usecase.NewGetEventUseCase(db, repo).Execute(context.Background(), eventID)
+			return err
+		},
+		"list seats": func(db *FakeDB, repo *MockRepository) error {
+			_, _, err := usecase.NewListEventSeatsUseCase(db, repo).Execute(context.Background(), eventID, domain.SeatFilter{}, p)
+			return err
+		},
+		"list sections": func(db *FakeDB, repo *MockRepository) error {
+			_, _, err := usecase.NewListEventSectionsUseCase(db, repo).Execute(context.Background(), eventID, p)
+			return err
+		},
+	}
+	for name, read := range reads {
+		for _, found := range []struct {
+			event domain.Event
+			err   error
+		}{
+			{domain.Event{ID: eventID, Status: domain.EventDraft}, nil},
+			{domain.Event{}, domain.ErrNotFound},
+		} {
+			t.Run(name, func(t *testing.T) {
+				repo := NewMockRepository(gomock.NewController(t))
+				db := &FakeDB{}
+				repo.EXPECT().GetEvent(gomock.Any(), inTx(db), eventID).Return(found.event, found.err)
 
-		if !errors.Is(err, domain.ErrNotFound) || !db.ReadOnly() || db.Committed() {
-			t.Fatalf("got err %v with calls %v, want ErrNotFound from a read-only transaction that rolled back", err, db.Calls())
+				err := read(db, repo)
+
+				if !errors.Is(err, domain.ErrNotFound) || !db.ReadOnly() || db.Committed() {
+					t.Fatalf("got err %v with calls %v, want ErrNotFound from a read-only transaction that rolled back", err, db.Calls())
+				}
+			})
 		}
-	})
+	}
 }

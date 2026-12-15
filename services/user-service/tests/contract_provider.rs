@@ -22,6 +22,7 @@ use pact_verifier::{
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::PgPool;
+use user_service::adapter::email::LogMailer;
 use user_service::adapter::http::build_router;
 use user_service::adapter::security::JwtKeys;
 use user_service::app::{App, AppConfig, Gateways};
@@ -115,12 +116,14 @@ async fn the_user_created_event_is_what_the_analytics_service_expects() {
         AppConfig {
             jwt_keys: JwtKeys::from_pem(&jwt_keys().private_pem, &jwt_keys().public_pem).unwrap(),
             admin_user_ids: Default::default(),
+            email_dispatch: Default::default(),
             jwt_issuer: "contract-test".to_string(),
             renewal_policy: RenewalPolicy::default(),
         },
         Gateways {
             payment: ScriptedPayment::approving(),
             email: ScriptedEmail::new(),
+            mailer: Arc::new(LogMailer),
         },
     );
     let service = serve(build_router(app.state.clone())).await;

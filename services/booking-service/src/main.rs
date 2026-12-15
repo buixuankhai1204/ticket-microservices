@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::env;
 use std::time::Duration;
 
@@ -7,6 +8,7 @@ use jsonwebtoken::DecodingKey;
 use tokio_util::sync::CancellationToken;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
+use uuid::Uuid;
 
 use booking_service::adapter::health_reporter::run_booking_health_reporter;
 use booking_service::adapter::http::{build_router, metrics, request_log, ApiDoc};
@@ -27,6 +29,19 @@ fn env_parse<T: std::str::FromStr>(key: &str, default: T) -> T {
         .unwrap_or(default)
 }
 
+fn admin_user_ids_from_env(key: &str) -> HashSet<Uuid> {
+    env::var(key)
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|raw| !raw.is_empty())
+        .map(|raw| {
+            Uuid::parse_str(raw)
+                .unwrap_or_else(|_| panic!("{key} contains {raw:?}, which is not a user id"))
+        })
+        .collect()
+}
+
 #[tokio::main]
 async fn main() {
     platform::logging::init();
@@ -40,6 +55,11 @@ async fn main() {
         .await
         .expect("failed to run database migrations");
 
+    let admin_user_ids = admin_user_ids_from_env("BOOKING_ADMIN_USER_IDS");
+    if admin_user_ids.is_empty() {
+        tracing::warn!("BOOKING_ADMIN_USER_IDS is empty, nobody can use the admin booking routes");
+    }
+
     let config = AppConfig {
         jwt_public_key: public_key_from_env("JWT_PUBLIC_KEY_FILE"),
         jwt_issuer: env::var("JWT_ISSUER").unwrap_or_else(|_| "user-service".to_string()),
@@ -48,11 +68,14 @@ async fn main() {
             .unwrap_or_else(|_| "seat_reservation.events".to_string()),
         membership_events_topic: env::var("KAFKA_MEMBERSHIP_EVENTS_TOPIC")
             .unwrap_or_else(|_| "membership.events".to_string()),
+        event_events_topic: env::var("KAFKA_EVENT_EVENTS_TOPIC")
+            .unwrap_or_else(|_| "event.events".to_string()),
         consumer_group_suffix: env::var("KAFKA_GROUP_SUFFIX").unwrap_or_default(),
         consumer_max_attempts: env_parse("KAFKA_CONSUMER_MAX_ATTEMPTS", 20),
         pending_timeout_secs: env_parse("BOOKING_PENDING_TIMEOUT", 120),
         reaper_interval_secs: env_parse("BOOKING_REAPER_INTERVAL", 30),
         hold_timeout_secs: env_parse("BOOKING_HOLD_TIMEOUT", 600),
+        admin_user_ids,
     };
     let reaper_interval_secs = config.reaper_interval_secs;
     let health_interval_secs: u64 = env_parse("BOOKING_HEALTH_INTERVAL", 60);
@@ -72,6 +95,9 @@ async fn main() {
     let reject_discount_consumer = application
         .reject_discount_consumer()
         .expect("failed to create StarRedemptionRejected consumer");
+    let event_cancelled_consumer = application
+        .event_cancelled_consumer()
+        .expect("failed to create EventCancelled consumer");
     let App {
         state,
         reaper,
@@ -87,6 +113,7 @@ async fn main() {
         tokio::spawn(cancel_consumer.run(shutdown.clone())),
         tokio::spawn(apply_discount_consumer.run(shutdown.clone())),
         tokio::spawn(reject_discount_consumer.run(shutdown.clone())),
+        tokio::spawn(event_cancelled_consumer.run(shutdown.clone())),
         tokio::spawn(reaper.run(shutdown.clone(), Duration::from_secs(reaper_interval_secs))),
         tokio::spawn(run_booking_health_reporter(
             health_reporter,

@@ -11,10 +11,16 @@ import { SelectField } from '@/shared/ui/SelectField';
 interface EventPickerProps {
   value: string;
   onChange: (eventId: string) => void;
-  children: ReactNode;
+  emptyLabel?: string;
+  children?: ReactNode;
 }
 
-export function EventPicker({ value, onChange, children }: EventPickerProps) {
+export function EventPicker({
+  value,
+  onChange,
+  emptyLabel = 'Choose an event',
+  children,
+}: EventPickerProps) {
   const recent = useRecentEvents();
   const listed = recent.data ?? [];
   const unlisted =
@@ -36,7 +42,7 @@ export function EventPicker({ value, onChange, children }: EventPickerProps) {
         value={value}
         onChange={(change) => onChange(change.target.value)}
         options={[
-          { value: '', label: 'Choose an event' },
+          { value: '', label: emptyLabel },
           ...events.map((event) => ({ value: event.id, label: event.name })),
         ]}
       />

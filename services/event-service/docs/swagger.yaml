@@ -1,5 +1,37 @@
 basePath: /api/v1
 definitions:
+  http.AdminEventListItem:
+    properties:
+      event:
+        $ref: '#/definitions/http.EventResponse'
+      seats:
+        $ref: '#/definitions/http.SeatCountsResponse'
+    type: object
+  http.AdminEventResponse:
+    properties:
+      cancel_reason:
+        type: string
+        x-nullable: true
+      event:
+        $ref: '#/definitions/http.EventResponse'
+      status:
+        enum:
+        - draft
+        - on_sale
+        - paused
+        - cancelled
+        type: string
+      status_changed_at:
+        type: string
+        x-nullable: true
+    type: object
+  http.CancelEventRequest:
+    properties:
+      reason:
+        maxLength: 500
+        minLength: 1
+        type: string
+    type: object
   http.CreateEventRequest:
     properties:
       description:
@@ -11,6 +43,11 @@ definitions:
       name:
         type: string
       starts_at:
+        type: string
+      status:
+        enum:
+        - draft
+        - on_sale
         type: string
       venue:
         type: string
@@ -27,8 +64,42 @@ definitions:
       error:
         type: string
     type: object
+  http.EventChangeResponse:
+    properties:
+      action:
+        enum:
+        - created
+        - updated
+        - published
+        - paused
+        - resumed
+        - cancelled
+        type: string
+      actor_id:
+        type: string
+      changed_fields:
+        items:
+          type: string
+        type: array
+      from_status:
+        type: string
+        x-nullable: true
+      id:
+        type: string
+      occurred_at:
+        type: string
+      reason:
+        type: string
+        x-nullable: true
+      to_status:
+        type: string
+        x-nullable: true
+    type: object
   http.EventResponse:
     properties:
+      cancel_reason:
+        type: string
+        x-nullable: true
       created_at:
         type: string
       description:
@@ -41,8 +112,33 @@ definitions:
         type: string
       starts_at:
         type: string
+      status:
+        enum:
+        - draft
+        - on_sale
+        - paused
+        - cancelled
+        type: string
       venue:
         type: string
+    type: object
+  http.EventStatusResponse:
+    properties:
+      status:
+        enum:
+        - paused
+        - on_sale
+        - cancelled
+        type: string
+    type: object
+  http.EventSummaryResponse:
+    properties:
+      sections:
+        items:
+          $ref: '#/definitions/http.SectionSeatsResponse'
+        type: array
+      totals:
+        $ref: '#/definitions/http.SeatTotalsResponse'
     type: object
   http.ExceptionRequest:
     properties:
@@ -67,6 +163,24 @@ definitions:
         items:
           $ref: '#/definitions/http.SectionRequest'
         type: array
+    type: object
+  http.PaginatedAdminEventsResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/http.AdminEventListItem'
+        type: array
+      pagination:
+        $ref: '#/definitions/http.PaginationMeta'
+    type: object
+  http.PaginatedEventChangesResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/http.EventChangeResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/http.PaginationMeta'
     type: object
   http.PaginatedEventsResponse:
     properties:
@@ -106,6 +220,26 @@ definitions:
       total:
         type: integer
     type: object
+  http.PublishedEventResponse:
+    properties:
+      id:
+        type: string
+      status:
+        enum:
+        - on_sale
+        type: string
+    type: object
+  http.SeatCountsResponse:
+    properties:
+      available:
+        type: integer
+      booked:
+        type: integer
+      capacity:
+        type: integer
+      reserved:
+        type: integer
+    type: object
   http.SeatResponse:
     properties:
       event_id:
@@ -122,6 +256,19 @@ definitions:
         type: string
       status:
         type: string
+    type: object
+  http.SeatTotalsResponse:
+    properties:
+      available:
+        type: integer
+      booked:
+        type: integer
+      booked_value_minor:
+        type: integer
+      capacity:
+        type: integer
+      reserved:
+        type: integer
     type: object
   http.SectionRequest:
     properties:
@@ -145,6 +292,39 @@ definitions:
       total_seats:
         type: integer
     type: object
+  http.SectionSeatsResponse:
+    properties:
+      available:
+        type: integer
+      booked:
+        type: integer
+      booked_value_minor:
+        type: integer
+      capacity:
+        type: integer
+      name:
+        type: string
+      reserved:
+        type: integer
+    type: object
+  http.UpdateEventRequest:
+    properties:
+      description:
+        type: string
+      ends_at:
+        type: string
+      name:
+        type: string
+      starts_at:
+        type: string
+      venue:
+        type: string
+    type: object
+  http.UpdatedEventResponse:
+    properties:
+      event:
+        $ref: '#/definitions/http.EventResponse'
+    type: object
 info:
   contact: {}
   description: 'Event catalogue: browse events and their seat maps, and create new
@@ -152,9 +332,460 @@ info:
   title: event-service API
   version: "1.0"
 paths:
+  /admin/events:
+    get:
+      description: Events in every status, newest first, each with its capacity and
+        its available, reserved and booked seat counts. Filter by status (repeatable),
+        q (name contains, any case, at most 100 characters) and when (upcoming or
+        past). Paginated with limit/offset.
+      parameters:
+      - collectionFormat: multi
+        description: only these statuses
+        in: query
+        items:
+          enum:
+          - draft
+          - on_sale
+          - paused
+          - cancelled
+          type: string
+        name: status
+        type: array
+      - description: name contains this text, any case
+        in: query
+        name: q
+        type: string
+      - description: 'upcoming: not ended yet, past: ended'
+        enum:
+        - upcoming
+        - past
+        in: query
+        name: when
+        type: string
+      - description: page size (default 20, max 100)
+        in: query
+        name: limit
+        type: integer
+      - description: rows to skip (default 0)
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.PaginatedAdminEventsResponse'
+        "400":
+          description: unknown status or when, q too long, or invalid limit/offset
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: invalid or missing bearer token
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: caller is not listed in EVENT_ADMIN_USER_IDS
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: internal server error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List events for admins
+      tags:
+      - admin-events
+  /admin/events/{eventID}:
+    get:
+      description: One event in any status, drafts included, with its status, cancel
+        reason and the time of its last status change.
+      parameters:
+      - description: event UUID
+        in: path
+        name: eventID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.AdminEventResponse'
+        "400":
+          description: eventID is not a UUID
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: invalid or missing bearer token
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: caller is not listed in EVENT_ADMIN_USER_IDS
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: no such event
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: internal server error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get one event for admins
+      tags:
+      - admin-events
+    put:
+      consumes:
+      - application/json
+      description: Replaces the name, description, venue and dates of an event that
+        is not cancelled and has not ended. ends_at must be after now. Each save is
+        recorded in the history with the fields it changed.
+      parameters:
+      - description: event UUID
+        in: path
+        name: eventID
+        required: true
+        type: string
+      - description: the new details
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/http.UpdateEventRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.UpdatedEventResponse'
+        "400":
+          description: eventID is not a UUID, malformed body, or invalid details or
+            ends_at not after now
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: invalid or missing bearer token
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: caller is not listed in EVENT_ADMIN_USER_IDS
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: no such event
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "409":
+          description: the event is cancelled or has ended
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: internal server error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Edit an event's details
+      tags:
+      - admin-events
+  /admin/events/{eventID}/cancel:
+    post:
+      consumes:
+      - application/json
+      description: Cancels an on-sale or paused event that has not ended, for good.
+        The reason is shown on the public event page. Publishes EventCancelled, which
+        cancels the event's bookings. Recorded in the history.
+      parameters:
+      - description: event UUID
+        in: path
+        name: eventID
+        required: true
+        type: string
+      - description: why the event is cancelled
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/http.CancelEventRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.EventStatusResponse'
+        "400":
+          description: eventID is not a UUID, malformed body, or a reason that is
+            empty or longer than 500 characters
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: invalid or missing bearer token
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: caller is not listed in EVENT_ADMIN_USER_IDS
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: no such event
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "409":
+          description: the event is a draft, already cancelled or has ended
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: internal server error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Cancel an event
+      tags:
+      - admin-events
+  /admin/events/{eventID}/history:
+    get:
+      description: 'The event''s changes, newest first: action, admin id, from and
+        to status, reason, changed fields and time. Paginated with limit/offset.'
+      parameters:
+      - description: event UUID
+        in: path
+        name: eventID
+        required: true
+        type: string
+      - description: page size (default 20, max 100)
+        in: query
+        name: limit
+        type: integer
+      - description: rows to skip (default 0)
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.PaginatedEventChangesResponse'
+        "400":
+          description: eventID is not a UUID, or invalid limit/offset
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: invalid or missing bearer token
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: caller is not listed in EVENT_ADMIN_USER_IDS
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: no such event
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: internal server error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List an event's history
+      tags:
+      - admin-events
+  /admin/events/{eventID}/pause:
+    post:
+      description: Moves an on-sale event that has not ended to paused. Reservations
+        already holding the event's lock finish first; later ones are refused. Recorded
+        in the history.
+      parameters:
+      - description: event UUID
+        in: path
+        name: eventID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.EventStatusResponse'
+        "400":
+          description: eventID is not a UUID
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: invalid or missing bearer token
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: caller is not listed in EVENT_ADMIN_USER_IDS
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: no such event
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "409":
+          description: the event is not on sale, or has ended
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: internal server error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Pause sales for an event
+      tags:
+      - admin-events
+  /admin/events/{eventID}/publish:
+    post:
+      description: Moves a draft that has not ended on sale. Recorded in the history.
+      parameters:
+      - description: event UUID
+        in: path
+        name: eventID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.PublishedEventResponse'
+        "400":
+          description: eventID is not a UUID
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: invalid or missing bearer token
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: caller is not listed in EVENT_ADMIN_USER_IDS
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: no such event
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "409":
+          description: the event is not a draft, or has ended
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: internal server error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Publish a draft event
+      tags:
+      - admin-events
+  /admin/events/{eventID}/resume:
+    post:
+      description: Moves a paused event that has not ended back on sale. Recorded
+        in the history.
+      parameters:
+      - description: event UUID
+        in: path
+        name: eventID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.EventStatusResponse'
+        "400":
+          description: eventID is not a UUID
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: invalid or missing bearer token
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: caller is not listed in EVENT_ADMIN_USER_IDS
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: no such event
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "409":
+          description: the event is not paused, or has ended
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: internal server error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Resume sales for an event
+      tags:
+      - admin-events
+  /admin/events/{eventID}/summary:
+    get:
+      description: 'Per section, ordered by name, and in total: the seat counts by
+        status and the face value of booked seats in minor units, capped at the largest
+        64-bit integer.'
+      parameters:
+      - description: event UUID
+        in: path
+        name: eventID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.EventSummaryResponse'
+        "400":
+          description: eventID is not a UUID
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: invalid or missing bearer token
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: caller is not listed in EVENT_ADMIN_USER_IDS
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: no such event
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: internal server error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Summarise an event's seats
+      tags:
+      - admin-events
   /events:
     get:
-      description: Browse events newest first. Optionally restrict to upcoming events.
+      description: Browse events that are on sale or paused, newest first. Drafts
+        and cancelled events are never listed. Optionally restrict to upcoming events.
         Paginated with limit/offset.
       parameters:
       - description: only events that have not ended yet
@@ -191,9 +822,11 @@ paths:
       consumes:
       - application/json
       description: Creates a new event and expands the given seat layout (rectangular
-        sections + per-seat exceptions) into its seat map, all in one transaction.
-        A 100k-seat venue is a ~1KB body. The seat map is read back (paginated) via
-        GET /api/v1/events/{eventID}/seats; this response carries only the seat count.
+        sections + per-seat exceptions) into its seat map, and records a created history
+        entry with the admin's id, all in one transaction. status is draft or on_sale
+        (the default); a draft is hidden from every public read. A 100k-seat venue
+        is a ~1KB body. The seat map is read back (paginated) via GET /api/v1/events/{eventID}/seats;
+        this response carries only the seat count.
       parameters:
       - description: event fields plus the seat layout to expand
         in: body
@@ -209,8 +842,8 @@ paths:
           schema:
             $ref: '#/definitions/http.CreateEventResponse'
         "400":
-          description: malformed body, invalid event or over-long text, invalid or
-            too-large layout, or no seats
+          description: malformed body, invalid event or over-long text, status other
+            than draft or on_sale, invalid or too-large layout, or no seats
           schema:
             $ref: '#/definitions/http.ErrorResponse'
         "401":
@@ -236,7 +869,8 @@ paths:
       - events
   /events/{eventID}:
     get:
-      description: Fetch a single event by its UUID.
+      description: Fetch a single event by its UUID. A draft is not found; a cancelled
+        event is returned with its cancel_reason.
       parameters:
       - description: event UUID
         in: path
@@ -255,7 +889,7 @@ paths:
           schema:
             $ref: '#/definitions/http.ErrorResponse'
         "404":
-          description: no such event
+          description: no such event, or the event is a draft
           schema:
             $ref: '#/definitions/http.ErrorResponse'
         "500":
@@ -304,7 +938,7 @@ paths:
           schema:
             $ref: '#/definitions/http.ErrorResponse'
         "404":
-          description: no such event
+          description: no such event, or the event is a draft
           schema:
             $ref: '#/definitions/http.ErrorResponse'
         "500":
@@ -345,7 +979,7 @@ paths:
           schema:
             $ref: '#/definitions/http.ErrorResponse'
         "404":
-          description: no such event
+          description: no such event, or the event is a draft
           schema:
             $ref: '#/definitions/http.ErrorResponse'
         "500":

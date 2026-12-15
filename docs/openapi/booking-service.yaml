@@ -3,10 +3,12 @@ info:
   title: booking-service API
   description: >
     Seat bookings for the ticket booking platform. Reached through the Kong API
-    Gateway. Every route is under the `booking-routes` Kong route: a JWT bearer
+    Gateway. Customer routes are under the `booking-routes` Kong route: a JWT bearer
     token is required (Kong verifies the `exp` claim and the service verifies
     the signature and issuer) and the limit is 300 requests/minute per client
-    IP. Implemented in Rust (axum) under `services/booking-service`.
+    IP. The `/api/v1/admin/bookings` routes use the `booking-admin-routes` Kong
+    route instead: 600 requests/minute, and the token's `sub` must be listed in
+    `BOOKING_ADMIN_USER_IDS`. Implemented in Rust (axum) under `services/booking-service`.
   version: "1.0.0"
 servers:
   - url: http://localhost:8000
@@ -18,6 +20,8 @@ security:
 tags:
   - name: bookings
     description: The caller's own bookings, routed via Kong's `/api/v1/bookings` prefix.
+  - name: admin-bookings
+    description: Every user's bookings, under `/api/v1/admin/bookings`.
 
 paths:
   /api/v1/bookings:
@@ -76,7 +80,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
-          description: The caller would hold more than 10 seats for this event
+          description: The caller would hold more than 10 seats for this event, or the event is cancelled (`event cancelled`)
           content:
             application/json:
               schema:
@@ -121,7 +125,7 @@ paths:
     post:
       tags: [bookings]
       summary: Confirm a held booking
-      description: Repeating the call on a confirmed booking changes nothing.
+      description: Repeating the call on a confirmed booking of an open event changes nothing. A booking of a cancelled event is refused with 409 whatever its status.
       operationId: confirmBooking
       responses:
         '200':
@@ -139,7 +143,8 @@ paths:
         '409':
           description: >
             The seats are not reserved yet, the hold expired, a discount is
-            pending (`discount pending`), or the booking is cancelled
+            pending (`discount pending`), the booking is cancelled, or the
+            event is cancelled (`event cancelled`)
           content:
             application/json:
               schema:
@@ -253,6 +258,232 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/admin/bookings:
+    get:
+      tags: [admin-bookings]
+      summary: List every user's bookings, newest first
+      description: >
+        Rate limit: 600 req/min.
+      operationId: adminListBookings
+      parameters:
+        - name: event_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: user_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, held, confirmed, cancelled]
+        - name: checked_in
+          in: query
+          description: Only checked-in (`true`) or not checked-in (`false`) bookings.
+          schema:
+            type: boolean
+        - name: limit
+          in: query
+          description: Page size. Values above 100 are clamped to 100.
+          schema:
+            type: integer
+            minimum: 1
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: A page of bookings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAdminBookingsResponse'
+        '400':
+          description: Invalid filter or pagination parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/AdminRateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/bookings/summary:
+    get:
+      tags: [admin-bookings]
+      summary: Summarise an event's bookings
+      description: >
+        Counts by status and the value of the confirmed bookings. An event with
+        no bookings answers all zeros. Rate limit: 600 req/min.
+      operationId: adminBookingSummary
+      parameters:
+        - name: event_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingSummaryResponse'
+        '400':
+          description: Missing or invalid `event_id`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/AdminRateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/bookings/{id}:
+    parameters:
+      - $ref: '#/components/parameters/BookingId'
+    get:
+      tags: [admin-bookings]
+      summary: Read any user's booking
+      description: >
+        Includes the cancel and check-in details. Rate limit: 600 req/min.
+      operationId: adminGetBooking
+      responses:
+        '200':
+          description: Booking found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminBookingResponse'
+        '400':
+          description: The id is not a UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/AdminRateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/bookings/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/BookingId'
+    post:
+      tags: [admin-bookings]
+      summary: Cancel a booking for its customer
+      description: >
+        Cancels a pending, held or confirmed booking, records the admin and the
+        note, and publishes `BookingCancelled`. Rate limit: 600 req/min.
+      operationId: adminCancelBooking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminCancelRequest'
+      responses:
+        '200':
+          description: The booking is cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminBookingResponse'
+        '400':
+          description: The id is not a UUID, the body is not valid JSON of this shape, or the
+            note is not 1 to 500 characters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '409':
+          description: The booking is already cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/AdminRateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/bookings/{id}/check-in:
+    parameters:
+      - $ref: '#/components/parameters/BookingId'
+    post:
+      tags: [admin-bookings]
+      summary: Check a confirmed booking in
+      description: >
+        `event_id` is the event being admitted to. A booking is checked in once.
+        Rate limit: 600 req/min.
+      operationId: adminCheckInBooking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckInRequest'
+      responses:
+        '200':
+          description: The booking is checked in
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminBookingResponse'
+        '400':
+          description: The id or `event_id` is not a UUID, or the body is not valid JSON of this shape
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '409':
+          description: Refused, with `code` saying why
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckInRefusedResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/AdminRateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -289,6 +520,20 @@ components:
             $ref: '#/components/schemas/ErrorResponse'
     RateLimited:
       description: Rate limit exceeded (300 req/min)
+    AdminRateLimited:
+      description: Rate limit exceeded (600 req/min)
+    Forbidden:
+      description: The caller is not listed in `BOOKING_ADMIN_USER_IDS`
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    AdminNotFound:
+      description: No such booking
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
     InternalError:
       description: Internal server error
       content:
@@ -412,6 +657,118 @@ components:
           type: string
           nullable: true
           description: Why the request was refused, set when `rejected`.
+
+    AdminBookingResponse:
+      allOf:
+        - $ref: '#/components/schemas/BookingResponse'
+        - type: object
+          required: [cancelled_by, cancel_note, checked_in_at, checked_in_by]
+          properties:
+            cancelled_by:
+              type: string
+              format: uuid
+              nullable: true
+              description: The admin who cancelled the booking.
+            cancel_note:
+              type: string
+              nullable: true
+            checked_in_at:
+              type: string
+              format: date-time
+              nullable: true
+            checked_in_by:
+              type: string
+              format: uuid
+              nullable: true
+
+    PaginatedAdminBookingsResponse:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminBookingResponse'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    StatusCountsResponse:
+      type: object
+      required: [pending, held, confirmed, cancelled]
+      properties:
+        pending:
+          type: integer
+          format: int64
+        held:
+          type: integer
+          format: int64
+        confirmed:
+          type: integer
+          format: int64
+        cancelled:
+          type: integer
+          format: int64
+
+    BookingSummaryResponse:
+      type: object
+      required: [by_status, confirmed_seats, ticket_value_minor, discount_minor, net_minor, checked_in_bookings, checked_in_seats, open_bookings]
+      properties:
+        by_status:
+          $ref: '#/components/schemas/StatusCountsResponse'
+        confirmed_seats:
+          type: integer
+          format: int64
+        ticket_value_minor:
+          type: integer
+          format: int64
+        discount_minor:
+          type: integer
+          format: int64
+        net_minor:
+          type: integer
+          format: int64
+        checked_in_bookings:
+          type: integer
+          format: int64
+        checked_in_seats:
+          type: integer
+          format: int64
+        open_bookings:
+          type: integer
+          format: int64
+          description: Pending, held and confirmed bookings.
+
+    AdminCancelRequest:
+      type: object
+      required: [note]
+      properties:
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Surrounding whitespace is trimmed.
+
+    CheckInRequest:
+      type: object
+      required: [event_id]
+      properties:
+        event_id:
+          type: string
+          format: uuid
+
+    CheckInRefusedResponse:
+      type: object
+      required: [error, code]
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          enum: [not_confirmed, wrong_event, already_checked_in]
+        checked_in_at:
+          type: string
+          format: date-time
+          description: Present only for `already_checked_in`.
 
     PaginationMeta:
       type: object

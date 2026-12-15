@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::env;
 use std::sync::Arc;
 
+use ::metrics::gauge;
 use axum::middleware::from_fn;
 use axum::routing::get;
 use chrono::Duration;
@@ -10,17 +11,21 @@ use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 use uuid::Uuid;
 
-use user_service::adapter::email::{HttpEmailGateway, StubEmailGateway};
+use user_service::adapter::email::{
+    HttpEmailGateway, LogMailer, SmtpMailer, SmtpSettings, StubEmailGateway,
+};
 use user_service::adapter::http::{build_router, metrics, request_log, ApiDoc};
 use user_service::adapter::messaging::kafka::SagaConsumer;
 use user_service::adapter::payment::{HttpPaymentGateway, StubOutcome, StubPaymentGateway};
 use user_service::adapter::security::JwtKeys;
-use user_service::app::{self, run_renewal_batch, App, AppConfig, Gateways};
-use user_service::domain::{EmailGateway, PaymentGateway, RenewalPolicy};
+use user_service::app::{
+    self, run_email_dispatch_pass, run_renewal_batch, App, AppConfig, Gateways,
+};
+use user_service::domain::{EmailGateway, Mailer, PaymentGateway, RenewalPolicy};
 use user_service::platform::{self, db};
 use user_service::usecase::{
-    EnqueueDueRenewalsUseCase, EnqueueOutcome, ProcessRenewalAttemptUseCase,
-    SendDunningEmailUseCase,
+    DispatchEmailsUseCase, EmailDispatchSettings, EnqueueDueRenewalsUseCase, EnqueueOutcome,
+    ProcessRenewalAttemptUseCase, SendDunningEmailUseCase,
 };
 
 fn key_file_from_env(var: &str) -> Vec<u8> {
@@ -58,6 +63,106 @@ fn admin_user_ids_from_env(key: &str) -> HashSet<Uuid> {
 
 fn provider_base_url(key: &str) -> Option<String> {
     env::var(key).ok().filter(|v| !v.trim().is_empty())
+}
+
+struct ChosenMailer {
+    mailer: Arc<dyn Mailer>,
+    send_timeout: Option<Duration>,
+}
+
+fn mailer_from_env() -> ChosenMailer {
+    let settings = SmtpSettings::from_lookup(
+        |key| env::var(key).ok(),
+        |path| {
+            std::fs::read_to_string(path)
+                .map_err(|e| format!("SMTP_PASSWORD_FILE: cannot read {path}: {e}"))
+        },
+    )
+    .unwrap_or_else(|reason| panic!("{reason}"));
+    match &settings {
+        Some(settings) => tracing::info!(
+            host = %settings.host,
+            port = settings.port,
+            "emails are sent over SMTP"
+        ),
+        None => tracing::warn!("SMTP_HOST is not set, emails are logged and skipped"),
+    }
+    choose_mailer(settings).unwrap_or_else(|reason| panic!("{reason}"))
+}
+
+fn choose_mailer(settings: Option<SmtpSettings>) -> Result<ChosenMailer, String> {
+    let Some(settings) = settings else {
+        return Ok(ChosenMailer {
+            mailer: Arc::new(LogMailer),
+            send_timeout: None,
+        });
+    };
+    let timeout = settings.timeout;
+    let send_timeout =
+        Duration::from_std(timeout).map_err(|_| "SMTP_TIMEOUT_SECS is too large".to_string())?;
+    Ok(ChosenMailer {
+        mailer: Arc::new(SmtpMailer::new(settings)?),
+        send_timeout: Some(send_timeout),
+    })
+}
+
+fn email_dispatch_settings_from_env() -> EmailDispatchSettings {
+    let d = EmailDispatchSettings::default();
+    let settings = EmailDispatchSettings {
+        batch: env_parse("EMAIL_DISPATCH_BATCH", d.batch),
+        lease: Duration::seconds(env_parse("EMAIL_CLAIM_LEASE_SECS", d.lease.num_seconds())),
+    };
+    assert!(
+        settings.batch >= 1,
+        "EMAIL_DISPATCH_BATCH must be at least 1"
+    );
+    assert!(
+        settings.lease > Duration::zero(),
+        "EMAIL_CLAIM_LEASE_SECS must be positive"
+    );
+    settings
+}
+
+fn spawn_email_dispatcher(
+    dispatch: Arc<DispatchEmailsUseCase>,
+    interval: std::time::Duration,
+    shutdown: CancellationToken,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(interval);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                _ = shutdown.cancelled() => return,
+                _ = ticker.tick() => {
+                    run_email_dispatch_pass(&dispatch, &shutdown).await;
+                }
+            }
+        }
+    })
+}
+
+fn spawn_email_queue_reporter(
+    dispatch: Arc<DispatchEmailsUseCase>,
+    interval: std::time::Duration,
+    shutdown: CancellationToken,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(interval);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                _ = shutdown.cancelled() => return,
+                _ = ticker.tick() => match dispatch.health().await {
+                    Ok(health) => {
+                        gauge!("email_notifications_overdue").set(health.overdue as f64);
+                        gauge!("email_notifications_failed").set(health.failed as f64);
+                    }
+                    Err(e) => tracing::error!(error = %e, "email queue health check failed"),
+                },
+            }
+        }
+    })
 }
 
 fn renewal_policy_from_env() -> RenewalPolicy {
@@ -145,6 +250,8 @@ async fn main() {
     let kafka_brokers = env::var("KAFKA_BROKERS").expect("KAFKA_BROKERS must be set");
     let booking_events_topic =
         env::var("KAFKA_BOOKING_EVENTS_TOPIC").unwrap_or_else(|_| "booking.events".to_string());
+    let event_events_topic =
+        env::var("KAFKA_EVENT_EVENTS_TOPIC").unwrap_or_else(|_| "event.events".to_string());
     let consumer_max_attempts: u32 = env_parse("KAFKA_CONSUMER_MAX_ATTEMPTS", 20);
     let max_connections: u32 = env_parse("DB_MAX_CONNECTIONS", 10);
 
@@ -199,6 +306,17 @@ async fn main() {
         None => Arc::new(StubEmailGateway::from_env("EMAIL_STUB_FAIL")),
     };
 
+    let chosen_mailer = mailer_from_env();
+    let email_dispatch = email_dispatch_settings_from_env();
+    if let Some(send_timeout) = chosen_mailer.send_timeout {
+        assert!(
+            email_dispatch.lease_outlasts_batch(send_timeout),
+            "EMAIL_CLAIM_LEASE_SECS must be above EMAIL_DISPATCH_BATCH x (SMTP_TIMEOUT_SECS + 5), otherwise a claim can expire while its batch is still sending"
+        );
+    }
+    let email_dispatch_interval =
+        std::time::Duration::from_secs(env_parse("EMAIL_DISPATCH_INTERVAL", 30u64).max(1));
+
     let renewal_policy = renewal_policy_from_env();
     assert!(
         renewal_policy.has_valid_dunning_schedule(),
@@ -217,10 +335,12 @@ async fn main() {
             jwt_issuer: env::var("JWT_ISSUER").unwrap_or_else(|_| "user-service".to_string()),
             renewal_policy,
             admin_user_ids,
+            email_dispatch,
         },
         Gateways {
             payment: payment_gateway,
             email: email_gateway,
+            mailer: chosen_mailer.mailer,
         },
     );
 
@@ -239,6 +359,24 @@ async fn main() {
     )
     .expect("failed to create the booking.events consumer");
     let booking_consumer_task = tokio::spawn(booking_consumer.run(shutdown.clone()));
+    let event_consumer = SagaConsumer::new(
+        &kafka_brokers,
+        &event_events_topic,
+        consumer_max_attempts,
+        application.event_events_handler(),
+    )
+    .expect("failed to create the event.events consumer");
+    let event_consumer_task = tokio::spawn(event_consumer.run(shutdown.clone()));
+    let email_dispatcher_task = spawn_email_dispatcher(
+        application.dispatch_emails.clone(),
+        email_dispatch_interval,
+        shutdown.clone(),
+    );
+    let email_reporter_task = spawn_email_queue_reporter(
+        application.dispatch_emails.clone(),
+        email_dispatch_interval,
+        shutdown.clone(),
+    );
 
     let metrics_pool = pool.clone();
     let state = application.state.clone();
@@ -277,6 +415,15 @@ async fn main() {
     if let Err(e) = booking_consumer_task.await {
         tracing::error!(error = %e, "booking.events consumer task failed");
     }
+    if let Err(e) = event_consumer_task.await {
+        tracing::error!(error = %e, "event.events consumer task failed");
+    }
+    if let Err(e) = email_dispatcher_task.await {
+        tracing::error!(error = %e, "email dispatcher task failed");
+    }
+    if let Err(e) = email_reporter_task.await {
+        tracing::error!(error = %e, "email queue reporter task failed");
+    }
 }
 
 async fn shutdown_signal(shutdown: CancellationToken) {
@@ -304,4 +451,31 @@ async fn shutdown_signal(shutdown: CancellationToken) {
 
     shutdown.cancel();
     tracing::info!("shutdown signal received, draining in-flight requests");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use user_service::adapter::email::SmtpTls;
+
+    #[test]
+    fn only_the_smtp_mailer_carries_a_send_timeout_for_the_lease_check() {
+        assert_eq!(choose_mailer(None).unwrap().send_timeout, None);
+
+        let smtp = choose_mailer(Some(SmtpSettings {
+            host: "smtp.example.com".to_string(),
+            port: 587,
+            tls: SmtpTls::StartTls,
+            credentials: None,
+            from: "tickets@example.com".to_string(),
+            timeout: std::time::Duration::from_secs(10),
+        }))
+        .unwrap();
+        assert_eq!(smtp.send_timeout, Some(Duration::seconds(10)));
+        assert!(!EmailDispatchSettings {
+            batch: 20,
+            lease: Duration::seconds(300),
+        }
+        .lease_outlasts_batch(smtp.send_timeout.unwrap()));
+    }
 }

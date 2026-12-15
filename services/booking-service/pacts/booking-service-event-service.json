@@ -6,6 +6,69 @@
     {
       "contents": {
         "content": {
+          "cancelled_at": "2030-05-01T12:00:00Z",
+          "event_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "reason": "The venue is flooded",
+          "ticketed_event_id": "0d6f4b1a-93c2-4e55-8f3a-2b7c5d9e1a44"
+        },
+        "contentType": "application/json",
+        "encoded": false
+      },
+      "description": "an on-sale event was cancelled",
+      "matchingRules": {
+        "body": {
+          "$.cancelled_at": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+              }
+            ]
+          },
+          "$.event_id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            ]
+          },
+          "$.reason": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "type"
+              }
+            ]
+          },
+          "$.ticketed_event_id": {
+            "combine": "AND",
+            "matchers": [
+              {
+                "match": "regex",
+                "regex": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            ]
+          }
+        }
+      },
+      "metadata": {
+        "event_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "event_type": "EventCancelled"
+      },
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "an event is on sale"
+        }
+      ],
+      "type": "Asynchronous/Messages"
+    },
+    {
+      "contents": {
+        "content": {
           "booking_id": "3f2b8c1e-5a47-4d0e-9a52-1c6f0e7d2b90",
           "event_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
           "failed_at": "2030-05-01T12:00:00Z",

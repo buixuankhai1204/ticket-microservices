@@ -57,6 +57,7 @@ impl Service {
         let port = free_port();
         let mut env = base_env(database_url, port, kafka_brokers());
         env.push(("KAFKA_BOOKING_EVENTS_TOPIC", unique("booking.events")));
+        env.push(("KAFKA_EVENT_EVENTS_TOPIC", unique("event.events")));
         env.extend(extra.iter().cloned());
         let child = command(&env)
             .stdout(Stdio::null())
@@ -202,7 +203,7 @@ async fn the_compiled_binary_migrates_serves_the_api_and_exits_cleanly_on_sigter
         .fetch_one(&db.pool)
         .await
         .unwrap();
-    assert_eq!(migrations, 13);
+    assert_eq!(migrations, 15);
 
     let account = service.api.signup().await;
     let (status, profile) = service
@@ -419,7 +420,7 @@ async fn the_background_jobs_started_by_main_renew_a_due_subscription_on_their_o
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
-async fn the_consumer_started_by_main_grants_stars_from_kafka_and_dead_letters_poison_while_serving(
+async fn the_consumers_started_by_main_grant_stars_queue_emails_and_dead_letter_poison_while_serving(
 ) {
     let db = new_database().await;
     let brokers = kafka_brokers();
@@ -427,10 +428,20 @@ async fn the_consumer_started_by_main_grants_stars_from_kafka_and_dead_letters_p
     let dlq = format!("{topic}.dlq");
     create_topic(brokers, &topic, None).await;
     create_topic(brokers, &dlq, None).await;
-    let mut service =
-        Service::start(&db.url, &[("KAFKA_BOOKING_EVENTS_TOPIC", topic.clone())]).await;
+    let event_topic = unique("event.events");
+    create_topic(brokers, &event_topic, None).await;
+    create_topic(brokers, &format!("{event_topic}.dlq"), None).await;
+    let mut service = Service::start(
+        &db.url,
+        &[
+            ("KAFKA_BOOKING_EVENTS_TOPIC", topic.clone()),
+            ("KAFKA_EVENT_EVENTS_TOPIC", event_topic.clone()),
+        ],
+    )
+    .await;
     let account = service.api.signup().await;
     let booking_id = Uuid::new_v4();
+    let ticketed_event_id = Uuid::new_v4();
     let key = booking_id.to_string();
 
     produce(
@@ -452,7 +463,7 @@ async fn the_consumer_started_by_main_grants_stars_from_kafka_and_dead_letters_p
             &serde_json::to_vec(&booking_event_payload(
                 booking_id,
                 account.id,
-                Uuid::new_v4(),
+                ticketed_event_id,
             ))
             .unwrap(),
         ),
@@ -472,6 +483,36 @@ async fn the_consumer_started_by_main_grants_stars_from_kafka_and_dead_letters_p
     })
     .await;
     assert_eq!(membership["qualifying_stars"], 10);
+
+    let rescheduled = json!({
+        "event_id": Uuid::new_v4(),
+        "ticketed_event_id": ticketed_event_id,
+        "name": "Gala",
+        "venue": "Hall",
+        "old_starts_at": "2031-05-01T19:00:00Z",
+        "old_ends_at": "2031-05-01T22:00:00Z",
+        "new_starts_at": "2031-06-02T20:15:00Z",
+        "new_ends_at": "2031-06-02T23:00:00Z",
+        "rescheduled_at": "2031-04-01T09:00:00Z"
+    });
+    produce(
+        brokers,
+        &event_topic,
+        &ticketed_event_id.to_string(),
+        Some(&serde_json::to_vec(&rescheduled).unwrap()),
+        &[("event_type", "EventRescheduled")],
+    )
+    .await;
+    eventually(Duration::from_secs(60), || async {
+        let queued: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM email_notifications WHERE user_id = $1")
+                .bind(account.id)
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+        (queued == 1).then_some(())
+    })
+    .await;
 
     let dead = read_all(brokers, &dlq).await;
     assert_eq!(dead.len(), 1);
