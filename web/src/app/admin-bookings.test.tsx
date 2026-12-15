@@ -46,7 +46,9 @@ const cancelled = {
   checked_in_by: null,
 };
 
-function page(data: (typeof booking)[], offset = 0, total = data.length) {
+const arriving = { ...booking, checked_in_at: null, checked_in_by: null };
+
+function page(data: object[], offset = 0, total = data.length) {
   return HttpResponse.json({
     data,
     pagination: { limit: 20, offset, total, has_more: offset + 20 < total },
@@ -161,7 +163,7 @@ describe('admin bookings screen', () => {
     let current: typeof booking | typeof cancelled = booking;
     let sent: unknown;
     server.use(
-      http.get('*/api/v1/admin/bookings', () => page([current as never])),
+      http.get('*/api/v1/admin/bookings', () => page([current])),
       http.get(`*/api/v1/admin/bookings/${BOOKING_ID}`, () =>
         HttpResponse.json(current),
       ),
@@ -203,6 +205,129 @@ describe('admin bookings screen', () => {
       document.activeElement as HTMLElement,
     );
   });
+
+  it('checks a booking in from the panel and leaves the door screen empty', async () => {
+    let current: object = arriving;
+    let sent: unknown;
+    server.use(
+      http.get('*/api/v1/admin/bookings', () => page([current])),
+      http.get(`*/api/v1/admin/bookings/${BOOKING_ID}`, () =>
+        HttpResponse.json(current),
+      ),
+      http.get('*/api/v1/admin/bookings/summary', () =>
+        HttpResponse.json({
+          by_status: { pending: 0, held: 0, confirmed: 1, cancelled: 0 },
+          confirmed_seats: 2,
+          ticket_value_minor: 5000,
+          discount_minor: 500,
+          net_minor: 4500,
+          checked_in_bookings: 1,
+          checked_in_seats: 2,
+          open_bookings: 1,
+        }),
+      ),
+      http.post(
+        `*/api/v1/admin/bookings/${BOOKING_ID}/check-in`,
+        async ({ request }) => {
+          sent = await request.json();
+          current = booking;
+          return HttpResponse.json(booking);
+        },
+      ),
+    );
+    const { router } = renderApp('/admin/bookings');
+    const user = userEvent.setup();
+    const row = () =>
+      screen.getByRole('row', { name: new RegExp(BOOKING_ID), hidden: true });
+
+    await user.click(await screen.findByRole('button', { name: BOOKING_ID }));
+    const checkIn = await screen.findByRole('button', { name: 'Check in' });
+    expect(row()).toHaveTextContent(/—$/);
+    await user.click(checkIn);
+
+    expect(await screen.findByText('Booking checked in.')).toBeVisible();
+    expect(sent).toEqual({ event_id: EVENT_ID });
+    expect((await timeline()).at(-1)).toMatch(/^Checked in.*By admin admin-7$/);
+    await waitFor(() => expect(row()).not.toHaveTextContent(/—$/));
+    expect(checkIn).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Booking' })).toContainElement(
+      document.activeElement as HTMLElement,
+    );
+
+    await router.navigate(`/admin/check-in?event=${EVENT_ID}`);
+
+    expect(
+      await screen.findByText('Checked in 2 of 2 seats'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(`Booking ${BOOKING_ID}`)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['held', { ...arriving, status: 'held' }],
+    ['cancelled', cancelled],
+    ['already checked in', booking],
+  ])('offers no check-in for a booking that is %s', async (_, shown) => {
+    server.use(
+      http.get(`*/api/v1/admin/bookings/${BOOKING_ID}`, () =>
+        HttpResponse.json(shown),
+      ),
+    );
+    renderApp(`/admin/bookings?booking=${BOOKING_ID}`);
+
+    expect(await screen.findByRole('list', { name: 'Timeline' })).toBeVisible();
+    expect(
+      panel().queryByRole('button', { name: 'Check in' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'an earlier check-in',
+      409,
+      { code: 'already_checked_in', checked_in_at: '2030-06-02T18:00:00Z' },
+      booking,
+      /^Already checked in at .*2030/,
+    ],
+    [
+      'a booking no longer confirmed',
+      409,
+      { code: 'not_confirmed' },
+      cancelled,
+      'This booking is not confirmed.',
+    ],
+    [
+      'a server failure',
+      500,
+      {},
+      arriving,
+      'We could not confirm the check-in. Check the booking before you try again.',
+    ],
+    ['a 403', 403, {}, arriving, 'You have no access to this page.'],
+  ])(
+    'says why a check-in is refused for %s and reloads the booking',
+    async (_, status, body, after, shown) => {
+      let current: object = arriving;
+      server.use(
+        http.get(`*/api/v1/admin/bookings/${BOOKING_ID}`, () =>
+          HttpResponse.json(current),
+        ),
+        http.post(`*/api/v1/admin/bookings/${BOOKING_ID}/check-in`, () => {
+          current = after;
+          return HttpResponse.json({ error: 'refused', ...body }, { status });
+        }),
+      );
+      renderApp(`/admin/bookings?booking=${BOOKING_ID}`);
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByRole('button', { name: 'Check in' }));
+
+      expect(await panel().findByText(shown)).toBeVisible();
+      expect(
+        panel().queryAllByRole('button', { name: 'Check in' }),
+      ).toHaveLength(after === arriving ? 1 : 0);
+      expect(screen.queryByText('Booking checked in.')).not.toBeInTheDocument();
+    },
+  );
 
   it.each([
     [409, 'booking is already cancelled', 'This booking is already cancelled.'],
