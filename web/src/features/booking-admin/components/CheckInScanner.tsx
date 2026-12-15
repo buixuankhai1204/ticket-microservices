@@ -11,13 +11,13 @@ import { ErrorState } from '@/shared/ui/ErrorState';
 import { NoAccess } from '@/shared/ui/NoAccess';
 import { TextField } from '@/shared/ui/TextField';
 import { useBookingSummary } from '../api/adminBookings';
-import { useCheckIn } from '../api/checkIn';
+import { useCheckIns } from '../api/checkIn';
 import { acceptedVerdict, rejectedVerdict } from '../model/checkIn';
 import { CheckInResult } from './CheckInResult';
 
 export function CheckInScanner({ eventId }: { eventId: string }) {
   const summary = useBookingSummary(eventId);
-  const checkIn = useCheckIn(eventId);
+  const { scans, scan } = useCheckIns(eventId);
   const [entry, setEntry] = useState('');
   const input = useRef<HTMLInputElement>(null);
 
@@ -25,7 +25,10 @@ export function CheckInScanner({ eventId }: { eventId: string }) {
     input.current?.focus();
   }, []);
 
-  if (hasStatus(summary.error, 403) || hasStatus(checkIn.error, 403)) {
+  if (
+    hasStatus(summary.error, 403) ||
+    scans.some(({ error }) => hasStatus(error, 403))
+  ) {
     return <NoAccess />;
   }
 
@@ -36,25 +39,15 @@ export function CheckInScanner({ eventId }: { eventId: string }) {
     if (!bookingId) {
       return;
     }
-    if (checkIn.isPending) {
-      input.current?.select();
-      return;
-    }
     setEntry('');
-    checkIn.mutate(bookingId);
+    scan(bookingId);
   };
 
-  const keepFocus = (event: FocusEvent) => {
-    if (!event.relatedTarget) {
+  const keepFocus = ({ target, relatedTarget }: FocusEvent) => {
+    if (!relatedTarget || relatedTarget.contains(target)) {
       setTimeout(() => input.current?.focus({ preventScroll: true }));
     }
   };
-
-  const verdict = checkIn.data
-    ? acceptedVerdict(checkIn.data)
-    : checkIn.error
-      ? rejectedVerdict(checkIn.error)
-      : undefined;
 
   return (
     <div className="flex flex-col gap-4">
@@ -90,9 +83,20 @@ export function CheckInScanner({ eventId }: { eventId: string }) {
             {summary.data.confirmed_seats} seats
           </p>
         )}
-        {checkIn.variables !== undefined && (
-          <CheckInResult bookingId={checkIn.variables} verdict={verdict} />
-        )}
+        {scans.map(({ id, bookingId, booking, error }) => (
+          <CheckInResult
+            key={id}
+            bookingId={bookingId}
+            verdict={
+              booking
+                ? acceptedVerdict(booking)
+                : error
+                  ? rejectedVerdict(error)
+                  : undefined
+            }
+            compact={scans.length > 1}
+          />
+        ))}
       </div>
     </div>
   );

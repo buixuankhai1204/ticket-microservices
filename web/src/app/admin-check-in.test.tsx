@@ -118,8 +118,10 @@ describe('door check-in', () => {
 
     await user.click(screen.getByRole('button', { name: 'Check in' }));
     expect(await field()).toHaveFocus();
-    await user.click(document.body);
-    await waitFor(async () => expect(await field()).toHaveFocus());
+    for (const blank of [document.body, screen.getByRole('main')]) {
+      await user.click(blank);
+      await waitFor(async () => expect(await field()).toHaveFocus());
+    }
   });
 
   it.each([
@@ -168,7 +170,7 @@ describe('door check-in', () => {
     expect(await field()).toHaveValue('');
   });
 
-  it('holds back a scan that arrives while one is being checked', async () => {
+  it('queues the scans that arrive during a check and answers each', async () => {
     let answer = () => {};
     const answered = new Promise<void>((resolve) => {
       answer = resolve;
@@ -176,25 +178,34 @@ describe('door check-in', () => {
     const sent: string[] = [];
     server.use(
       http.post('*/api/v1/admin/bookings/:id/check-in', async ({ params }) => {
-        sent.push(String(params.id));
+        const id = String(params.id);
+        sent.push(id);
         await answered;
-        return admitted(String(params.id));
+        return id === 'b2'
+          ? refused(409, { code: 'wrong_event' })
+          : admitted(id);
       }),
     );
     renderApp('/admin/check-in?event=event-1');
 
     await scan('b1');
-    expect(await screen.findByText('Checking…')).toBeVisible();
     await scan('b2');
-    answer();
-
-    expect(await screen.findByText('Accepted')).toBeVisible();
-    expect(result('b1')).toBeVisible();
-    expect(await field()).toHaveValue('b2');
+    await scan('b3');
+    await waitFor(() => expect(result('b3')).toHaveTextContent('Checking…'));
+    expect(await field()).toHaveValue('');
     expect(sent).toEqual(['b1']);
 
-    await userEvent.keyboard('{Enter}');
-    await waitFor(() => expect(sent).toEqual(['b1', 'b2']));
+    answer();
+
+    await waitFor(() => expect(result('b3')).toHaveTextContent('Accepted'));
+    expect(result('b1')).toHaveTextContent('Accepted');
+    expect(result('b2')).toHaveTextContent('for another event');
+    expect(sent).toEqual(['b1', 'b2', 'b3']);
+
+    await scan('b4');
+
+    await waitFor(() => expect(result('b4')).toHaveTextContent('Accepted'));
+    expect(screen.getAllByText(/^Booking b/)).toHaveLength(1);
   });
 
   it.each([

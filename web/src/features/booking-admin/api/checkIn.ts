@@ -1,11 +1,23 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  useMutation,
+  useMutationState,
+  useQueryClient,
+  type MutationState,
+} from '@tanstack/react-query';
+import { useCallback, useEffect } from 'react';
 import { request } from '@/shared/api/http';
-import { adminBookingSchema } from '../model/booking';
+import { adminBookingSchema, type AdminBooking } from '../model/booking';
 import { adminBookingsKey } from './adminBookings';
 
-export function useCheckIn(eventId: string) {
+function checkInKey(eventId: string) {
+  return ['admin', 'check-in', eventId];
+}
+
+export function useCheckIns(eventId: string) {
   const client = useQueryClient();
-  return useMutation({
+  const { mutate } = useMutation({
+    mutationKey: checkInKey(eventId),
+    scope: { id: `check-in-${eventId}` },
     mutationFn: (bookingId: string) =>
       request(`/admin/bookings/${encodeURIComponent(bookingId)}/check-in`, {
         method: 'POST',
@@ -16,4 +28,39 @@ export function useCheckIn(eventId: string) {
       void client.invalidateQueries({ queryKey: adminBookingsKey });
     },
   });
+  const scans = useMutationState({
+    filters: { mutationKey: checkInKey(eventId) },
+    select: (mutation) => {
+      const state = mutation.state as MutationState<
+        AdminBooking,
+        Error,
+        string
+      >;
+      return {
+        id: mutation.mutationId,
+        bookingId: state.variables ?? '',
+        booking: state.data,
+        error: state.error,
+      };
+    },
+  });
+
+  const forgetAnswered = useCallback(() => {
+    const cache = client.getMutationCache();
+    cache
+      .findAll({ mutationKey: checkInKey(eventId) })
+      .filter((mutation) => mutation.state.status !== 'pending')
+      .forEach((mutation) => cache.remove(mutation));
+  }, [client, eventId]);
+
+  useEffect(() => forgetAnswered, [forgetAnswered]);
+
+  const scan = (bookingId: string) => {
+    if (!client.isMutating({ mutationKey: checkInKey(eventId) })) {
+      forgetAnswered();
+    }
+    mutate(bookingId);
+  };
+
+  return { scans, scan };
 }

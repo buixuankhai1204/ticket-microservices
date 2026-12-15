@@ -10,13 +10,19 @@ const tones = {
 interface CheckInResultProps {
   bookingId: string;
   verdict?: CheckInVerdict;
+  compact: boolean;
 }
 
-export function CheckInResult({ bookingId, verdict }: CheckInResultProps) {
+export function CheckInResult({
+  bookingId,
+  verdict,
+  compact,
+}: CheckInResultProps) {
   return (
     <div
       className={cn(
-        'flex min-h-48 flex-col items-center justify-center gap-2 rounded-lg border-2 px-4 py-6 text-center',
+        'flex flex-col items-center justify-center gap-2 rounded-lg border-2 px-4 text-center',
+        compact ? 'py-3' : 'min-h-48 py-6',
         verdict
           ? tones[verdict.outcome]
           : 'border-slate-300 bg-white text-slate-800',
