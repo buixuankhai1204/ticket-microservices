@@ -6,18 +6,18 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 
 | ID | Title | Service | Kind | Depends on | Wave | Size | Reviewers | Issue |
 |---|---|---|---|---|---|---|---|---|
-| T1 | Add design tokens and move shared primitives onto them | web | web | — | 1 | S | — | |
-| T2 | Rebuild the site shell and the tickets wallet | web | web | T1 | 2 | M | — | |
-| T3 | Build the home page: hero, quick-booking bar, poster tabs | web | web | T1, T4 | 3 | M | — | |
-| T4 | Rebuild the event page: poster header, status, sticky Book bar | web | web | T1 | 2 | M | — | |
-| T5 | Build the stepper shell, the Seats step and resume from the URL | web | web | T4 | 3 | L | — | |
-| T6 | Build the Food and drinks, Review and Ticket steps with the hold countdown | web | web | T5 | 4 | M | — | |
-| T7 | Build the admin shell: top bar, collapsible sidebar, command palette | web | web | T1 | 2 | M | — | |
-| T8 | Extend the admin dashboard: KPIs, check-ins, attention list, top events | web | web | T7 | 3 | M | — | |
-| T9 | Build the DataTable primitive and move the events and bookings tables onto it | web | web | T7 | 3 | L | security-reviewer | |
-| T10 | Turn the create-event form into a wizard | web | web | T7 | 3 | M | — | |
-| T11 | Move every remaining screen onto the tokens and drop the aliases | web | web | T2, T3, T4, T5, T6, T7, T8, T9, T10 | 5 | M | — | |
-| T12 | Run the accessibility and bundle pass and update the docs | web | web | T11 | 6 | M | — | |
+| T1 | Add design tokens and move shared primitives onto them | web | web | — | 1 | S | — | #512 |
+| T2 | Rebuild the site shell and the tickets wallet | web | web | T1 | 2 | M | — | #513 |
+| T3 | Build the home page: hero, quick-booking bar, poster tabs | web | web | T1, T4 | 3 | M | — | #514 |
+| T4 | Rebuild the event page: poster header, status, sticky Book bar | web | web | T1 | 2 | M | — | #515 |
+| T5 | Build the stepper shell, the Seats step and resume from the URL | web | web | T4 | 3 | L | — | #516 |
+| T6 | Build the Food and drinks, Review and Ticket steps with the hold countdown | web | web | T5 | 4 | M | — | #517 |
+| T7 | Build the admin shell: top bar, collapsible sidebar, command palette | web | web | T1 | 2 | M | — | #518 |
+| T8 | Extend the admin dashboard: KPIs, check-ins, attention list, top events | web | web | T7 | 3 | M | — | #519 |
+| T9 | Build the DataTable primitive and move the events and bookings tables onto it | web | web | T7 | 3 | L | security-reviewer | #520 |
+| T10 | Turn the create-event form into a wizard | web | web | T7 | 3 | M | — | #521 |
+| T11 | Move every remaining screen onto the tokens and drop the aliases | web | web | T2, T3, T4, T5, T6, T7, T8, T9, T10 | 5 | M | — | #522 |
+| T12 | Run the accessibility and bundle pass and update the docs | web | web | T11 | 6 | M | — | #523 |
 
 Kinds: `web`. Every task also gets the `verifier` and `code-reviewer`, and the `diagram-conformance-reviewer` when it cites diagram steps. A `—` in Reviewers means only those: no task adds a route, a consumer, a migration or a read-then-write on shared state.
 
