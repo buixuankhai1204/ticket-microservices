@@ -1,12 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { BookingPanel } from '@/features/booking-admin/components/BookingPanel';
+import { BOOKING_STATUS_LABELS } from '@/features/booking-admin/model/booking';
 import { BookingStatusFilter } from '@/features/booking-admin/components/BookingStatusFilter';
 import { BookingsTable } from '@/features/booking-admin/components/BookingsTable';
 import { readBookingStatus } from '@/features/booking-admin/model/booking';
 import { readId } from '@/features/booking-admin/model/bookingId';
+import { useRecentEvents } from '@/features/events/api/events';
 import { useOffsetParam } from '@/shared/lib/useOffsetParam';
 import { Button } from '@/shared/ui/Button';
+import type { FilterChip } from '@/shared/ui/FilterChips';
 import { PageHeading } from '@/shared/ui/PageHeading';
 import { SelectField } from '@/shared/ui/SelectField';
 import { TextField } from '@/shared/ui/TextField';
@@ -83,6 +86,39 @@ export function BookingsPage() {
       return next;
     });
   const openBooking = (bookingId: string) => setParam('booking', bookingId);
+  const clearFilters = () =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      for (const name of ['event', 'status', 'checked_in', 'offset']) {
+        next.delete(name);
+      }
+      return next;
+    });
+  const eventName = useRecentEvents().data?.find(
+    (event) => event.id === eventId,
+  )?.name;
+  const chips: FilterChip[] = [];
+  if (status) {
+    chips.push({
+      key: 'status',
+      label: `Status: ${BOOKING_STATUS_LABELS[status]}`,
+      onRemove: () => setParam('status', undefined),
+    });
+  }
+  if (eventId) {
+    chips.push({
+      key: 'event',
+      label: `Event: ${eventName ?? eventId.slice(0, 8)}`,
+      onRemove: () => setParam('event', undefined),
+    });
+  }
+  if (checkedIn !== undefined) {
+    chips.push({
+      key: 'checked_in',
+      label: checkedIn ? 'Checked in' : 'Not checked in',
+      onRemove: () => setParam('checked_in', undefined),
+    });
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -107,6 +143,8 @@ export function BookingsPage() {
       />
       <BookingsTable
         filter={{ eventId, status, checkedIn, offset }}
+        chips={chips}
+        onClearFilters={clearFilters}
         onOffsetChange={setOffset}
         onSelect={openBooking}
       />
