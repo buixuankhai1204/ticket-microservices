@@ -14,7 +14,7 @@ function required(name: string): string {
   return value;
 }
 
-function adminToken(): string {
+export function adminToken(): string {
   const encode = (value: object) =>
     Buffer.from(JSON.stringify(value)).toString('base64url');
   const unsigned = `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({
