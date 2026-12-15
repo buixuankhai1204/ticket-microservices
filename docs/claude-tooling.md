@@ -27,7 +27,7 @@ State lives in the main checkout's git-ignored `.ticket-envs/`.
 - Evidence: `status` (readiness, connectors, dead letters, consumer lag; exit 1 on a problem),
   `logs --grep <request or booking id>` across services, `token` for API calls. The verifier answers
   `INCOMPLETE` when a check that needs the environment did not run, and nothing merges on that.
-- At most `TICKET_ENV_MAX` (default 3, the implementer cap) run at once. An agent touches only
+- At most `TICKET_ENV_MAX` (default 3, the heavy-implementer cap) run at once. An agent touches only
   its own environment; `ticket-env-guard.sh` blocks plain `docker compose up`/`down` and
   `docker … prune` from a worktree.
 - Unit, contract, integration and component tiers need no environment (Testcontainers already
@@ -48,7 +48,7 @@ State lives in the main checkout's git-ignored `.ticket-envs/`.
 | `new-go-service` / `new-rust-service` | Scaffold a new service in Clean Architecture, with pooling, health, graceful shutdown, request-ID logging, OTel tracing, `/metrics`, and the migrations runner wired in |
 | `issue-triage` | Triage one issue or the backlog: type, duplicates, definition of ready, files, size, risk, status label, one triage comment |
 | `issue` | One issue to one reviewed PR: plan comment, reproduce-first fix by the implementer, verifier and reviewers, merge on green if low risk |
-| `issues` | Triage the backlog, then fix every `status: ready-for-agent` issue, three at a time, with one report |
+| `issues` | Triage the backlog, then fix every `status: ready-for-agent` issue, several at a time, with one report |
 | `new-go-api-endpoint` / `new-rust-api-endpoint` | Wire one operation through the layers: a REST endpoint (`http:`), a saga step (`publish:` / `consume:`), or both |
 | `new-migration` | Author a timestamped SQL migration, expand/contract-safe, indexed, reversible |
 | `add-caching` | Cache-aside Redis behind a `domain` port on a hot read path — TTL+jitter, fail-open, per-user keys, invalidation |

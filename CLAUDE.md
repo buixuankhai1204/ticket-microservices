@@ -411,7 +411,7 @@ Do not merge a draft epic PR by hand; if it happens, `/epic-run` fast-forwards `
    opens a PR into `main` that closes the issue.
 4. Merge by risk of the final diff, from `scripts/pr-risk.py` as it is on `main`: **low** merges on
    green, **medium** and **high** wait for the user. `/issues` does steps 2–4 for every
-   `status: ready-for-agent` issue, up to three at a time, after showing the list it will fix.
+   `status: ready-for-agent` issue, several at a time, after showing the list it will fix.
 
 Labels come from `scripts/setup-labels.sh`. The building-block skills below still work directly.
 
@@ -442,9 +442,10 @@ resolved, and an empty payload is poison.
 epic workflow above: `/epic`, the user's review of the draft epic PR, `/epic-run`. The built-in
 Claude Code features it leans on:
 
-- **Worktrees** — every epic, task and review runs in `.claude/worktrees/`; the user's checkout
-  is never switched. Rust builds share the main checkout's `target` folder (`CARGO_TARGET_DIR`)
-  so parallel worktrees do not fill the disk.
+- **Worktrees** — `scripts/worktree.py seed` gives each one its own build caches and `gc` removes
+  finished ones; every epic, task and review runs in `.claude/worktrees/`; the user's checkout
+  is never switched.
+  Each worktree builds in its own copy-on-write clone, never a shared `target`.
 - **Subagents** — each role (implementer, verifier, reviewers) is a separate agent so nobody
   grades their own work; an implementer is resumed with SendMessage for fix rounds.
 - **Extended thinking** (`/effort high`, or "ultrathink") — for the design step of an epic that

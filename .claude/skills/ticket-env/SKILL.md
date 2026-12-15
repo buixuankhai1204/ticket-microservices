@@ -80,7 +80,7 @@ python3 scripts/ticket-env.py gc [--dry-run]                     # see Lifecycle
 | orchestrator | `down` after the merge; leaves it stopped for a person on `needs-human` or a hand-over |
 | `gc`, before each wave or run | stops one idle for 24 h (`--stop-after`); removes one whose branch is gone from origin, or that sat stopped for 14 days (`--keep`), and images unused that long |
 
-At most `TICKET_ENV_MAX` environments run at once (default 3, the same as the implementer cap);
+At most `TICKET_ENV_MAX` environments run at once (default 3, the same as the heavy-implementer cap);
 stopped ones do not count. If `up` refuses, report it; do not stop someone else's to make room.
 They boot one at a time, so `up` may say it is waiting on 'boot'. Run it in the background when it has
 to wait or build a Rust image: a killed `up` has to start over.

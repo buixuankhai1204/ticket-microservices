@@ -29,11 +29,10 @@ environment (`Env: <env id> services: <list | none>`).
 
 1. You are in a fresh worktree. `git fetch origin`, then `git switch -c <branch> <base>`, or,
    when your prompt says to resume and the branch exists, `git switch -c <branch> origin/<branch>`.
-2. Share heavy caches with the main checkout so the disk does not fill:
-   - Rust: run every cargo command with `CARGO_TARGET_DIR=<main>/services/<service>/target`.
-   - Node: if `<main>/<package dir>/node_modules` exists and `cmp` says its `package-lock.json`
-     matches yours, symlink it (`ln -s <main>/<package dir>/node_modules <package dir>/node_modules`);
-     otherwise `npm ci`.
+2. Give the worktree its own build caches: `python3 scripts/worktree.py seed .` (copy-on-write
+   clones of the main checkout's Rust `target` and `node_modules`; seconds, almost no disk). Then
+   build in place: never set `CARGO_TARGET_DIR` and never symlink `node_modules`. Where `seed` says a
+   lock file differs, run `npm ci`. Run cargo with `CARGO_BUILD_JOBS=4` so parallel tasks share the CPU.
 3. Read the contract (above), the design sections or `docs/sagas/` flows for your service, and the
    CLAUDE.md sections for the layers you touch.
 
