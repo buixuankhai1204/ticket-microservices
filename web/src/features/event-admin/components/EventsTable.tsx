@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { hasStatus } from '@/shared/api/errors';
-import { formatEventTime } from '@/shared/lib/dates';
+import { formatEventTime, parseTime } from '@/shared/lib/dates';
 import { useSortParam } from '@/shared/lib/useSortParam';
 import { Button } from '@/shared/ui/Button';
 import { DataTable, type DataColumn } from '@/shared/ui/DataTable';
@@ -41,7 +41,7 @@ const columns: readonly DataColumn<AdminEvent>[] = [
   {
     key: 'starts',
     header: 'Starts',
-    sortValue: (event) => Date.parse(event.starts_at),
+    sortValue: (event) => parseTime(event.starts_at),
     csv: (event) => event.starts_at,
     cell: (event) => formatEventTime(event.starts_at),
   },

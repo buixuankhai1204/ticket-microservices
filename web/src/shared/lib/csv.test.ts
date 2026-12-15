@@ -34,8 +34,8 @@ describe('csv download', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
-    Reflect.deleteProperty(URL, 'createObjectURL');
-    Reflect.deleteProperty(URL, 'revokeObjectURL');
+    URL.createObjectURL = () => 'blob:test';
+    URL.revokeObjectURL = () => undefined;
   });
 
   it('releases the object URL only after the browser has had time to start the download', () => {

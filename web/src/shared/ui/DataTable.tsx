@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { downloadCsv, toCsv, type CsvCell } from '../lib/csv';
 import {
   nextSort,
@@ -80,6 +80,13 @@ export function DataTable<T>({
     : shown.filter((row) => selected.has(rowKey(row)));
   const allChosen = shown.length > 0 && chosen.length === shown.length;
   const columnCount = columns.length + 1;
+  const selectAll = useRef<HTMLInputElement>(null);
+  const someChosen = chosen.length > 0 && !allChosen;
+  useEffect(() => {
+    if (selectAll.current) {
+      selectAll.current.indeterminate = someChosen;
+    }
+  }, [someChosen]);
 
   const toggle = (row: T) =>
     setSelected((current) => {
@@ -144,6 +151,7 @@ export function DataTable<T>({
             <tr>
               <th scope="col" className="w-10 px-3 py-2">
                 <input
+                  ref={selectAll}
                   type="checkbox"
                   aria-label={`Select all ${label.toLowerCase()} on this page`}
                   checked={allChosen}

@@ -1,5 +1,5 @@
 import { hasStatus } from '@/shared/api/errors';
-import { formatEventTime } from '@/shared/lib/dates';
+import { formatEventTime, parseTime } from '@/shared/lib/dates';
 import { formatMoney } from '@/shared/lib/money';
 import { SEAT_CURRENCY } from '@/shared/lib/seatCurrency';
 import { useSortParam } from '@/shared/lib/useSortParam';
@@ -94,7 +94,7 @@ function bookingColumns(
     {
       key: 'created',
       header: 'Created',
-      sortValue: (booking) => Date.parse(booking.created_at),
+      sortValue: (booking) => parseTime(booking.created_at),
       csv: (booking) => booking.created_at,
       cell: (booking) => formatEventTime(booking.created_at),
     },
@@ -102,7 +102,7 @@ function bookingColumns(
       key: 'checked_in',
       header: 'Checked in',
       sortValue: (booking) =>
-        booking.checked_in_at ? Date.parse(booking.checked_in_at) : null,
+        booking.checked_in_at ? parseTime(booking.checked_in_at) : null,
       csv: (booking) => booking.checked_in_at,
       cell: (booking) =>
         booking.checked_in_at ? formatEventTime(booking.checked_in_at) : '—',

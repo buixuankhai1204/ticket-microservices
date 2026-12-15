@@ -50,6 +50,8 @@ const bookingIds = () =>
 
 describe('admin tables', () => {
   beforeEach(() => {
+    URL.createObjectURL = () => 'blob:test';
+    URL.revokeObjectURL = () => undefined;
     sessionStore.signIn(testToken());
     server.use(
       http.get('*/config.json', () =>
@@ -66,8 +68,6 @@ describe('admin tables', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-    Reflect.deleteProperty(URL, 'createObjectURL');
-    Reflect.deleteProperty(URL, 'revokeObjectURL');
   });
 
   it('sorts the loaded page from a header by click or keyboard and keeps it in the URL', async () => {
@@ -160,6 +160,24 @@ describe('admin tables', () => {
     }
   });
 
+  it('marks select all as partly checked while only some rows are chosen', async () => {
+    server.use(http.get('*/api/v1/admin/bookings', () => page(rows)));
+    renderApp('/admin/bookings');
+    const user = userEvent.setup();
+    await screen.findByRole('button', { name: 'booking-a' });
+    const all = screen.getByRole('checkbox', { name: /^Select all/ });
+    expect(all).not.toBePartiallyChecked();
+
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Select booking booking-a' }),
+    );
+    expect(all).toBePartiallyChecked();
+
+    await user.click(all);
+    expect(all).toBeChecked();
+    expect(all).not.toBePartiallyChecked();
+  });
+
   it('hides selection and Export CSV while the previous query is still showing', async () => {
     server.use(
       http.get('*/api/v1/admin/bookings', async ({ request }) => {
@@ -230,7 +248,6 @@ describe('admin tables', () => {
       blob = made;
       return 'blob:test';
     };
-    URL.revokeObjectURL = () => undefined;
     renderApp('/admin/bookings');
     const user = userEvent.setup();
     await screen.findByRole('button', { name: 'booking-a' });
