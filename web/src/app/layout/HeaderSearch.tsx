@@ -88,15 +88,15 @@ export function HeaderSearch({ className }: { className?: string }) {
     onMouseEnter: () => setActive(index),
     onClick: () => choose(index),
     className: cn(
-      'flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left text-sm',
-      active === index && 'bg-brand-50',
+      'flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left text-small',
+      active === index && 'bg-primary-soft',
     ),
   });
 
   return (
     <search className={cn('relative block min-w-0', className)}>
       <form
-        className="flex gap-1 rounded-lg bg-white p-1"
+        className="flex gap-1 rounded-card border border-chrome-line bg-chrome-raised p-1"
         onSubmit={(event) => {
           event.preventDefault();
           showAll();
@@ -126,7 +126,7 @@ export function HeaderSearch({ className }: { className?: string }) {
           onKeyDown={onKeyDown}
           placeholder="Search by event or venue"
           maxLength={100}
-          className="min-h-10 w-full min-w-0 rounded-md px-3 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-brand-700"
+          className="min-h-10 w-full min-w-0 rounded-control bg-surface px-3 text-small text-ink focus-visible:outline-2 focus-visible:outline-focus"
         />
         <Button type="submit">Search</Button>
       </form>
@@ -135,7 +135,7 @@ export function HeaderSearch({ className }: { className?: string }) {
         role="listbox"
         aria-label="Suggestions"
         hidden={!expanded}
-        className="absolute inset-x-0 top-full z-40 mt-1 overflow-hidden rounded-lg border border-slate-200 bg-white text-slate-900 shadow-xl"
+        className="absolute inset-x-0 top-full z-40 mt-1 overflow-hidden rounded-card border border-line bg-surface text-ink shadow-overlay"
       >
         {expanded && (
           <>
@@ -145,7 +145,7 @@ export function HeaderSearch({ className }: { className?: string }) {
               </div>
             ))}
             <div {...option(events.length)}>
-              <span className="font-medium text-brand-800">
+              <span className="font-medium text-primary-hover">
                 All results for “{query}”
               </span>
             </div>
