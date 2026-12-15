@@ -10,11 +10,11 @@ export function BookingsPage() {
   const [offset, setOffset] = useOffsetParam();
 
   return (
-    <div className="flex flex-col gap-4">
-      <PageHeading title="My bookings" />
+    <div className="flex flex-col gap-6">
+      <PageHeading title="My tickets" />
       {state?.unknownBooking && (
         <Notice tone="warning">
-          We could not confirm whether your booking was made. Check this list
+          We could not confirm whether your booking was made. Check your tickets
           before you book again.
         </Notice>
       )}

@@ -30,7 +30,7 @@ export function BookingPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeading title="Your booking" />
+      <PageHeading title="Your ticket" />
       <FollowedBooking
         key={bookingId}
         bookingId={bookingId}

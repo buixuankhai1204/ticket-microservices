@@ -10,16 +10,16 @@ export function AppLayout() {
   const content = useFocusOnPageChange<HTMLElement>();
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col max-md:pb-16">
       <a
         href="#content"
-        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:bg-white focus:px-3 focus:py-2"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2 focus:text-ink"
       >
         Skip to content
       </a>
       <SiteHeader />
       {navigation.state === 'loading' && (
-        <output className="block h-1 animate-pulse bg-brand-700 motion-reduce:animate-none">
+        <output className="block h-1 animate-pulse bg-primary motion-reduce:animate-none">
           <span className="sr-only">Loading page</span>
         </output>
       )}

@@ -28,7 +28,7 @@ describe('session', () => {
     );
     const { router } = renderApp('/bookings?offset=20');
     const user = userEvent.setup();
-    await screen.findByRole('heading', { name: 'My bookings' });
+    await screen.findByRole('heading', { name: 'My tickets' });
 
     await expect(
       request('/private', { schema: z.unknown() }),
@@ -46,7 +46,7 @@ describe('session', () => {
     await user.type(screen.getByLabelText('Password'), 'right password');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
-    await screen.findByRole('heading', { name: 'My bookings' });
+    await screen.findByRole('heading', { name: 'My tickets' });
     expect(router.state.location.search).toBe('?offset=20');
   });
 

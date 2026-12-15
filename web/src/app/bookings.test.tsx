@@ -10,7 +10,7 @@ import { server } from '@/shared/testing/server';
 import { testToken } from '@/shared/testing/token';
 import { renderApp } from './testing/renderApp';
 
-describe('my bookings', () => {
+describe('my tickets', () => {
   it('pages through bookings and asks for each event once', async () => {
     sessionStore.signIn(testToken());
     const eventsAsked: string[] = [];
@@ -48,7 +48,7 @@ describe('my bookings', () => {
     const user = userEvent.setup();
     const links = () =>
       screen
-        .getAllByRole('link', { name: /^View booking/ })
+        .getAllByRole('link', { name: /^View ticket/ })
         .map((link) => link.getAttribute('href'));
 
     expect(await screen.findAllByText('Opening night')).toHaveLength(2);
@@ -102,7 +102,7 @@ describe('my bookings', () => {
     await act(() => client.refetchQueries({ queryKey: bookingKeys.lists }));
 
     expect(
-      await screen.findByText(/Your bookings could not be refreshed/),
+      await screen.findByText(/Your tickets could not be refreshed/),
     ).toBeVisible();
     expect(screen.getByText('Confirmed')).toBeVisible();
   });
