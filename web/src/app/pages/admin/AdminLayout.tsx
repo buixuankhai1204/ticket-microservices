@@ -104,7 +104,11 @@ export function AdminLayout() {
         </main>
       </div>
       {granted && (
-        <AdminCommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+        <AdminCommandPalette
+          open={paletteOpen}
+          onOpenChange={setPaletteOpen}
+          focusAfterChoice={content}
+        />
       )}
       <ScrollRestoration />
     </div>

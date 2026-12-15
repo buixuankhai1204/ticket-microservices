@@ -5,6 +5,7 @@ import {
   useState,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { cn } from './cn';
 import { useReturnFocus } from './useReturnFocus';
@@ -30,6 +31,7 @@ interface CommandPaletteProps {
   groups: PaletteGroup[];
   onChoose: (groupHeading: string, item: PaletteItem) => void;
   status?: ReactNode;
+  focusAfterChoice?: RefObject<HTMLElement | null>;
 }
 
 export function CommandPalette({
@@ -42,6 +44,7 @@ export function CommandPalette({
   groups,
   onChoose,
   status,
+  focusAfterChoice,
 }: CommandPaletteProps) {
   const id = useId();
   const returnFocus = useReturnFocus();
@@ -97,7 +100,7 @@ export function CommandPalette({
               return;
             }
             event.preventDefault();
-            document.querySelector('main')?.focus({ preventScroll: true });
+            focusAfterChoice?.current?.focus({ preventScroll: true });
           }}
         >
           <Dialog.Title className="sr-only">{title}</Dialog.Title>

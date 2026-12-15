@@ -34,6 +34,18 @@ test('the admin shell works from the keyboard and remembers the sidebar', async 
     await expect(admin.getByRole('main')).toBeFocused();
   });
 
+  await test.step('a sidebar link reached by keyboard shows a solid 2px outline', async () => {
+    await admin.goto('/admin');
+    await expect(navigation).toBeVisible();
+    for (let tab = 0; tab < 3; tab += 1) {
+      await admin.keyboard.press('Tab');
+    }
+    const overview = navigation.getByRole('link', { name: 'Overview' });
+    await expect(overview).toBeFocused();
+    await expect(overview).toHaveCSS('outline-style', 'solid');
+    await expect(overview).toHaveCSS('outline-width', '2px');
+  });
+
   await test.step('the sidebar collapses and stays collapsed after a reload', async () => {
     await expect(navigation.getByText('Sales')).toBeVisible();
     await admin.getByRole('button', { name: 'Collapse sidebar' }).click();

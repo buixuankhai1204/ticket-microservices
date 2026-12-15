@@ -1,7 +1,7 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionStore } from '@/shared/session/sessionStore';
 import { server } from '@/shared/testing/server';
 import { TEST_USER_ID, testToken } from '@/shared/testing/token';
@@ -22,6 +22,12 @@ function eventRow(id: string, name: string) {
     },
     seats: { capacity: 100, available: 40, reserved: 0, booked: 60 },
   };
+}
+
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
 }
 
 function grantAdmin(adminUserIds = TEST_USER_ID) {
@@ -97,11 +103,42 @@ describe('admin shell', () => {
     const again = await screen.findByRole('dialog');
     await user.type(within(again).getByRole('combobox'), 'jazz');
     await within(again).findByRole('option', { name: /Jazz night/ });
+    const refocused = vi.fn();
+    opener.addEventListener('focus', refocused);
     await user.keyboard('{ArrowDown}{Enter}');
     await waitFor(() =>
       expect(router.state.location.pathname).toBe('/admin/events/event-jazz'),
     );
     expect(screen.queryByRole('dialog')).toBeNull();
+    await settle();
+    expect(refocused).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
+  });
+
+  it('encodes an event id that holds reserved characters in the path', async () => {
+    server.use(
+      http.get('*/api/v1/admin/events', () =>
+        HttpResponse.json({
+          data: [eventRow('a/b?c', 'Odd id night')],
+          pagination: { limit: 8, offset: 0, total: 1, has_more: false },
+        }),
+      ),
+      http.get('*/api/v1/admin/events/*', () =>
+        HttpResponse.json({ error: 'not found' }, { status: 404 }),
+      ),
+    );
+    const { router } = renderApp('/admin/users');
+    const user = userEvent.setup();
+    await screen.findByRole('navigation', { name: 'Admin' });
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('odd');
+    await screen.findByRole('option', { name: /Odd id night/ });
+    await user.keyboard('{ArrowDown}{Enter}');
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/admin/events/a%2Fb%3Fc'),
+    );
   });
 
   it('opens a section from the palette with Enter', async () => {
@@ -109,12 +146,21 @@ describe('admin shell', () => {
     const user = userEvent.setup();
     await screen.findByRole('navigation', { name: 'Admin' });
 
+    const opener = screen.getByRole('button', {
+      name: /Search events and sections/,
+    });
+    opener.focus();
+    const refocused = vi.fn();
+    opener.addEventListener('focus', refocused);
+
     await user.keyboard('{Control>}k{/Control}');
     await user.keyboard('stock{Enter}');
 
     await waitFor(() =>
       expect(router.state.location.pathname).toBe('/admin/inventory'),
     );
+    await settle();
+    expect(refocused).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
   });
 
@@ -130,7 +176,7 @@ describe('admin shell', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('tabs from the skip link through the sidebar to the collapse button with a light focus ring', async () => {
+  it('tabs from the skip link through the sidebar to the collapse button', async () => {
     renderApp('/admin');
     const user = userEvent.setup();
     await screen.findByRole('navigation', { name: 'Admin' });
@@ -157,10 +203,6 @@ describe('admin shell', () => {
         })[0],
       );
     }
-    expect(screen.getByRole('link', { name: 'Events' })).toHaveClass(
-      'focus-visible:outline-2',
-      'focus-visible:outline-chrome-ink',
-    );
   });
 
   it('moves focus to the main region from the skip link', async () => {

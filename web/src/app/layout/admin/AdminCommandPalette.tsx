@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import { useNavigate } from 'react-router';
 import {
   adminEventsKey,
@@ -28,11 +28,13 @@ function useSettled(value: string) {
 interface AdminCommandPaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  focusAfterChoice: RefObject<HTMLElement | null>;
 }
 
 export function AdminCommandPalette({
   open,
   onOpenChange,
+  focusAfterChoice,
 }: AdminCommandPaletteProps) {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
@@ -109,6 +111,7 @@ export function AdminCommandPalette({
       onQueryChange={setQuery}
       groups={groups}
       status={status}
+      focusAfterChoice={focusAfterChoice}
       onChoose={(heading, item) => {
         close(false);
         void navigate(
