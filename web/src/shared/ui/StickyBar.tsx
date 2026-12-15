@@ -6,10 +6,15 @@ const pinnedBelow = {
   md: 'max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-10 max-md:max-h-48 max-md:overflow-y-auto max-md:border-t max-md:border-line-strong max-md:bg-surface max-md:p-3 max-md:shadow-raised md:hidden',
 } as const;
 
+export type StickyBarKind = 'book' | 'seats';
+
+export const HIDE_BOOK_BAR_WHILE_CHOOSING_SEATS =
+  '[&:has([data-sticky-kind=seats])_[data-sticky-kind=book]]:hidden';
+
 interface StickyBarProps {
   pinned?: boolean;
   below?: keyof typeof pinnedBelow;
-  kind?: string;
+  kind?: StickyBarKind;
   children: ReactNode;
 }
 

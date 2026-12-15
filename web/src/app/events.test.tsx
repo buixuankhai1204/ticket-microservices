@@ -272,12 +272,14 @@ describe('event page', () => {
         HttpResponse.json({
           ...event('event-1', 'Opening night'),
           status: 'cancelled',
+          cancel_reason: 'The band is ill',
         }),
       ),
     );
     renderApp('/events/event-1/book');
 
     expect(await screen.findByText(/has been cancelled/)).toBeVisible();
+    expect(screen.getByText(/The band is ill/)).toBeVisible();
     expect(
       screen.queryByRole('heading', { name: 'Seats' }),
     ).not.toBeInTheDocument();

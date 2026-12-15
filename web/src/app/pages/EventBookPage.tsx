@@ -1,8 +1,8 @@
 import { Link } from 'react-router';
+import { NotBookableNotice } from '@/features/events/components/NotBookableNotice';
 import { whyNotBookable } from '@/features/events/model/whyNotBookable';
 import { SeatAvailability } from '@/features/seats/components/SeatAvailability';
 import { PageHeading } from '@/shared/ui/PageHeading';
-import { Notice } from '@/shared/ui/Notice';
 import { EventGate } from './event/EventGate';
 import { EventSeats } from './event/EventSeats';
 
@@ -10,7 +10,7 @@ export function EventBookPage() {
   return (
     <EventGate>
       {(event) => {
-        const notBookable = whyNotBookable(event);
+        const notBookable = whyNotBookable(event) !== null;
         return (
           <div className="flex flex-col gap-6">
             <PageHeading title={`Book tickets for ${event.name}`}>
@@ -22,7 +22,7 @@ export function EventBookPage() {
               </Link>
             </PageHeading>
             {notBookable ? (
-              <Notice tone="warning">{notBookable}</Notice>
+              <NotBookableNotice event={event} />
             ) : (
               <>
                 <SeatAvailability eventId={event.id} />

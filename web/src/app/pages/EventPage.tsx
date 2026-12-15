@@ -4,12 +4,16 @@ import { EventMenu } from '@/features/addons/components/EventMenu';
 import type { TicketEvent } from '@/features/events/api/events';
 import { EventAbout } from '@/features/events/components/EventAbout';
 import { EventBanner } from '@/features/events/components/EventBanner';
+import { NotBookableNotice } from '@/features/events/components/NotBookableNotice';
 import { MoreAtVenue } from '@/features/events/components/MoreAtVenue';
 import { whyNotBookable } from '@/features/events/model/whyNotBookable';
 import { SeatAvailability } from '@/features/seats/components/SeatAvailability';
 import { formatEventTime } from '@/shared/lib/dates';
-import { Notice } from '@/shared/ui/Notice';
-import { StickyBar } from '@/shared/ui/StickyBar';
+import {
+  HIDE_BOOK_BAR_WHILE_CHOOSING_SEATS,
+  StickyBar,
+} from '@/shared/ui/StickyBar';
+import { cn } from '@/shared/ui/cn';
 import { Tabs } from '@/shared/ui/Tabs';
 import { BookTicketsLink } from './event/BookTicketsLink';
 import { EventGate } from './event/EventGate';
@@ -42,24 +46,26 @@ function EventDetails({ event }: { event: TicketEvent }) {
 
   useEffect(() => {
     if (unknownTab) {
-      setParams({}, { replace: true });
+      setParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          next.delete('tab');
+          return next;
+        },
+        { replace: true },
+      );
     }
   }, [unknownTab, setParams]);
 
   return (
-    <div className="flex flex-col gap-6 [&:has([data-sticky-bar]:not([data-sticky-kind=book]))_[data-sticky-kind=book]]:hidden">
+    <div
+      className={cn('flex flex-col gap-6', HIDE_BOOK_BAR_WHILE_CHOOSING_SEATS)}
+    >
       <EventBanner
         event={event}
         action={
           notBookable ? (
-            <Notice tone="warning">
-              <p>{notBookable}</p>
-              {event.status === 'cancelled' && event.cancel_reason && (
-                <p className="mt-1 break-words whitespace-pre-wrap">
-                  Reason: {event.cancel_reason}
-                </p>
-              )}
-            </Notice>
+            <NotBookableNotice event={event} />
           ) : (
             <div className="max-md:hidden">
               <BookTicketsLink eventId={event.id} variant="inverse" />
