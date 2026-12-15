@@ -62,3 +62,8 @@ export function formatEventTime(iso: string): string {
 export function deviceTimeZone(): string {
   return dateTime.resolvedOptions().timeZone;
 }
+
+export function parseTime(iso: string): number | null {
+  const time = Date.parse(iso);
+  return Number.isNaN(time) ? null : time;
+}
