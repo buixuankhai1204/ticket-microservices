@@ -18,7 +18,10 @@ const refusalSchema = z.discriminatedUnion('code', [
   z.object({ code: z.literal('not_confirmed') }),
 ]);
 
-function refusalReason(error: ApiError): string | undefined {
+export function refusalReason(error: unknown): string | undefined {
+  if (!(error instanceof ApiError)) {
+    return undefined;
+  }
   if (error.status === 404) {
     return 'No booking has this id.';
   }
@@ -49,7 +52,7 @@ export function acceptedVerdict(booking: AdminBooking): CheckInVerdict {
 }
 
 export function rejectedVerdict(error: unknown): CheckInVerdict {
-  const reason = error instanceof ApiError ? refusalReason(error) : undefined;
+  const reason = refusalReason(error);
   return reason
     ? { outcome: 'refused', title: 'Refused', reason }
     : {
