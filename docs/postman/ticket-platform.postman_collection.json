@@ -143,6 +143,559 @@
         }      ]
     },
     {
+      "name": "event-service",
+      "item": [
+        {
+          "name": "List events",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/events?upcoming=true&limit=20&offset=0",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events"
+              ],
+              "query": [
+                {
+                  "key": "upcoming",
+                  "value": "true"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "event-routes: 1000 req/min, no token needed. Expected status: 200, 400 on an invalid limit/offset, 429. Lists on_sale and paused events only; each carries status and cancel_reason."
+          },
+          "response": []
+        },
+        {
+          "name": "Create an event",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/events",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events"
+              ]
+            },
+            "description": "event-admin-routes: 60 req/min, JWT required, caller listed in EVENT_ADMIN_USER_IDS. Expected status: 201 with event and seat_count, 400 on an invalid body, status or layout, 401, 403, 413 over 1 MiB, 429. status is draft or on_sale (default).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Summer Festival\",\n  \"description\": \"Open-air concert\",\n  \"venue\": \"City Stadium\",\n  \"starts_at\": \"2027-07-01T18:00:00Z\",\n  \"ends_at\": \"2027-07-01T23:00:00Z\",\n  \"status\": \"draft\",\n  \"layout\": {\n    \"sections\": [\n      {\n        \"name\": \"A\",\n        \"rows\": 10,\n        \"seats_per_row\": 20,\n        \"price_minor\": 5000\n      }\n    ],\n    \"exceptions\": [\n      {\n        \"section\": \"A\",\n        \"row\": \"1\",\n        \"number\": \"1\",\n        \"remove\": true\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get one event",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/events/:eventID",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events",
+                ":eventID"
+              ],
+              "variable": [
+                {
+                  "key": "eventID",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Event ID (UUID)"
+                }
+              ]
+            },
+            "description": "event-routes: 1000 req/min, no token needed. Expected status: 200 (a cancelled event includes cancel_reason), 400 for a non-UUID id, 404 if unknown or a draft, 429."
+          },
+          "response": []
+        },
+        {
+          "name": "List an event's seats",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/events/:eventID/seats?section=A&limit=20&offset=0",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events",
+                ":eventID",
+                "seats"
+              ],
+              "query": [
+                {
+                  "key": "section",
+                  "value": "A"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ],
+              "variable": [
+                {
+                  "key": "eventID",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Event ID (UUID)"
+                }
+              ]
+            },
+            "description": "event-routes: 1000 req/min, no token needed. Expected status: 200, 400 on an invalid id, section, ids, limit or offset, 404 if unknown or a draft, 429. ids takes up to 100 comma-separated seat ids."
+          },
+          "response": []
+        },
+        {
+          "name": "List an event's sections",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/events/:eventID/sections?limit=20&offset=0",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events",
+                ":eventID",
+                "sections"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ],
+              "variable": [
+                {
+                  "key": "eventID",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Event ID (UUID)"
+                }
+              ]
+            },
+            "description": "event-routes: 1000 req/min, no token needed. Expected status: 200, 400, 404 if unknown or a draft, 429."
+          },
+          "response": []
+        },
+        {
+          "name": "List events (admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/admin/events?status=draft&status=on_sale&q=festival&when=upcoming&limit=20&offset=0",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "events"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "draft"
+                },
+                {
+                  "key": "status",
+                  "value": "on_sale"
+                },
+                {
+                  "key": "q",
+                  "value": "festival"
+                },
+                {
+                  "key": "when",
+                  "value": "upcoming"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "event-admin-console-routes: 300 req/min, JWT required, caller listed in EVENT_ADMIN_USER_IDS. Expected status: 200 with seat counts, 400 for an unknown status or when, q over 100 characters or bad pagination, 401, 403, 429. status can be repeated; when is upcoming or past."
+          },
+          "response": []
+        },
+        {
+          "name": "Get one event (admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/admin/events/:eventID",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "events",
+                ":eventID"
+              ],
+              "variable": [
+                {
+                  "key": "eventID",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Event ID (UUID)"
+                }
+              ]
+            },
+            "description": "event-admin-console-routes: 300 req/min, JWT required, caller listed in EVENT_ADMIN_USER_IDS. Expected status: 200, 400, 401, 403, 404, 429."
+          },
+          "response": []
+        },
+        {
+          "name": "Summarise an event's seats (admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/admin/events/:eventID/summary",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "events",
+                ":eventID",
+                "summary"
+              ],
+              "variable": [
+                {
+                  "key": "eventID",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Event ID (UUID)"
+                }
+              ]
+            },
+            "description": "event-admin-console-routes: 300 req/min, JWT required, caller listed in EVENT_ADMIN_USER_IDS. Expected status: 200, 400, 401, 403, 404, 429."
+          },
+          "response": []
+        },
+        {
+          "name": "List an event's history (admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/admin/events/:eventID/history?limit=20&offset=0",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "events",
+                ":eventID",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ],
+              "variable": [
+                {
+                  "key": "eventID",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Event ID (UUID)"
+                }
+              ]
+            },
+            "description": "event-admin-console-routes: 300 req/min, JWT required, caller listed in EVENT_ADMIN_USER_IDS. Expected status: 200, 400, 401, 403, 404, 429."
+          },
+          "response": []
+        },
+        {
+          "name": "Edit an event (admin)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/admin/events/:eventID",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "events",
+                ":eventID"
+              ],
+              "variable": [
+                {
+                  "key": "eventID",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Event ID (UUID)"
+                }
+              ]
+            },
+            "description": "event-admin-console-routes: 300 req/min, JWT required, caller listed in EVENT_ADMIN_USER_IDS. Expected status: 200, 400 on invalid details or ends_at not after now, 401, 403, 404, 409 if cancelled or ended, 429. All fields are replaced.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Summer Festival\",\n  \"description\": \"Open-air concert, new time\",\n  \"venue\": \"City Stadium\",\n  \"starts_at\": \"2027-07-01T19:00:00Z\",\n  \"ends_at\": \"2027-07-02T00:00:00Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Publish a draft (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/admin/events/:eventID/publish",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "events",
+                ":eventID",
+                "publish"
+              ],
+              "variable": [
+                {
+                  "key": "eventID",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Event ID (UUID)"
+                }
+              ]
+            },
+            "description": "event-admin-console-routes: 300 req/min, JWT required, caller listed in EVENT_ADMIN_USER_IDS. Expected status: 200, 400, 401, 403, 404, 409 if not a draft or ended, 429."
+          },
+          "response": []
+        },
+        {
+          "name": "Pause sales (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/admin/events/:eventID/pause",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "events",
+                ":eventID",
+                "pause"
+              ],
+              "variable": [
+                {
+                  "key": "eventID",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Event ID (UUID)"
+                }
+              ]
+            },
+            "description": "event-admin-console-routes: 300 req/min, JWT required, caller listed in EVENT_ADMIN_USER_IDS. Expected status: 200, 400, 401, 403, 404, 409 if not on sale or ended, 429."
+          },
+          "response": []
+        },
+        {
+          "name": "Resume sales (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/admin/events/:eventID/resume",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "events",
+                ":eventID",
+                "resume"
+              ],
+              "variable": [
+                {
+                  "key": "eventID",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Event ID (UUID)"
+                }
+              ]
+            },
+            "description": "event-admin-console-routes: 300 req/min, JWT required, caller listed in EVENT_ADMIN_USER_IDS. Expected status: 200, 400, 401, 403, 404, 409 if not paused or ended, 429."
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel an event (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/admin/events/:eventID/cancel",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "events",
+                ":eventID",
+                "cancel"
+              ],
+              "variable": [
+                {
+                  "key": "eventID",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Event ID (UUID)"
+                }
+              ]
+            },
+            "description": "event-admin-console-routes: 300 req/min, JWT required, caller listed in EVENT_ADMIN_USER_IDS. Expected status: 200, 400 for a reason that is not 1 to 500 characters, 401, 403, 404, 409 if a draft, already cancelled or ended, 429.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"The venue is closed.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "product-service",
       "item": [
         {
@@ -535,6 +1088,146 @@
       "name": "booking-service",
       "item": [
         {
+          "name": "List my bookings",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/bookings?limit=20&offset=0",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "booking-routes: 300 req/min, JWT required. Expected status: 200, 400 on an invalid limit/offset, 401, 429."
+          },
+          "response": []
+        },
+        {
+          "name": "Request seats",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/bookings",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings"
+              ]
+            },
+            "description": "booking-routes: 300 req/min, JWT required. Expected status: 202 with a pending booking, 400 for no, repeated or more than 10 seats, 401, 409 over the per-event seat limit or event cancelled, 415/422 for a wrong content type or body shape, 429.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"00000000-0000-0000-0000-000000000000\",\n  \"seat_ids\": [\n    \"00000000-0000-0000-0000-000000000001\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get one of my bookings",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/bookings/:id",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Booking ID (UUID)"
+                }
+              ]
+            },
+            "description": "booking-routes: 300 req/min, JWT required. Expected status: 200, 400, 401, 404, 429."
+          },
+          "response": []
+        },
+        {
+          "name": "Confirm a held booking",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/bookings/:id/confirm",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings",
+                ":id",
+                "confirm"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Booking ID (UUID)"
+                }
+              ]
+            },
+            "description": "booking-routes: 300 req/min, JWT required. Expected status: 200, 401, 404, 409 while pending, after the hold expired, while a discount is pending, when cancelled, or event cancelled."
+          },
+          "response": []
+        },
+        {
           "name": "Spend stars on a booking",
           "request": {
             "method": "POST",
@@ -596,6 +1289,251 @@
               ]
             },
             "description": "Rate limit: 300 req/min. Requires Authorization: Bearer {{jwt_token}}. 200 with discount null and any spent stars released; 401; 404 for someone else's booking; 409 when the booking is not held."
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel my booking",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/bookings/:id/cancel",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings",
+                ":id",
+                "cancel"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Booking ID (UUID)"
+                }
+              ]
+            },
+            "description": "booking-routes: 300 req/min, JWT required. Expected status: 200 (also when already cancelled), 400, 401, 404, 429."
+          },
+          "response": []
+        },
+        {
+          "name": "List bookings (admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/admin/bookings?event_id=00000000-0000-0000-0000-000000000000&status=confirmed&checked_in=false&limit=20&offset=0",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "bookings"
+              ],
+              "query": [
+                {
+                  "key": "event_id",
+                  "value": "00000000-0000-0000-0000-000000000000"
+                },
+                {
+                  "key": "status",
+                  "value": "confirmed"
+                },
+                {
+                  "key": "checked_in",
+                  "value": "false"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "booking-admin-routes: 600 req/min, JWT required, caller listed in BOOKING_ADMIN_USER_IDS. Expected status: 200, 400 on an invalid filter or pagination, 401, 403, 429. Filters: event_id, user_id, status, checked_in."
+          },
+          "response": []
+        },
+        {
+          "name": "Summarise an event's bookings (admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/admin/bookings/summary?event_id=00000000-0000-0000-0000-000000000000",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "bookings",
+                "summary"
+              ],
+              "query": [
+                {
+                  "key": "event_id",
+                  "value": "00000000-0000-0000-0000-000000000000"
+                }
+              ]
+            },
+            "description": "booking-admin-routes: 600 req/min, JWT required, caller listed in BOOKING_ADMIN_USER_IDS. Expected status: 200 (zeros for an event with no bookings), 400 without a valid event_id, 401, 403, 429."
+          },
+          "response": []
+        },
+        {
+          "name": "Get any booking (admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/admin/bookings/:id",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "bookings",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Booking ID (UUID)"
+                }
+              ]
+            },
+            "description": "booking-admin-routes: 600 req/min, JWT required, caller listed in BOOKING_ADMIN_USER_IDS. Expected status: 200, 400, 401, 403, 404, 429."
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel a booking (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/admin/bookings/:id/cancel",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "bookings",
+                ":id",
+                "cancel"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Booking ID (UUID)"
+                }
+              ]
+            },
+            "description": "booking-admin-routes: 600 req/min, JWT required, caller listed in BOOKING_ADMIN_USER_IDS. Expected status: 200, 400 for a note that is not 1 to 500 characters, 401, 403, 404, 409 if already cancelled, 429.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Refunded at the customer's request.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Check a booking in (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/admin/bookings/:id/check-in",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "bookings",
+                ":id",
+                "check-in"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Booking ID (UUID)"
+                }
+              ]
+            },
+            "description": "booking-admin-routes: 600 req/min, JWT required, caller listed in BOOKING_ADMIN_USER_IDS. Expected status: 200, 400, 401, 403, 404, 409 with code not_confirmed, wrong_event or already_checked_in (with checked_in_at), 429.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"00000000-0000-0000-0000-000000000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "response": []
         }

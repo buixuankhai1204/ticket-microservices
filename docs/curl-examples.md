@@ -75,6 +75,300 @@ curl -i -X GET "$GATEWAY_URL/api/v1/membership/transactions?limit=20&offset=0" \
   -H "Authorization: Bearer $JWT_TOKEN"
 ```
 
+## event-service
+
+### List events
+
+`event-routes`: 1000 req/min, no token needed. Expected status: `200`, `400` on an invalid `limit`/`offset`, `429`. Lists `on_sale` and `paused` events only; each carries `status` and `cancel_reason`.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/events?upcoming=true&limit=20&offset=0"
+```
+
+### Create an event
+
+`event-admin-routes`: 60 req/min, JWT required, caller listed in `EVENT_ADMIN_USER_IDS`. Expected status: `201` with `event` and `seat_count`, `400` on an invalid body, status or layout, `401`, `403`, `413` over 1 MiB, `429`. `status` is `draft` or `on_sale` (default).
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/events" \
+  -H "Authorization: Bearer $JWT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Summer Festival",
+    "description": "Open-air concert",
+    "venue": "City Stadium",
+    "starts_at": "2027-07-01T18:00:00Z",
+    "ends_at": "2027-07-01T23:00:00Z",
+    "status": "draft",
+    "layout": {
+      "sections": [
+        {
+          "name": "A",
+          "rows": 10,
+          "seats_per_row": 20,
+          "price_minor": 5000
+        }
+      ],
+      "exceptions": [
+        {
+          "section": "A",
+          "row": "1",
+          "number": "1",
+          "remove": true
+        }
+      ]
+    }
+  }'
+```
+
+### Get one event
+
+`event-routes`: 1000 req/min, no token needed. Expected status: `200` (a cancelled event includes `cancel_reason`), `400` for a non-UUID id, `404` if unknown or a draft, `429`.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/events/00000000-0000-0000-0000-000000000000"
+```
+
+### List an event's seats
+
+`event-routes`: 1000 req/min, no token needed. Expected status: `200`, `400` on an invalid id, `section`, `ids`, `limit` or `offset`, `404` if unknown or a draft, `429`. `ids` takes up to 100 comma-separated seat ids.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/events/00000000-0000-0000-0000-000000000000/seats?section=A&limit=20&offset=0"
+```
+
+### List an event's sections
+
+`event-routes`: 1000 req/min, no token needed. Expected status: `200`, `400`, `404` if unknown or a draft, `429`.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/events/00000000-0000-0000-0000-000000000000/sections?limit=20&offset=0"
+```
+
+### List events (admin)
+
+`event-admin-console-routes`: 300 req/min, JWT required, caller listed in `EVENT_ADMIN_USER_IDS`. Expected status: `200` with seat counts, `400` for an unknown `status` or `when`, `q` over 100 characters or bad pagination, `401`, `403`, `429`. `status` can be repeated; `when` is `upcoming` or `past`.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/admin/events?status=draft&status=on_sale&q=festival&when=upcoming&limit=20&offset=0" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### Get one event (admin)
+
+`event-admin-console-routes`: 300 req/min, JWT required, caller listed in `EVENT_ADMIN_USER_IDS`. Expected status: `200`, `400`, `401`, `403`, `404`, `429`.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/admin/events/00000000-0000-0000-0000-000000000000" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### Summarise an event's seats (admin)
+
+`event-admin-console-routes`: 300 req/min, JWT required, caller listed in `EVENT_ADMIN_USER_IDS`. Expected status: `200`, `400`, `401`, `403`, `404`, `429`.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/admin/events/00000000-0000-0000-0000-000000000000/summary" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### List an event's history (admin)
+
+`event-admin-console-routes`: 300 req/min, JWT required, caller listed in `EVENT_ADMIN_USER_IDS`. Expected status: `200`, `400`, `401`, `403`, `404`, `429`.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/admin/events/00000000-0000-0000-0000-000000000000/history?limit=20&offset=0" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### Edit an event (admin)
+
+`event-admin-console-routes`: 300 req/min, JWT required, caller listed in `EVENT_ADMIN_USER_IDS`. Expected status: `200`, `400` on invalid details or `ends_at` not after now, `401`, `403`, `404`, `409` if cancelled or ended, `429`. All fields are replaced.
+
+```bash
+curl -i -X PUT "$GATEWAY_URL/api/v1/admin/events/00000000-0000-0000-0000-000000000000" \
+  -H "Authorization: Bearer $JWT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Summer Festival",
+    "description": "Open-air concert, new time",
+    "venue": "City Stadium",
+    "starts_at": "2027-07-01T19:00:00Z",
+    "ends_at": "2027-07-02T00:00:00Z"
+  }'
+```
+
+### Publish a draft (admin)
+
+`event-admin-console-routes`: 300 req/min, JWT required, caller listed in `EVENT_ADMIN_USER_IDS`. Expected status: `200`, `400`, `401`, `403`, `404`, `409` if not a draft or ended, `429`.
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/admin/events/00000000-0000-0000-0000-000000000000/publish" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### Pause sales (admin)
+
+`event-admin-console-routes`: 300 req/min, JWT required, caller listed in `EVENT_ADMIN_USER_IDS`. Expected status: `200`, `400`, `401`, `403`, `404`, `409` if not on sale or ended, `429`.
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/admin/events/00000000-0000-0000-0000-000000000000/pause" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### Resume sales (admin)
+
+`event-admin-console-routes`: 300 req/min, JWT required, caller listed in `EVENT_ADMIN_USER_IDS`. Expected status: `200`, `400`, `401`, `403`, `404`, `409` if not paused or ended, `429`.
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/admin/events/00000000-0000-0000-0000-000000000000/resume" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### Cancel an event (admin)
+
+`event-admin-console-routes`: 300 req/min, JWT required, caller listed in `EVENT_ADMIN_USER_IDS`. Expected status: `200`, `400` for a reason that is not 1 to 500 characters, `401`, `403`, `404`, `409` if a draft, already cancelled or ended, `429`.
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/admin/events/00000000-0000-0000-0000-000000000000/cancel" \
+  -H "Authorization: Bearer $JWT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"reason": "The venue is closed."}'
+```
+
+## booking-service
+
+### List my bookings
+
+`booking-routes`: 300 req/min, JWT required. Expected status: `200`, `400` on an invalid `limit`/`offset`, `401`, `429`.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/bookings?limit=20&offset=0" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### Request seats
+
+`booking-routes`: 300 req/min, JWT required. Expected status: `202` with a `pending` booking, `400` for no, repeated or more than 10 seats, `401`, `409` over the per-event seat limit or `event cancelled`, `415`/`422` for a wrong content type or body shape, `429`.
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/bookings" \
+  -H "Authorization: Bearer $JWT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "event_id": "00000000-0000-0000-0000-000000000000",
+    "seat_ids": [
+      "00000000-0000-0000-0000-000000000001"
+    ]
+  }'
+```
+
+### Get one of my bookings
+
+`booking-routes`: 300 req/min, JWT required. Expected status: `200`, `400`, `401`, `404`, `429`.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### Confirm a held booking
+
+`booking-routes`: 300 req/min, JWT required. A booking whose seats are reserved is `held` for
+10 minutes (`hold_expires_at`, `hold_seconds_remaining`). Expected status: `200` (also when already
+confirmed), `401`, `404`, `409` while `pending`, after the hold expired, while a discount is pending, when cancelled,
+or when the event is cancelled (`event cancelled`).
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/confirm" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### Spend stars on a held booking
+
+`booking-routes`: 300 req/min, JWT required. The booking must be `held`, unexpired and have a
+`subtotal_minor` above zero. The discount starts `pending`; user-service then spends the stars and
+the booking reads `applied` (with `percent`, `discount_minor` and a lower `total_minor`) or `rejected`
+(with a `reason`). While it is pending, confirming answers `409 discount pending`. Expected status:
+`202`, `400` for stars outside 1 to 1000, `401`, `404` for someone else's booking, `409` when the
+booking is not held, has no price, or already has a pending or applied discount.
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/discount" \
+  -H "Authorization: Bearer $JWT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"stars": 100}'
+```
+
+### Remove the discount of a held booking
+
+`booking-routes`: 300 req/min, JWT required. Clears the discount and releases any spent stars;
+repeating the call changes nothing. Expected status: `200` with `discount` null, `401`, `404` for
+someone else's booking, `409` when the booking is not held.
+
+```bash
+curl -i -X DELETE "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/discount" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### Cancel my booking
+
+`booking-routes`: 300 req/min, JWT required. Expected status: `200` (also when already cancelled), `400`, `401`, `404`, `429`.
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/cancel" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### List bookings (admin)
+
+`booking-admin-routes`: 600 req/min, JWT required, caller listed in `BOOKING_ADMIN_USER_IDS`. Expected status: `200`, `400` on an invalid filter or pagination, `401`, `403`, `429`. Filters: `event_id`, `user_id`, `status`, `checked_in`.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/admin/bookings?event_id=00000000-0000-0000-0000-000000000000&status=confirmed&checked_in=false&limit=20&offset=0" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### Summarise an event's bookings (admin)
+
+`booking-admin-routes`: 600 req/min, JWT required, caller listed in `BOOKING_ADMIN_USER_IDS`. Expected status: `200` (zeros for an event with no bookings), `400` without a valid `event_id`, `401`, `403`, `429`.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/admin/bookings/summary?event_id=00000000-0000-0000-0000-000000000000" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### Get any booking (admin)
+
+`booking-admin-routes`: 600 req/min, JWT required, caller listed in `BOOKING_ADMIN_USER_IDS`. Expected status: `200`, `400`, `401`, `403`, `404`, `429`.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/admin/bookings/00000000-0000-0000-0000-000000000000" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### Cancel a booking (admin)
+
+`booking-admin-routes`: 600 req/min, JWT required, caller listed in `BOOKING_ADMIN_USER_IDS`. Expected status: `200`, `400` for a note that is not 1 to 500 characters, `401`, `403`, `404`, `409` if already cancelled, `429`.
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/admin/bookings/00000000-0000-0000-0000-000000000000/cancel" \
+  -H "Authorization: Bearer $JWT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"note": "Refunded at the customer'\''s request."}'
+```
+
+### Check a booking in (admin)
+
+`booking-admin-routes`: 600 req/min, JWT required, caller listed in `BOOKING_ADMIN_USER_IDS`. Expected status: `200`, `400`, `401`, `403`, `404`, `409` with `code` `not_confirmed`, `wrong_event` or `already_checked_in` (with `checked_in_at`), `429`.
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/admin/bookings/00000000-0000-0000-0000-000000000000/check-in" \
+  -H "Authorization: Bearer $JWT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"event_id": "00000000-0000-0000-0000-000000000000"}'
+```
+
 ## product-service
 
 Catalog reads are public (`product-catalog-routes`, 600 req/min). Writes go through
@@ -157,44 +451,6 @@ curl -i -X POST "$GATEWAY_URL/api/v1/products/events/00000000-0000-0000-0000-000
   -H "Authorization: Bearer $JWT_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"delta": -4, "reason": "damaged"}'
-```
-
-### Confirm a held booking
-
-`booking-routes`: 300 req/min, JWT required. A booking whose seats are reserved is `held` for
-10 minutes (`hold_expires_at`, `hold_seconds_remaining`). Expected status: `200` (also when already
-confirmed), `401`, `404`, `409` while `pending`, after the hold expired, while a discount is pending, or when cancelled.
-
-```bash
-curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/confirm" \
-  -H "Authorization: Bearer $JWT_TOKEN"
-```
-
-### Spend stars on a held booking
-
-`booking-routes`: 300 req/min, JWT required. The booking must be `held`, unexpired and have a
-`subtotal_minor` above zero. The discount starts `pending`; user-service then spends the stars and
-the booking reads `applied` (with `percent`, `discount_minor` and a lower `total_minor`) or `rejected`
-(with a `reason`). While it is pending, confirming answers `409 discount pending`. Expected status:
-`202`, `400` for stars outside 1 to 1000, `401`, `404` for someone else's booking, `409` when the
-booking is not held, has no price, or already has a pending or applied discount.
-
-```bash
-curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/discount" \
-  -H "Authorization: Bearer $JWT_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"stars": 100}'
-```
-
-### Remove the discount of a held booking
-
-`booking-routes`: 300 req/min, JWT required. Clears the discount and releases any spent stars;
-repeating the call changes nothing. Expected status: `200` with `discount` null, `401`, `404` for
-someone else's booking, `409` when the booking is not held.
-
-```bash
-curl -i -X DELETE "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/discount" \
-  -H "Authorization: Bearer $JWT_TOKEN"
 ```
 
 ### Place a product order (requires a held or confirmed booking)
