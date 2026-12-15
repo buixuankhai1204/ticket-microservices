@@ -1,0 +1,196 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw/http';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { sessionStore } from '@/shared/session/sessionStore';
+import { server } from '@/shared/testing/server';
+import { TEST_USER_ID, testToken } from '@/shared/testing/token';
+import { renderApp } from './testing/renderApp';
+
+const EVENT_ID = 'bbbbbbbb-2222-4222-8222-222222222222';
+
+function booking(id: string, seats: number, status = 'confirmed') {
+  return {
+    id,
+    user_id: '=cmd|calc',
+    event_id: EVENT_ID,
+    seat_ids: Array.from({ length: seats }, (_, index) => `seat-${index}`),
+    status,
+    failure_reason: null,
+    hold_expires_at: null,
+    subtotal_minor: seats * 1000,
+    total_minor: -seats,
+    discount: null,
+    created_at: '2030-06-01T12:00:00Z',
+    updated_at: '2030-06-01T12:05:00Z',
+    cancelled_by: null,
+    cancel_note: null,
+    checked_in_at: null,
+    checked_in_by: null,
+  };
+}
+
+const rows = [
+  booking('booking-a', 3),
+  booking('booking-b', 1),
+  booking('booking-c', 2),
+];
+
+function page(data: object[]) {
+  return HttpResponse.json({
+    data,
+    pagination: { limit: 20, offset: 0, total: data.length, has_more: false },
+  });
+}
+
+const bookingIds = () =>
+  screen
+    .getAllByRole('button', { name: /^booking-/ })
+    .map((button) => button.textContent);
+
+describe('admin tables', () => {
+  beforeEach(() => {
+    sessionStore.signIn(testToken());
+    server.use(
+      http.get('*/config.json', () =>
+        HttpResponse.json({ adminUserIds: TEST_USER_ID }),
+      ),
+      http.get('*/api/v1/events', () =>
+        HttpResponse.json({
+          data: [],
+          pagination: { limit: 100, offset: 0, total: 0, has_more: false },
+        }),
+      ),
+    );
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(URL, 'createObjectURL');
+    Reflect.deleteProperty(URL, 'revokeObjectURL');
+  });
+
+  it('sorts the loaded page from a header by click or keyboard and keeps it in the URL', async () => {
+    server.use(http.get('*/api/v1/admin/bookings', () => page(rows)));
+    const { router } = renderApp('/admin/bookings?status=confirmed');
+    const user = userEvent.setup();
+    await screen.findByRole('button', { name: 'booking-a' });
+    expect(bookingIds()).toEqual(['booking-a', 'booking-b', 'booking-c']);
+
+    const seats = screen.getByRole('button', { name: /^Seats/ });
+    await user.click(seats);
+    expect(bookingIds()).toEqual(['booking-b', 'booking-c', 'booking-a']);
+    expect(screen.getByText('Sorted within this page')).toBeVisible();
+    expect(screen.getByRole('columnheader', { name: /Seats/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    );
+    expect(router.state.location.search).toBe('?status=confirmed&sort=seats');
+
+    seats.focus();
+    await user.keyboard('{Enter}');
+    expect(bookingIds()).toEqual(['booking-a', 'booking-c', 'booking-b']);
+    expect(router.state.location.search).toBe('?status=confirmed&sort=-seats');
+
+    await user.keyboard(' ');
+    expect(router.state.location.search).toBe('?status=confirmed');
+    expect(screen.queryByText('Sorted within this page')).toBeNull();
+  });
+
+  it('ignores a sort key no column offers', async () => {
+    server.use(http.get('*/api/v1/admin/bookings', () => page(rows)));
+    renderApp('/admin/bookings?sort=password');
+    await screen.findByRole('button', { name: 'booking-a' });
+
+    expect(bookingIds()).toEqual(['booking-a', 'booking-b', 'booking-c']);
+    expect(screen.queryByText('Sorted within this page')).toBeNull();
+  });
+
+  it('removes a filter chip, refetches and shows the result count', async () => {
+    const statuses: (string | null)[] = [];
+    server.use(
+      http.get('*/api/v1/admin/bookings', ({ request }) => {
+        const status = new URL(request.url).searchParams.get('status');
+        statuses.push(status);
+        return page(status ? rows.slice(0, 1) : rows);
+      }),
+    );
+    const { router } = renderApp('/admin/bookings?status=confirmed');
+    const user = userEvent.setup();
+
+    expect(await screen.findByText('1 booking')).toBeVisible();
+    await user.click(
+      screen.getByRole('button', { name: 'Remove filter Status: Confirmed' }),
+    );
+
+    expect(await screen.findByText('3 bookings')).toBeVisible();
+    expect(router.state.location.search).toBe('');
+    expect(statuses).toEqual(['confirmed', null]);
+  });
+
+  it('exports only the selected loaded rows as CSV with formulas quoted and numbers bare', async () => {
+    server.use(http.get('*/api/v1/admin/bookings', () => page(rows)));
+    let blob: Blob | undefined;
+    URL.createObjectURL = (made: Blob) => {
+      blob = made;
+      return 'blob:test';
+    };
+    URL.revokeObjectURL = () => undefined;
+    renderApp('/admin/bookings');
+    const user = userEvent.setup();
+    await screen.findByRole('button', { name: 'booking-a' });
+
+    expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Select booking booking-c' }),
+    );
+    expect(screen.getByText('1 selected')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+
+    await waitFor(() => expect(blob).toBeDefined());
+    const lines = (await blob!.text()).split('\r\n');
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain(`"'=cmd|calc"`);
+    expect(lines[1]).toContain(',2,-2,');
+    expect(lines[1]).not.toContain('booking-a');
+  });
+
+  it('keeps the header while loading and shows an empty and an error state', async () => {
+    let mode: 'slow' | 'empty' = 'slow';
+    server.use(
+      http.get('*/api/v1/admin/bookings', async () => {
+        if (mode === 'slow') {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          mode = 'empty';
+          return page([]);
+        }
+        return page([]);
+      }),
+    );
+    renderApp('/admin/bookings');
+
+    const table = await screen.findByRole('table', { name: 'Bookings' });
+    expect(
+      within(table).getByRole('columnheader', { name: /Seats/ }),
+    ).toBeVisible();
+    expect(screen.getByLabelText('Loading bookings')).toBeInTheDocument();
+    expect(await screen.findByText('No bookings to show.')).toBeVisible();
+    expect(
+      within(table).getByRole('columnheader', { name: /Seats/ }),
+    ).toBeVisible();
+  });
+
+  it('shows an error inside the table with its header in place', async () => {
+    server.use(
+      http.get('*/api/v1/admin/bookings', () =>
+        HttpResponse.json({ error: 'boom' }, { status: 500 }),
+      ),
+    );
+    renderApp('/admin/bookings');
+
+    const table = await screen.findByRole('table', { name: 'Bookings' });
+    expect(await within(table).findByRole('alert')).toBeVisible();
+    expect(
+      within(table).getByRole('columnheader', { name: /Seats/ }),
+    ).toBeVisible();
+  });
+});

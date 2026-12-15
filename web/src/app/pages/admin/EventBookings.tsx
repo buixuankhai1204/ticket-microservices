@@ -9,6 +9,7 @@ import { useOffsetParam } from '@/shared/lib/useOffsetParam';
 
 const STATUS_PARAM = 'booking_status';
 const OFFSET_PARAM = 'booking_offset';
+const SORT_PARAM = 'booking_sort';
 
 export function EventBookings({ eventId }: { eventId: string }) {
   const [params, setParams] = useSearchParams();
@@ -32,6 +33,7 @@ export function EventBookings({ eventId }: { eventId: string }) {
       <BookingStatusFilter value={status} onChange={choose} />
       <BookingsTable
         filter={{ eventId, status, offset }}
+        sortParam={SORT_PARAM}
         onOffsetChange={setOffset}
       />
     </div>
