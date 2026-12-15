@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   contrast,
-  findRawColours,
+  findTokenViolations,
   luminance,
   readColourTokens,
 } from './tokens.mjs';
@@ -86,8 +86,8 @@ describe('theme', () => {
   });
 });
 
-describe('raw palette classes', () => {
-  const scan = (path, source) => findRawColours([{ path, source }]);
+describe('raw palette, size, radius and shadow classes', () => {
+  const scan = (path, source) => findTokenViolations([{ path, source }]);
 
   it('flags a palette class, an arbitrary shade and white in shared/ui', () => {
     expect(scan('shared/ui/A.tsx', 'className="bg-indigo-700"')).toHaveLength(
@@ -113,5 +113,50 @@ describe('raw palette classes', () => {
     expect(scan('shared/ui/A.test.tsx', 'className="bg-indigo-700"')).toEqual(
       [],
     );
+  });
+
+  it('flags a default type size, radius or shadow in shared/ui', () => {
+    const raw = [
+      'text-xs',
+      'text-sm',
+      'text-base',
+      'text-lg',
+      'text-xl',
+      'text-2xl',
+      'text-4xl',
+      'rounded',
+      'rounded-md',
+      'rounded-full',
+      'rounded-t-lg',
+      'shadow',
+      'shadow-lg',
+      'shadow-none',
+    ];
+    for (const name of raw) {
+      expect(scan('shared/ui/A.tsx', `className="${name}"`), name).toHaveLength(
+        1,
+      );
+      expect(
+        scan('shared/ui/A.tsx', `className="md:${name}"`),
+        name,
+      ).toHaveLength(1);
+    }
+  });
+
+  it('allows the token sizes, radii and shadows', () => {
+    const tokens = [
+      'text-caption',
+      'text-small',
+      'text-heading',
+      'rounded-control',
+      'rounded-card',
+      'rounded-pill',
+      'rounded-t-card',
+      'shadow-raised',
+      'shadow-overlay',
+    ];
+    for (const name of tokens) {
+      expect(scan('shared/ui/A.tsx', `className="${name}"`), name).toEqual([]);
+    }
   });
 });

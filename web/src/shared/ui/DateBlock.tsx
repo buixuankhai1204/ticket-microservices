@@ -11,7 +11,7 @@ export function DateBlock({ iso }: { iso: string }) {
       <span className="text-caption font-semibold text-primary-hover uppercase">
         {month}
       </span>{' '}
-      <span className="text-2xl font-bold">{day}</span>{' '}
+      <span className="text-heading font-bold">{day}</span>{' '}
       <span className="text-caption text-ink-muted">{year}</span>
     </time>
   );

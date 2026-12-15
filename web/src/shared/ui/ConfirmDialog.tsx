@@ -45,7 +45,9 @@ export function ConfirmDialog({
           className="fixed top-1/2 left-1/2 max-h-[calc(100vh-2rem)] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-card bg-surface p-5 shadow-overlay"
           {...returnFocus}
         >
-          <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
+          <Dialog.Title className="text-title font-semibold">
+            {title}
+          </Dialog.Title>
           <Dialog.Description className="mt-2 text-small text-ink">
             {description}
           </Dialog.Description>

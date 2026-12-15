@@ -30,7 +30,7 @@ export function SidePanel({ open, title, onClose, children }: SidePanelProps) {
           {...returnFocus}
         >
           <div className="flex items-start justify-between gap-3">
-            <Dialog.Title className="min-w-0 text-lg font-semibold break-words">
+            <Dialog.Title className="min-w-0 text-title font-semibold break-words">
               {title}
             </Dialog.Title>
             <Dialog.Close asChild>

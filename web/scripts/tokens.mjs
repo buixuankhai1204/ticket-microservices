@@ -48,24 +48,49 @@ const rawColour = new RegExp(
   'g',
 );
 
+const rawScale = new RegExp(
+  [
+    '(?:text-(?:xs|sm|base|lg|xl|[2-9]xl))',
+    '(?:rounded(?:-(?:[trblse]|tl|tr|bl|br|ss|se|es|ee))?(?:-(?:none|xs|sm|md|lg|xl|2xl|3xl|full))?)',
+    '(?:shadow(?:-(?:xs|sm|md|lg|xl|2xl|inner|none))?)',
+  ]
+    .map((part) => `(?<![\\w-])${part}(?![\\w-])`)
+    .join('|'),
+  'g',
+);
+
 export const scannedFolders = ['shared/ui/'];
 
-export function findRawColours(files) {
-  return files
-    .filter(
-      (file) =>
-        scannedFolders.some((folder) => file.path.startsWith(folder)) &&
-        !/\.test\.tsx?$/.test(file.path),
-    )
-    .flatMap((file) =>
-      file.source
-        .split('\n')
-        .flatMap((line, index) =>
-          [...line.matchAll(rawColour)].map(
-            (match) => `${file.path}:${index + 1}: raw colour ${match[0]}`,
-          ),
+function scanned(files) {
+  return files.filter(
+    (file) =>
+      scannedFolders.some((folder) => file.path.startsWith(folder)) &&
+      !/\.test\.tsx?$/.test(file.path),
+  );
+}
+
+function findMatches(files, pattern, kind) {
+  return scanned(files).flatMap((file) =>
+    file.source
+      .split('\n')
+      .flatMap((line, index) =>
+        [...line.matchAll(pattern)].map(
+          (match) => `${file.path}:${index + 1}: raw ${kind} ${match[0]}`,
         ),
-    );
+      ),
+  );
+}
+
+export function findRawColours(files) {
+  return findMatches(files, rawColour, 'colour');
+}
+
+export function findRawScale(files) {
+  return findMatches(files, rawScale, 'size, radius or shadow');
+}
+
+export function findTokenViolations(files) {
+  return [...findRawColours(files), ...findRawScale(files)];
 }
 
 function channel(value) {
