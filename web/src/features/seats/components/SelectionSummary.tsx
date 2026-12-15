@@ -72,7 +72,7 @@ export function SelectionSummary({ selection, action }: SelectionSummaryProps) {
               </li>
             ))}
           </ul>
-          <StickyBar>
+          <StickyBar kind="seats">
             <p className="font-semibold">
               Total for {selectedSeats.length}{' '}
               {selectedSeats.length === 1 ? 'seat' : 'seats'}:{' '}
