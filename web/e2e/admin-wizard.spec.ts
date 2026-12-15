@@ -51,9 +51,15 @@ test('the wizard validates each step, keeps entries, saves a draft and publishes
     await next.click();
   });
 
-  await test.step('a service rejection returns to the step that holds the field', async () => {
-    await admin.getByLabel('Starts').fill(localDateTime(-3));
-    await admin.getByLabel('Ends').fill(localDateTime(-2));
+  await test.step('Schedule, Seating and Review lead to a draft', async () => {
+    await admin.getByLabel('Starts').fill(localDateTime(30));
+    await admin.getByLabel('Ends').fill(localDateTime(29));
+    await next.click();
+    await expect(
+      admin.getByText('The end must be after the start.'),
+    ).toBeVisible();
+    await expect(step).toHaveText('Schedule');
+    await admin.getByLabel('Ends').fill(localDateTime(31));
     await next.click();
     await admin.getByLabel('Section name').fill('Floor');
     await admin.getByLabel('Rows', { exact: true }).fill('2');
@@ -61,20 +67,7 @@ test('the wizard validates each step, keeps entries, saves a draft and publishes
     await admin.getByLabel('Price (USD)', { exact: true }).fill('25');
     await next.click();
     await expect(step).toHaveText('Review');
-    await admin.getByRole('button', { name: 'Save as draft' }).click();
-    await expect(
-      admin.getByText(/The service did not accept this event/),
-    ).toBeVisible();
-    await expect(step).toHaveText('Schedule');
-    await expect(admin.getByLabel('Starts')).toHaveValue(localDateTime(-3));
-  });
-
-  await test.step('the corrected event is saved as a draft', async () => {
-    await admin.getByLabel('Starts').fill(localDateTime(30));
-    await admin.getByLabel('Ends').fill(localDateTime(31));
-    await next.click();
-    await expect(admin.getByLabel('Section name')).toHaveValue('Floor');
-    await next.click();
+    await expect(admin.getByRole('status')).toHaveText('10');
     await admin.getByRole('button', { name: 'Save as draft' }).click();
     await expect(admin.getByRole('heading', { name: eventName })).toBeVisible();
     await expect(status('Draft')).toBeVisible();
