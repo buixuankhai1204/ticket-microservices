@@ -113,6 +113,13 @@ const pages: RouteObject[] = [
                 .EventDetailPage,
             }),
           },
+          {
+            path: 'bookings',
+            lazy: async () => ({
+              Component: (await import('./pages/admin/BookingsPage'))
+                .BookingsPage,
+            }),
+          },
         ],
       },
       {
