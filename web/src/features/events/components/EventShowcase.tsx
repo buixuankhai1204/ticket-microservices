@@ -1,44 +1,43 @@
+import { useMemo } from 'react';
 import { Skeleton } from '@/shared/ui/Skeleton';
 import { useAllEvents } from '../api/events';
-import { hasEnded } from '../model/ended';
-import { soonestFirst } from '../model/search';
-import { EventCard } from './EventCard';
-import { FeaturedEvent } from './FeaturedEvent';
-
-const SOON_SHOWN = 6;
+import { groupByPosterTab, heroEvents, onSaleNow } from '../model/home';
+import { HeroCarousel } from './HeroCarousel';
+import { PosterTabs } from './PosterTabs';
+import { QuickBookingBar } from './QuickBookingBar';
 
 export function EventShowcase() {
-  const { data, isPending } = useAllEvents(true);
+  const { data, dataUpdatedAt, isPending } = useAllEvents(true);
+  const shown = useMemo(() => {
+    const now = dataUpdatedAt || 0;
+    const events = data?.events ?? [];
+    return {
+      hero: heroEvents(events, now),
+      bookable: onSaleNow(events, now),
+      groups: groupByPosterTab(events, now),
+    };
+  }, [data, dataUpdatedAt]);
 
   if (isPending) {
-    return <Skeleton className="h-64 w-full rounded-2xl sm:h-80" />;
+    return <Skeleton className="h-72 w-full rounded-panel sm:h-96" />;
   }
-  const coming = soonestFirst(
-    (data?.events ?? []).filter((event) => !hasEnded(event)),
-  );
-  const [featured, ...rest] = coming;
-  if (!featured) {
+  if (shown.bookable.length === 0) {
     return null;
   }
-  const soon = rest.slice(0, SOON_SHOWN);
 
   return (
     <div className="flex flex-col gap-6">
-      <FeaturedEvent event={featured} />
-      {soon.length > 0 && (
-        <section aria-labelledby="soon-heading" className="flex flex-col gap-3">
-          <h2 id="soon-heading" className="text-xl font-semibold">
-            Happening soon
-          </h2>
-          <ul className="flex snap-x gap-4 overflow-x-auto pb-2">
-            {soon.map((event) => (
-              <li key={event.id} className="w-64 shrink-0 snap-start">
-                <EventCard event={event} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <HeroCarousel events={shown.hero} />
+      <QuickBookingBar events={shown.bookable} />
+      <section
+        aria-labelledby="posters-heading"
+        className="flex flex-col gap-3"
+      >
+        <h2 id="posters-heading" className="text-title font-semibold">
+          Browse by date
+        </h2>
+        <PosterTabs groups={shown.groups} />
+      </section>
     </div>
   );
 }

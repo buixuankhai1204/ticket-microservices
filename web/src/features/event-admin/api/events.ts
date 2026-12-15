@@ -7,7 +7,6 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import { z } from 'zod';
-import { fetchAllPages } from '@/shared/api/fetchAllPages';
 import { request } from '@/shared/api/http';
 import type { LifecycleAction } from '../model/actions';
 import type { EventDetailsRequest } from '../model/details';
@@ -18,10 +17,10 @@ import {
 } from '../model/event';
 import type { AdminEventStatus, EventListFilter } from '../model/filters';
 import { eventHistoryPageSchema } from '../model/history';
+import { DASHBOARD_EVENTS } from '../model/overview';
 import { eventSummarySchema } from '../model/summary';
 
 export const ADMIN_EVENTS_PAGE_SIZE = 20;
-export const MAX_UPCOMING_EVENTS = 500;
 export const EVENT_HISTORY_PAGE_SIZE = 20;
 export const adminEventsKey = ['admin', 'events'] as const;
 
@@ -59,34 +58,8 @@ export function useAdminEvents(filter: AdminEventsFilter) {
   return useQuery(adminEventsQuery(filter));
 }
 
-export function useUpcomingAdminEvents() {
-  return useQuery({
-    queryKey: [...adminEventsKey, 'upcoming'],
-    queryFn: async ({ signal }) => {
-      let total = 0;
-      const events = await fetchAllPages(
-        async (offset) => {
-          const page = await listAdminEvents(
-            { when: 'upcoming', limit: 100, offset },
-            signal,
-          );
-          total = page.pagination.total;
-          return {
-            ...page,
-            pagination: {
-              ...page.pagination,
-              total: Math.min(total, MAX_UPCOMING_EVENTS),
-            },
-          };
-        },
-        { keyOf: (event) => event.id, maxItems: MAX_UPCOMING_EVENTS },
-      );
-      return { events, total };
-    },
-    staleTime: 0,
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
+export function useDashboardEvents() {
+  return useAdminEvents({ limit: DASHBOARD_EVENTS, offset: 0 });
 }
 
 export function useAdminEventCounts(

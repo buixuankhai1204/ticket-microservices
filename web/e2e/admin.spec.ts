@@ -45,12 +45,15 @@ test('publish an event, check a buyer in and cancel the event', async ({
     await admin.goto('/admin/events/new');
     await admin.getByLabel('Name', { exact: true }).fill(eventName);
     await admin.getByLabel('Venue').fill('Test hall');
+    await admin.getByRole('button', { name: 'Next' }).click();
     await admin.getByLabel('Starts').fill(localDateTime(30));
     await admin.getByLabel('Ends').fill(localDateTime(31));
+    await admin.getByRole('button', { name: 'Next' }).click();
     await admin.getByLabel('Section name').fill('Floor');
     await admin.getByLabel('Rows', { exact: true }).fill('2');
     await admin.getByLabel('Seats per row').fill('5');
     await admin.getByLabel('Price (USD)', { exact: true }).fill('25');
+    await admin.getByRole('button', { name: 'Next' }).click();
     await admin.getByRole('button', { name: 'Save as draft' }).click();
     await expect(admin.getByRole('heading', { name: eventName })).toBeVisible();
     await expect(status('Draft')).toBeVisible();
