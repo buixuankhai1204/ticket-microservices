@@ -10,6 +10,7 @@ describe('a create whose outcome is unknown', () => {
   it.each([
     [new ApiError({ kind: 'timeout', message: 'x' }), true],
     [new ApiError({ kind: 'network', message: 'x' }), true],
+    [new ApiError({ kind: 'invalid_response', message: 'x' }), true],
     [http(502), true],
     [http(503), true],
     [http(504), true],
@@ -29,19 +30,25 @@ describe('finding the booking a lost create made', () => {
 
   it('takes a pending or held booking for the event made since the request began', () => {
     const found = make({ id: 'held', status: 'held' });
-    expect(bookingCreatedSince([found], 'event-1', startedAt)?.id).toBe('held');
     expect(
-      bookingCreatedSince([make({ id: 'p' })], 'event-1', startedAt)?.id,
+      bookingCreatedSince([found], 'event-1', ['A 1 1'], startedAt)?.id,
+    ).toBe('held');
+    expect(
+      bookingCreatedSince([make({ id: 'p' })], 'event-1', ['A 1 1'], startedAt)
+        ?.id,
     ).toBe('p');
   });
 
-  it('leaves out older, cancelled, confirmed and other-event bookings', () => {
+  it('leaves out older, cancelled, confirmed, other-event and other-seat bookings', () => {
     const bookings = [
       make({ id: 'older', created_at: '2026-12-15T09:59:00Z' }),
       make({ id: 'cancelled', status: 'cancelled' }),
       make({ id: 'confirmed', status: 'confirmed' }),
       make({ id: 'other', event_id: 'event-2' }),
+      make({ id: 'seats', seat_ids: ['A 1 2'] }),
     ];
-    expect(bookingCreatedSince(bookings, 'event-1', startedAt)).toBeUndefined();
+    expect(
+      bookingCreatedSince(bookings, 'event-1', ['A 1 1'], startedAt),
+    ).toBeUndefined();
   });
 });

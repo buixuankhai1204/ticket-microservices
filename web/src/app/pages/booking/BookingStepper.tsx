@@ -1,11 +1,6 @@
 import { cn } from '@/shared/ui/cn';
 
-export const bookingSteps = [
-  'Seats',
-  'Food and drinks',
-  'Review',
-  'Ticket',
-] as const;
+const bookingSteps = ['Seats', 'Food and drinks', 'Review', 'Ticket'] as const;
 
 export function BookingStepper({ current }: { current: number }) {
   return (

@@ -214,12 +214,42 @@ describe('booking seats', () => {
     const user = await chooseSeatAndBook();
 
     expect(
-      await screen.findByText(/found no booking for these seats/),
+      await screen.findByText(/found no booking for these seats/, undefined, {
+        timeout: 6_000,
+      }),
     ).toBeVisible();
     expect(router.state.location.pathname).toBe('/events/event-1/book');
     expect(sent).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(sent).toHaveLength(2));
+  });
+
+  it('does not send again when a 201 answer cannot be read, and opens the booking from the list', async () => {
+    sessionStore.signIn(testToken());
+    eventWithSeats();
+    const made = testBooking({
+      seat_ids: ['A 1 2'],
+      created_at: new Date(Date.now() + 1_000).toISOString(),
+    });
+    const sent = answerBooking(() =>
+      HttpResponse.json({ unexpected: true }, { status: 201 }),
+    );
+    server.use(
+      http.get('*/api/v1/bookings', () =>
+        HttpResponse.json({
+          data: [made],
+          pagination: { limit: 20, offset: 0, total: 1, has_more: false },
+        }),
+      ),
+      http.get('*/api/v1/bookings/booking-1', () => HttpResponse.json(made)),
+    );
+    const { router } = renderApp('/events/event-1/book');
+
+    await chooseSeatAndBook();
+
+    expect(await screen.findByText('Reserving your seats…')).toBeVisible();
+    expect(router.state.location.pathname).toBe('/bookings/booking-1');
+    expect(sent).toHaveLength(1);
   });
 
   it('checks the list again instead of sending again when the list cannot be read', async () => {

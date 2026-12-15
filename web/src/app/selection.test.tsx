@@ -42,6 +42,11 @@ describe('seat selection', () => {
     );
 
     expect(screen.getByText('Screen')).toBeVisible();
+    const bar = within(
+      document.querySelector<HTMLElement>('[data-sticky-bar]')!,
+    );
+    expect(bar.getByText('A, row 1, seat 2')).toBeVisible();
+    expect(bar.getByText('Total for 1 seat: $50.00')).toBeVisible();
     expect(
       within(screen.getByRole('list', { name: 'Seat legend' }))
         .getAllByRole('listitem')

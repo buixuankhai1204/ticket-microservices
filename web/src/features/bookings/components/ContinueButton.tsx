@@ -17,6 +17,8 @@ type ContinueButtonProps = NewBooking & {
   onBooked: (booking: Booking) => void;
 };
 
+export const RECHECK_DELAY_MS = 2_000;
+
 type Lookup = 'idle' | 'checking' | 'nothing' | 'failed';
 
 export function ContinueButton({
@@ -37,9 +39,19 @@ export function ContinueButton({
 
   const checkList = async () => {
     setLookup('checking');
+    const find = async () =>
+      bookingCreatedSince(
+        (await listBookings(0)).data,
+        eventId,
+        seatIds,
+        startedAt.current,
+      );
     try {
-      const page = await listBookings(0);
-      const made = bookingCreatedSince(page.data, eventId, startedAt.current);
+      let made = await find();
+      if (!made) {
+        await new Promise((resolve) => setTimeout(resolve, RECHECK_DELAY_MS));
+        made = await find();
+      }
       if (made) {
         opened(made);
         return;
@@ -101,7 +113,7 @@ export function ContinueButton({
         <>
           <ErrorState
             error={booking.error}
-            message="We could not reach the booking service and found no booking for these seats."
+            message="We could not reach the booking service and found no booking for these seats yet. The first request may still complete, so check My tickets before you retry."
           />
           <Button variant="secondary" onClick={book}>
             Retry
