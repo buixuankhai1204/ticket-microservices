@@ -9,8 +9,19 @@ import { request } from '@/shared/api/http';
 import { adminBookingSchema, type AdminBooking } from '../model/booking';
 import { adminBookingsKey } from './adminBookings';
 
+const checkInsKey = ['admin', 'check-in'] as const;
+
 function checkInKey(eventId: string) {
-  return ['admin', 'check-in', eventId];
+  return [...checkInsKey, eventId];
+}
+
+export function useCheckingEventId(): string | undefined {
+  const [eventId] = useMutationState({
+    filters: { mutationKey: checkInsKey, status: 'pending' },
+    select: (mutation) =>
+      String(mutation.options.mutationKey?.[checkInsKey.length]),
+  });
+  return eventId;
 }
 
 export function useCheckIns(eventId: string) {
@@ -53,7 +64,7 @@ export function useCheckIns(eventId: string) {
       .forEach((mutation) => cache.remove(mutation));
   }, [client, eventId]);
 
-  useEffect(() => forgetAnswered, [forgetAnswered]);
+  useEffect(forgetAnswered, [forgetAnswered]);
 
   const scan = (bookingId: string) => {
     if (!client.isMutating({ mutationKey: checkInKey(eventId) })) {

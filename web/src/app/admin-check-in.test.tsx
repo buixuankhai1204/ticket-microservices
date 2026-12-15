@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -48,6 +48,22 @@ function admitted(id: string) {
     checked_in_at: '2030-07-01T17:00:00Z',
     checked_in_by: TEST_USER_ID,
   });
+}
+
+function heldAdmissions() {
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const sent: string[] = [];
+  server.use(
+    http.post('*/api/v1/admin/bookings/:id/check-in', async ({ params }) => {
+      sent.push(String(params.id));
+      await answered;
+      return admitted(String(params.id));
+    }),
+  );
+  return { sent, answer: () => answer() };
 }
 
 function refused(status: number, extra: object = {}) {
@@ -206,6 +222,57 @@ describe('door check-in', () => {
 
     await waitFor(() => expect(result('b4')).toHaveTextContent('Accepted'));
     expect(screen.getAllByText(/^Booking b/)).toHaveLength(1);
+  });
+
+  it('stays on the event while its scans are being checked', async () => {
+    const { sent, answer } = heldAdmissions();
+    const { router } = renderApp('/admin/check-in?event=event-1');
+    const user = userEvent.setup();
+    const event = () => screen.getByLabelText('Event');
+    const cards = () => screen.queryAllByText(/^Booking b/);
+
+    await scan('b1');
+    await scan('b2');
+
+    await waitFor(() => expect(event()).toBeDisabled());
+    expect(screen.getByText('Locked while scans are checked.')).toBeVisible();
+
+    const menu = screen.getByRole('navigation', { name: 'Admin' });
+    await user.click(within(menu).getByRole('link', { name: 'Check-in' }));
+    await waitFor(() =>
+      expect(router.state.location.search).toBe('?event=event-1'),
+    );
+    expect(cards()).toHaveLength(2);
+
+    answer();
+
+    await waitFor(() => expect(event()).toBeEnabled());
+    expect(sent).toEqual(['b1', 'b2']);
+    expect(result('b1')).toHaveTextContent('Accepted');
+    expect(result('b2')).toHaveTextContent('Accepted');
+    expect(router.state.location.search).toBe('?event=event-1');
+  });
+
+  it('shows no old answers after the screen was left and opened again', async () => {
+    const { sent, answer } = heldAdmissions();
+    const { router, client } = renderApp('/admin/check-in?event=event-1');
+
+    await scan('b1');
+    await scan('b2');
+    await router.navigate('/nowhere');
+    await waitFor(() =>
+      expect(screen.queryByLabelText('Event')).not.toBeInTheDocument(),
+    );
+    answer();
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(sent).toEqual(['b1', 'b2']);
+
+    await router.navigate('/admin/check-in?event=event-1');
+
+    expect(await field()).toBeVisible();
+    await waitFor(() =>
+      expect(screen.queryByText(/^Booking b/)).not.toBeInTheDocument(),
+    );
   });
 
   it.each([

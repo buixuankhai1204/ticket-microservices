@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { useSearchParams } from 'react-router';
+import { useCheckingEventId } from '@/features/booking-admin/api/checkIn';
 import { CheckInScanner } from '@/features/booking-admin/components/CheckInScanner';
 import {
   isMissingEvent,
@@ -13,7 +15,9 @@ import { SelectField } from '@/shared/ui/SelectField';
 
 export function CheckInPage() {
   const [params, setParams] = useSearchParams();
-  const eventId = params.get('event') ?? '';
+  const chosen = params.get('event') ?? '';
+  const checking = useCheckingEventId();
+  const eventId = checking ?? chosen;
   const upcoming = useAllEvents(true);
   const listed = (upcoming.data?.events ?? []).toSorted(
     (a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at),
@@ -26,6 +30,12 @@ export function CheckInPage() {
   const events = unlisted && other.data ? [other.data, ...listed] : listed;
   const missing = unlisted && isMissingEvent(other.error);
 
+  useEffect(() => {
+    if (checking && checking !== chosen) {
+      setParams({ event: checking }, { replace: true });
+    }
+  }, [checking, chosen, setParams]);
+
   return (
     <div className="flex w-full max-w-xl flex-col gap-4">
       <PageHeading title="Check-in" />
@@ -34,7 +44,12 @@ export function CheckInPage() {
       )}
       <SelectField
         label="Event"
-        hint="Events that have not ended yet, soonest first."
+        hint={
+          checking
+            ? 'Locked while scans are checked.'
+            : 'Events that have not ended yet, soonest first.'
+        }
+        disabled={checking !== undefined}
         value={eventId}
         onChange={(change) =>
           setParams(change.target.value ? { event: change.target.value } : {})
