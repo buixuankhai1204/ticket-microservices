@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { csvCell, toCsv } from './csv';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { csvCell, downloadCsv, toCsv } from './csv';
 
 describe('csv cells', () => {
   it('quotes a text cell that starts like a formula and leaves numbers alone', () => {
@@ -27,5 +27,33 @@ describe('csv cells', () => {
     expect(toCsv(['Name', 'Seats'], [['=cmd', 3]])).toBe(
       `Name,Seats\r\n"'=cmd",3`,
     );
+  });
+});
+
+describe('csv download', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(URL, 'createObjectURL');
+    Reflect.deleteProperty(URL, 'revokeObjectURL');
+  });
+
+  it('releases the object URL only after the browser has had time to start the download', () => {
+    vi.useFakeTimers();
+    const revoke = vi.fn();
+    URL.createObjectURL = () => 'blob:test';
+    URL.revokeObjectURL = revoke;
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+
+    downloadCsv('rows.csv', 'a,b');
+
+    expect(click).toHaveBeenCalledOnce();
+    expect(revoke).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(999);
+    expect(revoke).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(revoke).toHaveBeenCalledWith('blob:test');
   });
 });

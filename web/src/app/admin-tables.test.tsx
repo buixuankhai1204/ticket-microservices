@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionStore } from '@/shared/session/sessionStore';
 import { server } from '@/shared/testing/server';
 import { TEST_USER_ID, testToken } from '@/shared/testing/token';
@@ -65,6 +65,7 @@ describe('admin tables', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     Reflect.deleteProperty(URL, 'createObjectURL');
     Reflect.deleteProperty(URL, 'revokeObjectURL');
   });
@@ -152,6 +153,41 @@ describe('admin tables', () => {
 
     expect(bookingIds()).toEqual(['booking-a', 'booking-b', 'booking-c']);
     expect(screen.queryByText('Sorted within this page')).toBeNull();
+    for (const name of [/^Booking/, /^Customer/]) {
+      const header = screen.getByRole('columnheader', { name });
+      expect(within(header).queryByRole('button')).toBeNull();
+      expect(header).not.toHaveAttribute('aria-sort');
+    }
+  });
+
+  it('hides selection and Export CSV while the previous query is still showing', async () => {
+    server.use(
+      http.get('*/api/v1/admin/bookings', async ({ request }) => {
+        if (new URL(request.url).searchParams.has('status')) {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          return page(rows.slice(0, 1));
+        }
+        return page(rows);
+      }),
+    );
+    renderApp('/admin/bookings');
+    const user = userEvent.setup();
+    await screen.findByRole('button', { name: 'booking-a' });
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Select booking booking-c' }),
+    );
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeVisible();
+
+    await user.click(screen.getByRole('radio', { name: 'Confirmed' }));
+
+    expect(screen.getByLabelText('Loading bookings')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
+    expect(screen.queryByText('1 selected')).toBeNull();
+    expect(
+      screen.getByRole('checkbox', { name: /^Select all/ }),
+    ).toBeDisabled();
+    expect(await screen.findByText('1 booking')).toBeVisible();
+    expect(screen.queryByText('1 selected')).toBeNull();
   });
 
   it('removes a filter chip, refetches and shows the result count', async () => {
@@ -184,6 +220,12 @@ describe('admin tables', () => {
   it('exports only the selected loaded rows as CSV with formulas quoted and numbers bare', async () => {
     server.use(http.get('*/api/v1/admin/bookings', () => page(rows)));
     let blob: Blob | undefined;
+    const downloads: string[] = [];
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        downloads.push(this.download);
+      });
     URL.createObjectURL = (made: Blob) => {
       blob = made;
       return 'blob:test';
@@ -201,6 +243,8 @@ describe('admin tables', () => {
     await user.click(screen.getByRole('button', { name: 'Export CSV' }));
 
     await waitFor(() => expect(blob).toBeDefined());
+    expect(click).toHaveBeenCalledOnce();
+    expect(downloads).toEqual(['bookings.csv']);
     const lines = (await blob!.text()).split('\r\n');
     expect(lines).toHaveLength(2);
     expect(lines[1]).toContain(`"'=cmd|calc"`);

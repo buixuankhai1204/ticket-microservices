@@ -119,6 +119,23 @@ describe('admin events list', () => {
     expect(screen.getByRole('searchbox')).toHaveValue('');
   });
 
+  it('shortens a long search in its chip and keeps the full text in the remove button', async () => {
+    const query = 'A very long search about opera and ballet nights';
+    server.use(
+      http.get('*/api/v1/admin/events', ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        return eventPage(0, params.get('limit') === '1' ? 0 : 1);
+      }),
+    );
+    renderApp(`/admin/events?q=${encodeURIComponent(query)}`);
+
+    const chip = await screen.findByRole('button', {
+      name: `Remove filter Search: ${query}`,
+    });
+    expect(chip.textContent).toMatch(/^Search: .{24}…×$/);
+    expect(chip).toHaveAttribute('title', `Search: ${query}`);
+  });
+
   it('says no access when the service refuses the caller', async () => {
     server.use(
       http.get('*/api/v1/admin/events', () =>
