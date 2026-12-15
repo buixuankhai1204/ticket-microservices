@@ -578,3 +578,6 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
   corrected API, Data, web and UI wording. No requirement changes. Needs re-approval.
 - 2026-12-15, T14b added. R35's Check in action in the booking panel belonged to no task: T14 put
   check-in out of scope and T15 did not list the panel. No requirement or diagram changes.
+- 2026-12-15, T22-fix added at integration: merge `main` into the epic branch and resolve the
+  `scripts/run-web-e2e.sh` conflict with the per-ticket environment script (#460). No requirement or
+  diagram changes.
