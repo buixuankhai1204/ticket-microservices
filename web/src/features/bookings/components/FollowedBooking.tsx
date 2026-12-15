@@ -11,13 +11,15 @@ interface FollowedBookingProps {
   bookingId: string;
   onStatusChange?: (booking: Booking) => void;
   renderHeader?: (booking: Booking) => ReactNode;
-  children?: (booking: Booking) => ReactNode;
+  renderHeld: (booking: Booking, receivedAt: number) => ReactNode;
+  children?: (booking: Booking, receivedAt: number) => ReactNode;
 }
 
 export function FollowedBooking({
   bookingId,
   onStatusChange,
   renderHeader,
+  renderHeld,
   children,
 }: FollowedBookingProps) {
   const {
@@ -48,11 +50,11 @@ export function FollowedBooking({
       <BookingStatus
         booking={booking}
         receivedAt={dataUpdatedAt}
-        onConfirmed={onStatusChange}
+        renderHeld={renderHeld}
         stoppedFollowing={stoppedFollowing}
         onCheckAgain={followAgain}
       />
-      {children?.(booking)}
+      {children?.(booking, dataUpdatedAt)}
     </div>
   );
 }

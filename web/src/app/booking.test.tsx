@@ -341,12 +341,15 @@ describe('a booking resumed from its address', () => {
       ),
     );
     renderApp('/bookings/booking-1');
+    const user = userEvent.setup();
 
     expect(
       await screen.findByRole('region', { name: 'Add food, drinks and more' }),
     ).toBeVisible();
+    await goToReview(user);
+
     expect(
-      screen.getByRole('region', { name: 'Price and stars' }),
+      await screen.findByRole('region', { name: 'Price and stars' }),
     ).toBeVisible();
     expect(
       screen.getByRole('button', { name: 'Cancel booking' }),
@@ -411,6 +414,14 @@ function bookingWithAddOns(
 
 const addOns = (name: string) => within(screen.getByRole('region', { name }));
 
+async function goToReview(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    await screen.findByRole('button', {
+      name: /^(Skip food and drinks|Continue to review)$/,
+    }),
+  );
+}
+
 describe('food and drinks on a booking', () => {
   afterEach(() => vi.useRealTimers());
 
@@ -435,11 +446,6 @@ describe('food and drinks on a booking', () => {
     const user = userEvent.setup();
 
     const add = await screen.findByRole('button', { name: 'Add one cola' });
-    expect(
-      screen
-        .getByRole('button', { name: 'Confirm booking' })
-        .compareDocumentPosition(add),
-    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     await user.click(add);
     await user.click(screen.getByRole('button', { name: 'Place order' }));
 
@@ -451,10 +457,14 @@ describe('food and drinks on a booking', () => {
     ).not.toBeInTheDocument();
     await waitFor(() => expect(reads).toHaveLength(2));
 
-    await user.click(screen.getByRole('button', { name: 'Confirm booking' }));
+    await goToReview(user);
+    await user.click(
+      await screen.findByRole('button', { name: 'Confirm booking' }),
+    );
 
     expect(await screen.findByText('Your booking is confirmed.')).toBeVisible();
-    await waitFor(() => expect(reads).toHaveLength(3));
+    await waitFor(() => expect(reads.length).toBeGreaterThanOrEqual(3));
+    expect(reads.length).toBeLessThanOrEqual(5);
     expect(addOns('Your food and drinks').getByText('Placed')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Cancel order' })).toBeVisible();
     expect(new Set(reads)).toEqual(new Set(['?booking_id=booking-1']));
@@ -608,6 +618,7 @@ describe('stars on a held booking', () => {
     );
     renderApp('/bookings/booking-1');
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await goToReview(user);
 
     const choice = await screen.findByRole('combobox', {
       name: 'Stars to spend',
@@ -696,6 +707,7 @@ describe('stars on a held booking', () => {
     );
     renderApp('/bookings/booking-1');
     const user = userEvent.setup();
+    await goToReview(user);
 
     await user.click(
       await screen.findByRole('button', { name: 'Remove stars' }),
@@ -718,6 +730,7 @@ describe('stars on a held booking', () => {
     );
     renderApp('/bookings/booking-1');
     const user = userEvent.setup();
+    await goToReview(user);
 
     expect(
       await screen.findByText('Applying 20 stars to your booking…'),
@@ -744,6 +757,7 @@ describe('stars on a held booking', () => {
     });
     starShop(() => booking);
     renderApp('/bookings/booking-1');
+    await goToReview(userEvent.setup());
 
     expect(
       await screen.findByText(

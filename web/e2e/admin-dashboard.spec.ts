@@ -35,6 +35,7 @@ test('the dashboard shows sales and top events, and a refused check-ins read sta
     }
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByRole('timer')).toBeVisible(SAGA);
+    await page.getByRole('button', { name: 'Skip food and drinks' }).click();
     await page.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(page.getByText('Your booking is confirmed.')).toBeVisible();
   });
