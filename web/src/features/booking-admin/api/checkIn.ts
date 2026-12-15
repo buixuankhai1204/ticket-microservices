@@ -17,6 +17,14 @@ function checkInKey(eventId: string) {
   return [...checkInsKey, eventId];
 }
 
+function postCheckIn(bookingId: string, eventId: string) {
+  return request(`/admin/bookings/${encodeURIComponent(bookingId)}/check-in`, {
+    method: 'POST',
+    body: { event_id: eventId },
+    schema: adminBookingSchema,
+  });
+}
+
 export function useCheckingEventId(): string | undefined {
   const [eventId] = useMutationState({
     filters: { mutationKey: checkInsKey, status: 'pending' },
@@ -32,12 +40,7 @@ export function useCheckIns(eventId: string) {
     mutationKey: checkInKey(eventId),
     scope: { id: `check-in-${eventId}` },
     gcTime: Infinity,
-    mutationFn: (bookingId: string) =>
-      request(`/admin/bookings/${encodeURIComponent(bookingId)}/check-in`, {
-        method: 'POST',
-        body: { event_id: eventId },
-        schema: adminBookingSchema,
-      }),
+    mutationFn: (bookingId: string) => postCheckIn(bookingId, eventId),
     onSettled: () => {
       void client.invalidateQueries({ queryKey: adminBookingsKey });
     },
@@ -82,4 +85,15 @@ export function useCheckIns(eventId: string) {
   };
 
   return { scans, scan };
+}
+
+export function useCheckInBooking(bookingId: string, eventId: string) {
+  const client = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => postCheckIn(bookingId, eventId),
+    onSuccess: (booking) =>
+      client.setQueryData([...adminBookingsKey, 'detail', bookingId], booking),
+    onSettled: () => client.invalidateQueries({ queryKey: adminBookingsKey }),
+  });
 }

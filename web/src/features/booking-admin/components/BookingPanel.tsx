@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { hasStatus } from '@/shared/api/errors';
+import { hasStatus, isOutcomeUnknown } from '@/shared/api/errors';
 import { formatEventTime } from '@/shared/lib/dates';
 import { formatMoney } from '@/shared/lib/money';
 import { SEAT_CURRENCY } from '@/shared/lib/seatCurrency';
@@ -11,13 +11,16 @@ import { NoAccess } from '@/shared/ui/NoAccess';
 import { RefreshError } from '@/shared/ui/RefreshError';
 import { SidePanel } from '@/shared/ui/SidePanel';
 import { LoadingState } from '@/shared/ui/Skeleton';
+import { useToast } from '@/shared/ui/toast';
 import { useAdminBooking } from '../api/adminBookings';
+import { useCheckInBooking } from '../api/checkIn';
 import { useCustomer } from '../api/customer';
 import {
   BOOKING_STATUS_LABELS,
   BOOKING_STATUS_TONES,
   type AdminBooking,
 } from '../model/booking';
+import { refusalReason } from '../model/checkIn';
 import { bookingTimeline } from '../model/timeline';
 import { CancelBookingDialog } from './CancelBookingDialog';
 
@@ -125,6 +128,48 @@ function Timeline({ booking }: { booking: AdminBooking }) {
   );
 }
 
+function checkInFailure(error: unknown): string | undefined {
+  const reason = refusalReason(error);
+  if (reason) {
+    return reason;
+  }
+  return isOutcomeUnknown(error)
+    ? 'We could not confirm the check-in. Check the booking before you try again.'
+    : undefined;
+}
+
+function CheckInAction({ booking }: { booking: AdminBooking }) {
+  const toast = useToast();
+  const checkIn = useCheckInBooking(booking.id, booking.event_id);
+  const allowed = booking.status === 'confirmed' && !booking.checked_in_at;
+
+  return (
+    <div className="flex flex-col items-start gap-2">
+      {checkIn.error &&
+        (hasStatus(checkIn.error, 403) ? (
+          <NoAccess />
+        ) : (
+          <ErrorState
+            error={checkIn.error}
+            message={checkInFailure(checkIn.error)}
+          />
+        ))}
+      {allowed && (
+        <Button
+          disabled={checkIn.isPending}
+          onClick={() =>
+            checkIn.mutate(undefined, {
+              onSuccess: () => toast('Booking checked in.'),
+            })
+          }
+        >
+          {checkIn.isPending ? 'Checking in…' : 'Check in'}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function BookingDetails({ bookingId }: { bookingId: string }) {
   const { data, error, refetch } = useAdminBooking(bookingId);
 
@@ -159,6 +204,7 @@ function BookingDetails({ bookingId }: { bookingId: string }) {
       </div>
       <Summary booking={data} />
       <Timeline booking={data} />
+      <CheckInAction booking={data} />
       <CancelBookingDialog
         bookingId={data.id}
         allowed={data.status !== 'cancelled'}
