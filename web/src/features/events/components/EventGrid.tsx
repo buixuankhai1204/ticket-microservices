@@ -3,7 +3,8 @@ import { Skeleton } from '@/shared/ui/Skeleton';
 import type { TicketEvent } from '../api/events';
 import { EventCard } from './EventCard';
 
-const columns = 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3';
+const columns =
+  'grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4';
 
 export function EventGrid({
   events,
@@ -27,14 +28,11 @@ export function EventGridSkeleton({ label }: { label: string }) {
   return (
     <output className={columns}>
       <span className="sr-only">{label}</span>
-      {['first', 'second', 'third'].map((card) => (
-        <span
-          key={card}
-          className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3"
-        >
-          <Skeleton className="aspect-video h-auto w-full" />
-          <Skeleton className="w-1/2" />
+      {['first', 'second', 'third', 'fourth'].map((card) => (
+        <span key={card} className="flex flex-col gap-2">
+          <Skeleton className="aspect-2/3 h-auto w-full rounded-card" />
           <Skeleton className="w-3/4" />
+          <Skeleton className="w-1/2" />
         </span>
       ))}
     </output>
