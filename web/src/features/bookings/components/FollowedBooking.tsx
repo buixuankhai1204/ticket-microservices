@@ -10,12 +10,14 @@ import { BookingStatus } from './BookingStatus';
 interface FollowedBookingProps {
   bookingId: string;
   onStatusChange?: (booking: Booking) => void;
+  renderHeader?: (booking: Booking) => ReactNode;
   children?: (booking: Booking) => ReactNode;
 }
 
 export function FollowedBooking({
   bookingId,
   onStatusChange,
+  renderHeader,
   children,
 }: FollowedBookingProps) {
   const {
@@ -41,6 +43,7 @@ export function FollowedBooking({
 
   return (
     <div className="flex flex-col gap-4">
+      {renderHeader?.(booking)}
       {error && <ErrorState error={error} onRetry={() => refetch()} />}
       <BookingStatus
         booking={booking}

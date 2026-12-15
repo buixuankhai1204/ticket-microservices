@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { BookButton } from '@/features/bookings/components/BookButton';
+import { ContinueButton } from '@/features/bookings/components/ContinueButton';
 import { SeatMap } from '@/features/seats/components/SeatMap';
 import { SelectionSummary } from '@/features/seats/components/SelectionSummary';
 import { TicketFinder } from '@/features/seats/components/TicketFinder';
@@ -12,7 +12,7 @@ import { useSession } from '@/shared/session/useSession';
 import { buttonClass } from '@/shared/ui/Button';
 import { cn } from '@/shared/ui/cn';
 
-export function EventSeats({ eventId }: { eventId: string }) {
+export function SeatsStep({ eventId }: { eventId: string }) {
   const venue = useVenueSeats(eventId);
   const selection = useSeatSelection(eventId, {
     shown: venue.shownSeats,
@@ -62,20 +62,13 @@ export function EventSeats({ eventId }: { eventId: string }) {
               selection={selection}
               action={
                 session ? (
-                  <BookButton
+                  <ContinueButton
                     eventId={eventId}
                     seatIds={[...selection.selectedIds]}
                     onBooked={(booking) => {
                       selection.clear();
                       if (stillHere()) {
                         void navigate(`/bookings/${booking.id}`);
-                      }
-                    }}
-                    onUnknownOutcome={() => {
-                      if (stillHere()) {
-                        void navigate('/bookings', {
-                          state: { unknownBooking: true },
-                        });
                       }
                     }}
                   />

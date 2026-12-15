@@ -4,7 +4,8 @@ import { whyNotBookable } from '@/features/events/model/whyNotBookable';
 import { SeatAvailability } from '@/features/seats/components/SeatAvailability';
 import { PageHeading } from '@/shared/ui/PageHeading';
 import { EventGate } from './event/EventGate';
-import { EventSeats } from './event/EventSeats';
+import { BookingStepper } from './booking/BookingStepper';
+import { SeatsStep } from './booking/SeatsStep';
 
 export function EventBookPage() {
   return (
@@ -25,8 +26,9 @@ export function EventBookPage() {
               <NotBookableNotice event={event} />
             ) : (
               <>
+                <BookingStepper current={0} />
                 <SeatAvailability eventId={event.id} />
-                <EventSeats key={event.id} eventId={event.id} />
+                <SeatsStep key={event.id} eventId={event.id} />
               </>
             )}
           </div>

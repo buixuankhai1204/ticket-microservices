@@ -10,6 +10,7 @@ import { MAX_SEATS_SHOWN, type Section } from '../api/seats';
 import { sectionsOf } from '../model/availability';
 import type { VenueSeats } from '../model/useVenueSeats';
 import { SeatGrid, type SeatChoice } from './SeatGrid';
+import { ScreenMarker } from './ScreenMarker';
 import { SeatLegend } from './SeatLegend';
 import { SeatZoom } from './SeatZoom';
 import { VenueOverview } from './VenueOverview';
@@ -69,9 +70,12 @@ function SectionMap({ venue, ...choice }: SeatChoice & { venue: VenueSeats }) {
       )}
       {data &&
         (data.seats ? (
-          <SeatZoom>
-            <SeatGrid key={section} seats={data.seats} {...choice} />
-          </SeatZoom>
+          <>
+            <ScreenMarker />
+            <SeatZoom>
+              <SeatGrid key={section} seats={data.seats} {...choice} />
+            </SeatZoom>
+          </>
         ) : (
           <Notice tone="warning">
             This section has {data.total.toLocaleString()} seats. The seat map
@@ -124,6 +128,7 @@ export function SeatMap({
         </Button>
       )}
       <SeatLegend />
+      <ScreenMarker />
       <SeatZoom>
         <SeatGrid seats={venue.visibleSeats ?? data.seats} {...choice} />
       </SeatZoom>
