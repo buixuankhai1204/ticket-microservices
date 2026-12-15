@@ -13,7 +13,6 @@ const columns = [
     links: [
       { to: '/bookings', label: 'My tickets' },
       { to: '/orders', label: 'My orders' },
-      { to: '/profile', label: 'Profile' },
     ],
   },
 ];
