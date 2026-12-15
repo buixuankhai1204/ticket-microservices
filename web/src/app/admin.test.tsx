@@ -30,9 +30,10 @@ describe('admin area', () => {
     expect(navigation.getByText('Catalog')).toBeVisible();
     expect(navigation.getByText('People')).toBeVisible();
     expect(navigation.getByText('Insights')).toBeVisible();
-    expect(
-      navigation.queryByRole('link', { name: 'Bookings' }),
-    ).not.toBeInTheDocument();
+    expect(navigation.getByRole('link', { name: 'Bookings' })).toHaveAttribute(
+      'href',
+      '/admin/bookings',
+    );
     expect(navigation.getByRole('link', { name: 'Check-in' })).toHaveAttribute(
       'href',
       '/admin/check-in',

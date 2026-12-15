@@ -722,10 +722,10 @@ Consumers of `EventCancelled`: `booking-service-EventCancelled` (closures and th
 | Buyer books or confirms after the closure | `event_closures` check in the transaction | `409 event cancelled` | D8.2–D8.7 |
 | Reaper crashes mid-drain | one booking per transaction | next tick continues | D7.1 |
 | Bookings left open on a closed event | gauge and alert | an operator looks at the reaper and the consumer | D7 |
-| Unknown booking id | lookup | `404` | D10.7, D10.15, D11.9 |
+| Unknown booking id | lookup | `404` | D10.7, D10.16, D11.9 |
 | Check-in of a cancelled, held or other event's booking, or a repeat | domain method under the row lock | `409` with `code` | D11.6–D11.8 |
 | Two scanners check one booking in | `FOR UPDATE` | one `200`, one `409 already_checked_in` | D11.3 |
-| Admin cancels an already cancelled booking | domain method | `409` | D10.14 |
+| Admin cancels an already cancelled booking | domain method | `409` | D10.15 |
 | A service answers `403` to the web app | query error | the no-access state | D12 |
 | `EventRescheduled` redelivered | `processed_events`, unique `(source_event_id, user_id)` | no-op | D13.5 |
 | `EventRescheduled` poison or missing `event_type` | consumer | `event.events.dlq`, commit | D13.3 |
@@ -882,7 +882,7 @@ Deploy order follows the waves in tasks.md.
 | R21 | D9.14–D9.16 | T10 |
 | R22 | D10.1–D10.7 | T10 |
 | R23 | D9.11–D9.13 | T10 |
-| R24 | D10.8–D10.15 | T11 |
+| R24 | D10.8–D10.16 | T11 |
 | R25 | D11.2–D11.5 | T11 |
 | R26 | D11.6–D11.8 | T11 |
 | R27 | D11.3 | T11 |
@@ -893,7 +893,7 @@ Deploy order follows the waves in tasks.md.
 | R32 | D9.5–D9.19, D4, D5 | T13 |
 | R33 | D6.1–D6.7, D9.11–D9.13 | T16 |
 | R34 | D1.1–D1.11 | T13 |
-| R35 | D9.14–D9.16, D10.1–D10.15 | T14 |
+| R35 | D9.14–D9.16, D10.1–D10.16 | T14 |
 | R36 | D11.1–D11.10 | T15 |
 | R37 | D2.4–D2.7, D3.12 | T16 |
 | R38 | D12 | T12, T13, T14, T15 |
