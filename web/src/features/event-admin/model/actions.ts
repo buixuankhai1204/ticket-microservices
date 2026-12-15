@@ -15,3 +15,7 @@ export function allowedActions(
 ): LifecycleAction[] {
   return ended ? [] : actionsByStatus[status];
 }
+
+export function canCancel(status: AdminEventStatus, ended: boolean): boolean {
+  return !ended && (status === 'on_sale' || status === 'paused');
+}

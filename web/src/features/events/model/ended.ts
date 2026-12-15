@@ -6,3 +6,9 @@ export function hasEnded(
 ): boolean {
   return Date.parse(event.ends_at) <= now;
 }
+
+export function isBookable(
+  event: Pick<TicketEvent, 'ends_at' | 'status'>,
+): boolean {
+  return event.status === 'on_sale' && !hasEnded(event);
+}

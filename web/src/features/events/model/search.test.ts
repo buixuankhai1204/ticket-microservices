@@ -9,6 +9,7 @@ const event = (id: string, starts: string): TicketEvent => ({
   venue: 'Riverside Hall',
   starts_at: `${starts}T19:00:00Z`,
   ends_at: `${starts}T21:00:00Z`,
+  status: 'on_sale',
 });
 
 describe('event search', () => {

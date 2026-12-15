@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionStore } from '@/shared/session/sessionStore';
 import { server } from '@/shared/testing/server';
 import { TEST_USER_ID, testToken } from '@/shared/testing/token';
@@ -383,6 +383,108 @@ describe('admin event page', () => {
     expect(
       screen.queryByRole('button', { name: 'Publish' }),
     ).not.toBeInTheDocument();
+  });
+
+  describe('cancelling', () => {
+    beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+    afterEach(() => vi.useRealTimers());
+
+    const user = () =>
+      userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const confirmButton = () =>
+      screen.getByRole('button', { name: 'Yes, cancel the event' });
+
+    async function fillIn(actor: ReturnType<typeof user>) {
+      await actor.click(
+        await screen.findByRole('button', { name: 'Cancel event' }),
+      );
+      const reason = screen.getByLabelText('Reason');
+      const name = screen.getByLabelText('Event name');
+      await actor.type(name, 'Jazz night');
+      await actor.type(reason, 'The band is ill');
+      await waitFor(() => expect(confirmButton()).toBeEnabled());
+      await actor.clear(reason);
+      expect(confirmButton()).toBeDisabled();
+      await actor.type(reason, 'The band is ill');
+      expect(confirmButton()).toBeEnabled();
+      await actor.clear(name);
+      expect(confirmButton()).toBeDisabled();
+      await actor.type(name, 'Jazz night');
+      expect(confirmButton()).toBeEnabled();
+    }
+
+    it('needs a reason and the name, then counts the open bookings down', async () => {
+      let status = 'on_sale';
+      let open = 13;
+      let asked = 0;
+      const sent: unknown[] = [];
+      server.use(
+        http.get('*/api/v1/admin/events/event-1', () => detail(status)),
+        http.get('*/api/v1/admin/bookings/summary', () => {
+          asked += 1;
+          return HttpResponse.json({ ...bookingSummary, open_bookings: open });
+        }),
+        http.post(
+          '*/api/v1/admin/events/event-1/cancel',
+          async ({ request }) => {
+            sent.push(await request.json());
+            status = 'cancelled';
+            return HttpResponse.json({ status });
+          },
+        ),
+      );
+      renderApp('/admin/events/event-1');
+      const actor = user();
+
+      await fillIn(actor);
+      const dialog = screen.getByRole('dialog');
+      expect(dialog).toHaveTextContent(
+        '12 confirmed, 0 held and 1 pending bookings will be cancelled',
+      );
+      expect(dialog).toHaveTextContent('This is public');
+      await actor.click(confirmButton());
+
+      const progress = /Cancelling bookings/;
+      expect(await screen.findByText(progress)).toHaveTextContent('13 left');
+      expect(sent).toEqual([{ reason: 'The band is ill' }]);
+      expect(
+        screen.queryByRole('button', { name: 'Cancel event' }),
+      ).not.toBeInTheDocument();
+
+      open = 4;
+      await vi.advanceTimersByTimeAsync(5_000);
+      await waitFor(() =>
+        expect(screen.getByText(progress)).toHaveTextContent('4 left'),
+      );
+      open = 0;
+      await vi.advanceTimersByTimeAsync(5_000);
+      await waitFor(() =>
+        expect(screen.queryByText(progress)).not.toBeInTheDocument(),
+      );
+      const askedWhenDrained = asked;
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(asked).toBe(askedWhenDrained);
+    });
+
+    it('still offers it without booking counts and says when it is refused', async () => {
+      const forbidden = () =>
+        HttpResponse.json({ error: 'forbidden' }, { status: 403 });
+      server.use(
+        http.get('*/api/v1/admin/events/event-1', () => detail('paused')),
+        http.get('*/api/v1/admin/bookings/summary', forbidden),
+        http.post('*/api/v1/admin/events/event-1/cancel', forbidden),
+      );
+      renderApp('/admin/events/event-1?tab=history');
+      const actor = user();
+
+      await fillIn(actor);
+      expect(screen.getByRole('dialog')).toHaveTextContent(
+        'booking counts could not be loaded',
+      );
+      await actor.click(confirmButton());
+
+      expect(await screen.findByText(/no access/)).toBeVisible();
+    });
   });
 
   it('offers no action and no save once the event has ended', async () => {
