@@ -19,8 +19,9 @@ use crate::platform::db::DbPool;
 use crate::platform::port::{BookingRepository, PgTransactor, Transactor};
 use crate::usecase::reap_pending_bookings::CLOSED_EVENT_SLOTS_PER_TICK;
 use crate::usecase::{
-    AdminGetBookingUseCase, AdminListBookingsUseCase, ApplyDiscountUseCase, CancelBookingUseCase,
-    CancelOwnBookingUseCase, ConfirmBookingUseCase, CreateBookingUseCase, GetBookingUseCase,
+    AdminGetBookingUseCase, AdminListBookingsUseCase, ApplyDiscountUseCase,
+    CancelBookingByAdminUseCase, CancelBookingUseCase, CancelOwnBookingUseCase,
+    CheckInBookingUseCase, ConfirmBookingUseCase, CreateBookingUseCase, GetBookingUseCase,
     HoldBookingUseCase, ListBookingsUseCase, ReapPendingBookingsUseCase, RecordEventClosureUseCase,
     RejectDiscountUseCase, ReportBookingHealthUseCase, RequestDiscountUseCase,
     SummarizeEventBookingsUseCase, WithdrawDiscountUseCase,
@@ -201,6 +202,14 @@ impl App {
                 Arc::clone(&booking_repository),
             ),
             summarize_event_bookings: SummarizeEventBookingsUseCase::new(
+                Arc::clone(&transactor),
+                Arc::clone(&booking_repository),
+            ),
+            cancel_booking_by_admin: CancelBookingByAdminUseCase::new(
+                Arc::clone(&transactor),
+                Arc::clone(&booking_repository),
+            ),
+            check_in_booking: CheckInBookingUseCase::new(
                 Arc::clone(&transactor),
                 Arc::clone(&booking_repository),
             ),

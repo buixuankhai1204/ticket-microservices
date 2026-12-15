@@ -8,6 +8,7 @@ pub const REASON_SEAT_UNAVAILABLE: &str = "seat_unavailable";
 pub const REASON_RESERVATION_TIMEOUT: &str = "reservation_timeout";
 pub const REASON_USER_CANCELLED: &str = "user_cancelled";
 pub const REASON_HOLD_EXPIRED: &str = "hold_expired";
+pub const REASON_ADMIN_CANCELLED: &str = "admin_cancelled";
 pub const REASON_EVENT_CANCELLED: &str = "event_cancelled";
 pub const REASON_BOOKING_QUARANTINED: &str = "booking_quarantined";
 

@@ -2,6 +2,7 @@ mod common;
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use booking_service::adapter::http::build_router;
@@ -21,7 +22,7 @@ use booking_service::usecase::{
     RejectDiscountUseCase,
 };
 use common::{
-    install_outbox_tap, jwt_keys, published, published_types, seat_reservation_failed,
+    eventually, install_outbox_tap, jwt_keys, published, published_types, seat_reservation_failed,
     seat_reserved, star_redemption_rejected, stars_redeemed, token_for,
     token_signed_with_the_public_key, token_with, Api, Published, TestDb, TestKeys, JWT_ISSUER,
 };
@@ -274,6 +275,19 @@ impl Service {
 impl Service {
     async fn admin_get(&self, path: &str) -> (u16, Value) {
         self.api.get(path, Some(&token_for(self.admin))).await
+    }
+
+    async fn admin_post(
+        &self,
+        booking: &Value,
+        action: &str,
+        token: Option<&str>,
+        body: &Value,
+    ) -> (u16, Value) {
+        let path = format!("/api/v1/admin/bookings/{}/{action}", id_of(booking));
+        self.api
+            .send(reqwest::Method::POST, &path, token, Some(body.clone()))
+            .await
     }
 
     async fn admin_list(&self, query: &str) -> Vec<String> {
@@ -1416,6 +1430,148 @@ async fn every_admin_booking_route_refuses_a_missing_or_forged_token_and_a_buyer
         );
     }
     assert_eq!(without_database, [(403, 500); 3]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn an_admin_cancels_a_customers_booking_once_with_a_note_and_it_is_announced() {
+    let svc = service().await;
+    let (buyer, admin) = (token_for(Uuid::new_v4()), token_for(svc.admin));
+    let booking = svc.book(&buyer, Uuid::new_v4(), 2).await;
+    svc.reserve_and_confirm(&buyer, &booking).await;
+    let note = json!({ "note": "asked by phone" });
+
+    let (anonymous, _) = svc.admin_post(&booking, "cancel", None, &note).await;
+    let (not_admin, _) = svc
+        .admin_post(&booking, "cancel", Some(&buyer), &note)
+        .await;
+    for bad in [json!({ "note": " " }), json!({})] {
+        let (status, body) = svc.admin_post(&booking, "cancel", Some(&admin), &bad).await;
+        assert_eq!(status, 400, "{bad}: {body}");
+    }
+    let untouched = svc.status_of(&buyer, &booking).await;
+    let (first, cancelled) = svc
+        .admin_post(&booking, "cancel", Some(&admin), &note)
+        .await;
+    let (again, _) = svc
+        .admin_post(&booking, "cancel", Some(&admin), &note)
+        .await;
+    let unknown = json!({ "id": Uuid::new_v4() });
+    let (missing, _) = svc
+        .admin_post(&unknown, "cancel", Some(&admin), &note)
+        .await;
+
+    assert_eq!((anonymous, not_admin), (401, 403));
+    assert_eq!(untouched["status"], "confirmed");
+    assert_eq!((first, again, missing), (200, 409, 404));
+    let (_, stored) = svc
+        .admin_get(&format!("/api/v1/admin/bookings/{}", id_of(&booking)))
+        .await;
+    for body in [&cancelled, &stored] {
+        assert_eq!(body["status"], "cancelled");
+        assert_eq!(body["failure_reason"], "admin_cancelled");
+        assert_eq!(body["cancelled_by"], json!(svc.admin));
+        assert_eq!(body["cancel_note"], "asked by phone");
+    }
+    let announced: Vec<Value> = published(&svc.db.pool)
+        .await
+        .into_iter()
+        .filter(|event| event.event_type == "BookingCancelled")
+        .map(|event| event.payload["reason"].clone())
+        .collect();
+    assert_eq!(announced, [json!("admin_cancelled")]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn door_staff_check_a_confirmed_booking_in_once_and_are_told_why_others_are_refused() {
+    let svc = service().await;
+    let (buyer, admin) = (token_for(Uuid::new_v4()), token_for(svc.admin));
+    let event = Uuid::new_v4();
+    let booking = svc.book(&buyer, event, 1).await;
+    let here = json!({ "event_id": event });
+
+    let (early, early_body) = svc
+        .admin_post(&booking, "check-in", Some(&admin), &here)
+        .await;
+    svc.reserve_and_confirm(&buyer, &booking).await;
+    let elsewhere = json!({ "event_id": Uuid::new_v4() });
+    let (_, wrong) = svc
+        .admin_post(&booking, "check-in", Some(&admin), &elsewhere)
+        .await;
+    let (not_admin, _) = svc
+        .admin_post(&booking, "check-in", Some(&buyer), &here)
+        .await;
+    let (first, checked_in) = svc
+        .admin_post(&booking, "check-in", Some(&admin), &here)
+        .await;
+    let (_, stored) = svc
+        .admin_get(&format!("/api/v1/admin/bookings/{}", id_of(&booking)))
+        .await;
+    let (repeat, repeated) = svc
+        .admin_post(&booking, "check-in", Some(&admin), &here)
+        .await;
+
+    assert_eq!((early, not_admin, first, repeat), (409, 403, 200, 409));
+    assert_eq!(
+        early_body,
+        json!({ "error": "booking is not confirmed", "code": "not_confirmed" })
+    );
+    assert_eq!(wrong["code"], "wrong_event");
+    assert!(checked_in["checked_in_at"].is_string());
+    assert_eq!(stored["checked_in_by"], json!(svc.admin));
+    assert_eq!(
+        repeated,
+        json!({
+            "error": "booking is already checked in",
+            "code": "already_checked_in",
+            "checked_in_at": stored["checked_in_at"]
+        })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn two_scanners_checking_one_booking_in_at_once_admit_it_once() {
+    let svc = service().await;
+    let (buyer, admin) = (token_for(Uuid::new_v4()), token_for(svc.admin));
+    let booking = svc.book(&buyer, Uuid::new_v4(), 1).await;
+    svc.reserve_and_confirm(&buyer, &booking).await;
+    let here = json!({ "event_id": event_of(&booking) });
+    let mut rival = svc.db.pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM bookings FOR UPDATE")
+        .execute(&mut *rival)
+        .await
+        .unwrap();
+
+    let both_wait_then_the_row_is_released = async {
+        eventually(
+            Duration::from_secs(20),
+            "both check-ins to wait",
+            || async {
+                let waiting: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM pg_stat_activity \
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                )
+                .fetch_one(&svc.db.pool)
+                .await
+                .unwrap();
+                (waiting == 2).then_some(())
+            },
+        )
+        .await;
+        rival.rollback().await.unwrap();
+    };
+    let (left, right, ()) = tokio::join!(
+        svc.admin_post(&booking, "check-in", Some(&admin), &here),
+        svc.admin_post(&booking, "check-in", Some(&admin), &here),
+        both_wait_then_the_row_is_released
+    );
+
+    let mut answers = [left, right];
+    answers.sort_by_key(|(status, _)| *status);
+    assert_eq!((answers[0].0, answers[1].0), (200, 409), "{answers:?}");
+    assert_eq!(answers[1].1["code"], "already_checked_in");
 }
 
 #[tokio::test(flavor = "multi_thread")]

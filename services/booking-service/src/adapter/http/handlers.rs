@@ -1,28 +1,29 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use axum::extract::rejection::{PathRejection, QueryRejection};
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use jsonwebtoken::DecodingKey;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::domain::{BookingError, BookingFilter, Pagination, DEFAULT_LIMIT};
+use crate::domain::{Booking, BookingError, BookingFilter, Pagination, DEFAULT_LIMIT};
 use crate::platform::db::DbPool;
 use crate::usecase::{
-    AdminGetBookingUseCase, AdminListBookingsUseCase, CancelOwnBookingUseCase,
-    ConfirmBookingUseCase, CreateBookingInput, CreateBookingUseCase, GetBookingUseCase,
-    ListBookingsUseCase, RequestDiscountUseCase, SummarizeEventBookingsUseCase,
-    WithdrawDiscountUseCase,
+    AdminGetBookingUseCase, AdminListBookingsUseCase, CancelBookingByAdminUseCase,
+    CancelOwnBookingUseCase, CheckInBookingUseCase, ConfirmBookingUseCase, CreateBookingInput,
+    CreateBookingUseCase, GetBookingUseCase, ListBookingsUseCase, RequestDiscountUseCase,
+    SummarizeEventBookingsUseCase, WithdrawDiscountUseCase,
 };
 
 use super::auth::{AdminUser, AuthUser};
 use super::dto::{
-    AdminBookingResponse, BookingResponse, BookingSummaryResponse, CreateBookingRequest,
-    ErrorResponse, PaginatedAdminBookingsResponse, PaginatedBookingsResponse,
-    RequestDiscountRequest,
+    AdminBookingResponse, AdminCancelRequest, BookingResponse, BookingSummaryResponse,
+    CheckInRefusedResponse, CheckInRequest, CreateBookingRequest, ErrorResponse,
+    PaginatedAdminBookingsResponse, PaginatedBookingsResponse, RequestDiscountRequest,
 };
 
 pub struct AppState {
@@ -36,6 +37,8 @@ pub struct AppState {
     pub admin_list_bookings: AdminListBookingsUseCase,
     pub admin_get_booking: AdminGetBookingUseCase,
     pub summarize_event_bookings: SummarizeEventBookingsUseCase,
+    pub cancel_booking_by_admin: CancelBookingByAdminUseCase,
+    pub check_in_booking: CheckInBookingUseCase,
     pub db_pool: DbPool,
     pub jwt_decoding_key: DecodingKey,
     pub jwt_issuer: String,
@@ -49,12 +52,14 @@ fn map_error(err: BookingError) -> (StatusCode, Json<ErrorResponse>) {
         | BookingError::DuplicateSeats
         | BookingError::TooManySeats(_)
         | BookingError::InvalidStars
+        | BookingError::InvalidCancelNote
         | BookingError::InvalidPagination
         | BookingError::InvalidStatusFilter(_) => StatusCode::BAD_REQUEST,
         BookingError::AlreadyTerminal
         | BookingError::NotAwaitingConfirmation
         | BookingError::HoldExpired
         | BookingError::EventCancelled
+        | BookingError::CheckInRefused(_)
         | BookingError::NotHeld
         | BookingError::NoPrice
         | BookingError::DiscountPending
@@ -313,6 +318,27 @@ fn bad_path(rejection: PathRejection) -> (StatusCode, Json<ErrorResponse>) {
     )
 }
 
+fn bad_body(rejection: JsonRejection) -> (StatusCode, Json<ErrorResponse>) {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(ErrorResponse {
+            error: rejection.body_text(),
+        }),
+    )
+}
+
+fn log_admin_write(
+    admin_id: Uuid,
+    action: &str,
+    booking_id: Uuid,
+    outcome: &Result<Booking, BookingError>,
+) {
+    let result = outcome
+        .as_ref()
+        .map_or_else(ToString::to_string, |_| "ok".to_string());
+    tracing::info!(%admin_id, action, %booking_id, %result, "admin write");
+}
+
 #[derive(Debug, Deserialize)]
 pub struct AdminListBookingsParams {
     pub event_id: Option<Uuid>,
@@ -436,6 +462,83 @@ pub async fn admin_get_booking(
         .await
         .map_err(map_error)?;
     Ok(Json(AdminBookingResponse::from(&booking)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/bookings/{id}/cancel",
+    params(
+        ("id" = Uuid, Path, description = "Booking ID"),
+    ),
+    request_body = AdminCancelRequest,
+    responses(
+        (status = 200, description = "The booking is cancelled for the customer and its seats are being released", body = AdminBookingResponse),
+        (status = 400, description = "The id is not a UUID, or the note is not 1 to 500 characters", body = ErrorResponse),
+        (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
+        (status = 403, description = "Caller is not listed in BOOKING_ADMIN_USER_IDS", body = ErrorResponse),
+        (status = 404, description = "Booking not found", body = ErrorResponse),
+        (status = 409, description = "The booking is already cancelled", body = ErrorResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn admin_cancel_booking(
+    AdminUser(admin_id): AdminUser,
+    State(state): State<Arc<AppState>>,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<AdminCancelRequest>, JsonRejection>,
+) -> Result<Json<AdminBookingResponse>, (StatusCode, Json<ErrorResponse>)> {
+    let Path(id) = id.map_err(bad_path)?;
+    let Json(req) = body.map_err(bad_body)?;
+    let outcome = state
+        .cancel_booking_by_admin
+        .execute(admin_id, id, &req.note)
+        .await;
+    log_admin_write(admin_id, "cancel_booking", id, &outcome);
+    let booking = outcome.map_err(map_error)?;
+    Ok(Json(AdminBookingResponse::from(&booking)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/bookings/{id}/check-in",
+    params(
+        ("id" = Uuid, Path, description = "Booking ID"),
+    ),
+    request_body = CheckInRequest,
+    responses(
+        (status = 200, description = "The booking is checked in", body = AdminBookingResponse),
+        (status = 400, description = "The id or event_id is not a UUID", body = ErrorResponse),
+        (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
+        (status = 403, description = "Caller is not listed in BOOKING_ADMIN_USER_IDS", body = ErrorResponse),
+        (status = 404, description = "Booking not found", body = ErrorResponse),
+        (status = 409, description = "Refused with code not_confirmed, wrong_event or already_checked_in (with the earlier checked_in_at)", body = CheckInRefusedResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn check_in_booking(
+    AdminUser(admin_id): AdminUser,
+    State(state): State<Arc<AppState>>,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<CheckInRequest>, JsonRejection>,
+) -> Result<Response, (StatusCode, Json<ErrorResponse>)> {
+    let Path(id) = id.map_err(bad_path)?;
+    let Json(req) = body.map_err(bad_body)?;
+    let outcome = state
+        .check_in_booking
+        .execute(admin_id, id, req.event_id)
+        .await;
+    log_admin_write(admin_id, "check_in_booking", id, &outcome);
+    match outcome {
+        Ok(booking) => Ok(Json(AdminBookingResponse::from(&booking)).into_response()),
+        Err(BookingError::CheckInRefused(refusal)) => Ok((
+            StatusCode::CONFLICT,
+            Json(CheckInRefusedResponse::from(refusal)),
+        )
+            .into_response()),
+        Err(other) => Err(map_error(other)),
+    }
 }
 
 pub async fn healthz() -> StatusCode {
