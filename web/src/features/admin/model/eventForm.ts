@@ -73,12 +73,26 @@ function toRequest(values: Fields) {
 
 export type NewEventRequest = ReturnType<typeof toRequest>;
 
+export function scheduleError(startsAt: string, endsAt: string) {
+  return Date.parse(endsAt) <= Date.parse(startsAt)
+    ? 'The end must be after the start.'
+    : null;
+}
+
 function checkLayout(values: Fields, context: z.RefinementCtx) {
   const report = (path: (string | number)[], message: string) =>
     context.addIssue({ code: 'custom', path, message });
 
-  if (Date.parse(values.endsAt) <= Date.parse(values.startsAt)) {
-    report(['endsAt'], 'The end must be after the start.');
+  if (
+    Number.isNaN(Date.parse(values.startsAt)) ||
+    Number.isNaN(Date.parse(values.endsAt))
+  ) {
+    return;
+  }
+
+  const schedule = scheduleError(values.startsAt, values.endsAt);
+  if (schedule) {
+    report(['endsAt'], schedule);
   }
 
   const sizes = new Map<string, Fields['sections'][number]>();

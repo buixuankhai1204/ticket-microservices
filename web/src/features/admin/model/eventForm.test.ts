@@ -105,4 +105,11 @@ describe('event form', () => {
     ).toEqual(['sections']);
     expect(problems(form({ endsAt: '2027-01-01T19:00' }))).toEqual(['endsAt']);
   });
+
+  it('reports the empty dates without failing while later steps are still blank', () => {
+    expect(problems(form({ startsAt: '', endsAt: '' }))).toEqual([
+      'startsAt',
+      'endsAt',
+    ]);
+  });
 });
