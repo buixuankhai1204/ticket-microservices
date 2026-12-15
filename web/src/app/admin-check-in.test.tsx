@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionStore } from '@/shared/session/sessionStore';
 import { server } from '@/shared/testing/server';
 import { TEST_USER_ID, testToken } from '@/shared/testing/token';
@@ -78,7 +78,18 @@ const scan = async (id: string) =>
 const result = (bookingId: string) =>
   screen.getByText(`Booking ${bookingId}`).parentElement;
 
+async function leave(router: ReturnType<typeof renderApp>['router']) {
+  await router.navigate('/nowhere');
+  await waitFor(() =>
+    expect(screen.queryByLabelText('Event')).not.toBeInTheDocument(),
+  );
+}
+
 describe('door check-in', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     sessionStore.signIn(testToken());
     server.use(
@@ -253,26 +264,32 @@ describe('door check-in', () => {
     expect(router.state.location.search).toBe('?event=event-1');
   });
 
-  it('shows no old answers after the screen was left and opened again', async () => {
-    const { sent, answer } = heldAdmissions();
+  it('keeps answers that arrived while away until the session ends', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { answer } = heldAdmissions();
     const { router, client } = renderApp('/admin/check-in?event=event-1');
 
     await scan('b1');
     await scan('b2');
-    await router.navigate('/nowhere');
-    await waitFor(() =>
-      expect(screen.queryByLabelText('Event')).not.toBeInTheDocument(),
-    );
+    await leave(router);
     answer();
     await waitFor(() => expect(client.isMutating()).toBe(0));
-    expect(sent).toEqual(['b1', 'b2']);
-
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
     await router.navigate('/admin/check-in?event=event-1');
 
     expect(await field()).toBeVisible();
+    expect(result('b1')).toHaveTextContent('Accepted');
+    expect(result('b2')).toHaveTextContent('Accepted');
+
+    sessionStore.signOut();
     await waitFor(() =>
-      expect(screen.queryByText(/^Booking b/)).not.toBeInTheDocument(),
+      expect(screen.queryByLabelText('Event')).not.toBeInTheDocument(),
     );
+    sessionStore.signIn(testToken());
+    await router.navigate('/admin/check-in?event=event-1');
+
+    expect(await field()).toBeVisible();
+    expect(screen.queryAllByText(/^Booking b/)).toHaveLength(0);
   });
 
   it.each([
@@ -280,7 +297,7 @@ describe('door check-in', () => {
     ['the check-in', http.post, 'b1/check-in'],
   ])('says there is no access when %s is a 403', async (_, on, path) => {
     server.use(on(`*/api/v1/admin/bookings/${path}`, () => refused(403)));
-    renderApp('/admin/check-in?event=event-1');
+    const { router } = renderApp('/admin/check-in?event=event-1');
 
     if (on === http.post) {
       await scan('b1');
@@ -290,5 +307,11 @@ describe('door check-in', () => {
     expect(
       screen.queryByRole('textbox', { name: 'Booking id' }),
     ).not.toBeInTheDocument();
+
+    if (on === http.post) {
+      await leave(router);
+      await router.navigate('/admin/check-in?event=event-1');
+      expect(await field()).toBeVisible();
+    }
   });
 });

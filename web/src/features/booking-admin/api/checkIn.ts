@@ -2,9 +2,11 @@ import {
   useMutation,
   useMutationState,
   useQueryClient,
+  type MutationFilters,
   type MutationState,
 } from '@tanstack/react-query';
 import { useCallback, useEffect } from 'react';
+import { hasStatus } from '@/shared/api/errors';
 import { request } from '@/shared/api/http';
 import { adminBookingSchema, type AdminBooking } from '../model/booking';
 import { adminBookingsKey } from './adminBookings';
@@ -29,6 +31,7 @@ export function useCheckIns(eventId: string) {
   const { mutate } = useMutation({
     mutationKey: checkInKey(eventId),
     scope: { id: `check-in-${eventId}` },
+    gcTime: Infinity,
     mutationFn: (bookingId: string) =>
       request(`/admin/bookings/${encodeURIComponent(bookingId)}/check-in`, {
         method: 'POST',
@@ -56,19 +59,24 @@ export function useCheckIns(eventId: string) {
     },
   });
 
-  const forgetAnswered = useCallback(() => {
-    const cache = client.getMutationCache();
-    cache
-      .findAll({ mutationKey: checkInKey(eventId) })
-      .filter((mutation) => mutation.state.status !== 'pending')
-      .forEach((mutation) => cache.remove(mutation));
-  }, [client, eventId]);
+  const forget = useCallback(
+    (predicate?: MutationFilters['predicate']) => {
+      const cache = client.getMutationCache();
+      cache
+        .findAll({ mutationKey: checkInKey(eventId), predicate })
+        .forEach((mutation) => cache.remove(mutation));
+    },
+    [client, eventId],
+  );
 
-  useEffect(forgetAnswered, [forgetAnswered]);
+  useEffect(
+    () => () => forget((mutation) => hasStatus(mutation.state.error, 403)),
+    [forget],
+  );
 
   const scan = (bookingId: string) => {
     if (!client.isMutating({ mutationKey: checkInKey(eventId) })) {
-      forgetAnswered();
+      forget();
     }
     mutate(bookingId);
   };
