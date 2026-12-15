@@ -51,7 +51,10 @@ Input: `$ARGUMENTS` (`all` means every open issue labelled `status: needs-triage
    cosmetic or hardening.
 4. **Locate the code**: find the service, layer and files involved (Grep/Glob; the route table in
    CLAUDE.md and `kong/kong.yml`). Name them in the comment. This is what makes the issue
-   agent-ready, as GitHub's own coding-agent guidance says.
+   agent-ready, as GitHub's own coding-agent guidance says. From the same files, name the
+   services a running check would need (a flow through Kong, a saga, the web app), or `none`
+   when unit and component tests prove it: the fix gets its own environment with only those
+   (the `ticket-env` skill).
 5. **Definition of ready** — all must hold:
    - bug: actual behaviour, expected behaviour, and a way to trigger it (steps, a request, an
      event) — or one you can derive with confidence from the code;
@@ -86,6 +89,7 @@ Input: `$ARGUMENTS` (`all` means every open issue labelled `status: needs-triage
 **What it is:** <one or two sentences in plain words>
 **Where:** `<file or folder>` (<layer>), `<file>` …
 **Done when:** <acceptance criteria, from the issue or derived from the code and marked as derived>
+**Environment:** <services a running check needs, from `user, event, booking, product, analytics, web`, or none>
 **Possible duplicates:** <#m, or none>
 **Next:** <`/issue <n>` will fix it | answer the questions below | run `/epic <n>` | a person decides because …>
 

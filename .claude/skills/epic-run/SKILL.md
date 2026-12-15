@@ -94,8 +94,17 @@ Spec: docs/epics/<id>/epic.md, design.md, tasks.md — read the T<k> section, th
 and the diagram steps it cites.
 Skill: <Skill column>
 Verify: <Verify list>
+Env: <id>-t<k>    services: <Environment line, or none>
 Return the JSON status block your instructions define.
 ```
+
+Each task has its own isolated environment (the `ticket-env` skill): its own Compose project,
+databases, Kafka, keys and ports, holding only the services its Environment line names. The
+implementer starts it when a runtime check needs it and stops it before returning; the verifier
+restarts it from clean data. At most three run at once, the same cap as implementers
+(`TICKET_ENV_MAX`). Before starting a wave, and on every resume, run
+`python3 scripts/ticket-env.py gc` from the repository root: it stops idle environments and
+removes those whose branch is gone from origin.
 
 Label the task issue `status: in-progress`. Keep each implementer's agent id: fix rounds go back
 to the same agent with SendMessage.
@@ -118,7 +127,8 @@ Start these in parallel. Each prompt gives: the review worktree's absolute path,
 `origin/epic/<id>`, the PR number, the task section, and the requirement and diagram-step text it
 cites.
 
-- `verifier` (scope: task) — always
+- `verifier` (scope: task) — always; when the task has an Environment, also give it
+  `Env: <id>-t<k> services: <list>` so its runtime checks run in the task's own environment
 - `code-reviewer` — always
 - `diagram-conformance-reviewer` (mode: task, steps: the cited ones) — when steps are cited
 - every agent in the task's Reviewers column
@@ -136,6 +146,10 @@ verifier plus every reviewer that had BLOCKING or MAJOR findings.
 An implementer may dispute a finding with evidence. Decide it yourself when the evidence is clear
 (the spec, CLAUDE.md, or the code settles it); otherwise it counts as open.
 
+`INCOMPLETE` from the verifier is not a PASS: a check that needs the environment did not run. Free a
+place (`python3 scripts/ticket-env.py ls`, then stop one of this run's own finished environments) or
+get Docker running, and run the verifier again. If that is not possible, §7; never merge on it.
+
 After three rounds with something still open: §7.
 
 MINOR findings are listed in the PR's Review section and not fixed.
@@ -151,7 +165,10 @@ with the CI watching this environment offers, otherwise `gh pr checks <n> --watc
 gh pr merge <n> --squash --delete-branch
 gh issue close <t> --comment "Done in #<n>, merged into epic/<id>."
 git worktree remove --force .claude/worktrees/review-<id>-T<k>
+python3 scripts/ticket-env.py down <id>-t<k>
 ```
+
+(`down` does nothing when the task never created an environment.)
 
 Then start whatever became ready (§3). Later branches catch up by merging `origin/epic/<id>`,
 never by rebasing.
@@ -161,7 +178,9 @@ never by rebasing.
 For a `BLOCKED` or `FAILED` task, a fix loop out of rounds, a red check that is not the task's
 fault, or any needed change to requirements or diagrams:
 
-1. Add `needs-human` to the task issue and its PR (and the epic PR).
+1. Add `needs-human` to the task issue and its PR (and the epic PR). If the task has an
+   environment, `python3 scripts/ticket-env.py stop <id>-t<k>`: it keeps the data for the person
+   who picks it up and frees CPU and memory. Name it in the comment (`start` resumes it).
 2. Comment there: what was tried, the failing check or finding verbatim, the decision needed, and
    the options with your recommendation.
 3. Keep running every task that does not depend on it.
@@ -177,7 +196,8 @@ When every task is merged (`status: integrating` in epic.md, committed and pushe
 1. `git worktree add --detach .claude/worktrees/review-<id>-epic origin/epic/<id>`.
 2. In parallel:
    - `verifier` (scope: epic — every touched service, the component tier where Docker is up, and
-     every task's Verify list).
+     every task's Verify list), with `Env: <id>-epic services: <every service any task's
+     Environment line names>`: one environment built from the epic branch for the runtime checks.
    - `diagram-conformance-reviewer` (mode: epic) over every D<n> in design.md and every
      `docs/sagas/*.md` the epic touched. `python3 scripts/check-diagrams.py --mode conform docs/epics/<id>/design.md`
      must exit 0: every arrow is built now.
@@ -209,7 +229,8 @@ When every task is merged (`status: integrating` in epic.md, committed and pushe
      Close the epic issue if GitHub did not.
    - `human`: comment "Ready for your review and merge" with the three things most worth a look,
      and stop.
-5. Remove `.claude/worktrees/epic-<id>` and any review worktrees left.
+5. Remove `.claude/worktrees/epic-<id>` and any review worktrees left, and
+   `python3 scripts/ticket-env.py down` the `<id>-epic` environment and any `<id>-t<k>` one left.
 6. Report to the user in chat: the PR link and whether it merged; requirements and their status;
    what was not verified; any `needs-human` left; follow-ups worth doing.
 
