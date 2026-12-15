@@ -87,6 +87,18 @@ export function useSectionSeats(eventId: string, section: string | undefined) {
   });
 }
 
+export function fetchSeatsByIds(
+  eventId: string,
+  seatIds: string[],
+  signal?: AbortSignal,
+): Promise<Seat[]> {
+  return fetchSeats(
+    eventId,
+    { ids: [...seatIds].sort().join(',') },
+    signal ?? new AbortController().signal,
+  );
+}
+
 export function useSeatsByIds(eventId: string, seatIds: string[]) {
   const ids = [...seatIds].sort().join(',');
   return useQuery({

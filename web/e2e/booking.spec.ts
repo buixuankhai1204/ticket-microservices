@@ -80,6 +80,22 @@ test('register, book, order an add-on during the hold and cancel', async ({
       page.locator('[aria-current=step]', { hasText: 'Food and drinks' }),
     ).toBeVisible();
   });
+
+  await test.step('change seats releases the hold and keeps the selection', async () => {
+    await page.getByRole('button', { name: 'Change seats' }).click();
+    await page.getByRole('button', { name: 'Yes, change seats' }).click();
+    await expect(page).toHaveURL(/\/events\/[^/]+\/book$/);
+    await expect(page.getByText('Total for 2 seats: $50.00')).toBeVisible();
+    await eventuallyAfterReload(page, () =>
+      expect(page.getByRole('button', { name: 'Continue' })).toBeEnabled({
+        timeout: 2_000,
+      }),
+    );
+    await expect(page.getByText('Total for 2 seats: $50.00')).toBeVisible();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page).toHaveURL(/\/bookings\/[^/]+$/);
+    await expect(page.getByRole('timer')).toBeVisible(SAGA);
+  });
   const bookingUrl = page.url();
 
   await test.step('add a drink during the hold', async () => {
@@ -93,9 +109,17 @@ test('register, book, order an add-on during the hold and cancel', async ({
     await expect(page.getByRole('timer')).toBeVisible();
   });
 
-  await test.step('confirm and keep the order', async () => {
+  await test.step('review, confirm and keep the order', async () => {
+    await page.getByRole('button', { name: 'Continue to review' }).click();
+    await expect(
+      page.locator('[aria-current=step]', { hasText: 'Review' }),
+    ).toBeVisible();
+    await expect(page.getByRole('timer')).toBeVisible();
     await page.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(page.getByText('Your booking is confirmed.')).toBeVisible();
+    await expect(
+      page.locator('[aria-current=step]', { hasText: 'Ticket' }),
+    ).toBeVisible();
     await expect(page.getByText('Floor, row 1, seat 2')).toBeVisible();
     await page.reload();
     await expect(addOns.getByText('Placed', { exact: true })).toBeVisible();
@@ -125,9 +149,12 @@ test('register, book, order an add-on during the hold and cancel', async ({
     const past = page.getByRole('region', { name: 'Past and cancelled' });
     await expect(
       past.getByRole('link', { name: eventName, exact: true }),
-    ).toBeVisible();
-    await expect(past.getByText('Cancelled', { exact: true })).toBeVisible();
-    await past.getByRole('link', { name: /^View ticket/ }).click();
+    ).toHaveCount(2);
+    await expect(past.getByText('Cancelled', { exact: true })).toHaveCount(2);
+    await past
+      .locator(`a[href="${new URL(bookingUrl).pathname}"]`)
+      .filter({ hasText: /^View ticket/ })
+      .click();
     await expect(page).toHaveURL(bookingUrl);
   });
 
@@ -179,6 +206,13 @@ test('earn stars on one booking, spend them on the next and get them back', asyn
     await expect(page.getByRole('timer')).toBeVisible(SAGA);
   }
 
+  async function toReview() {
+    await page.getByRole('button', { name: 'Skip food and drinks' }).click();
+    await expect(
+      page.getByRole('button', { name: 'Confirm booking' }),
+    ).toBeVisible();
+  }
+
   await test.step('register', async () => {
     await page.goto('/register');
     await fillCredentials(page, email, password);
@@ -188,6 +222,7 @@ test('earn stars on one booking, spend them on the next and get them back', asyn
 
   await test.step('confirm a booking on the first event', async () => {
     await holdSeats(first.eventName, [1]);
+    await toReview();
     await page.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(page.getByText('Your booking is confirmed.')).toBeVisible();
   });
@@ -204,6 +239,7 @@ test('earn stars on one booking, spend them on the next and get them back', asyn
 
   await test.step('hold two seats on the second event', async () => {
     await holdSeats(second.eventName, [1, 2]);
+    await toReview();
     await expect(total).toHaveText('$50.00', SAGA);
   });
   const bookingUrl = page.url();
@@ -226,6 +262,7 @@ test('earn stars on one booking, spend them on the next and get them back', asyn
 
   await test.step('remove the discount and get the stars back', async () => {
     await page.goto(bookingUrl);
+    await toReview();
     await expect(total).toHaveText('$47.50');
     await priceAndStars.getByRole('button', { name: 'Remove stars' }).click();
     await expect(total).toHaveText('$50.00');
