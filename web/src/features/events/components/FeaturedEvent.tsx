@@ -8,7 +8,7 @@ export function FeaturedEvent({ event }: { event: TicketEvent }) {
   return (
     <div className="relative isolate flex min-h-72 flex-col justify-end overflow-hidden rounded-panel text-chrome-ink sm:min-h-96">
       <PosterArt seed={event.id} className="absolute inset-0 -z-20" />
-      <div className="absolute inset-0 -z-10 bg-linear-to-t from-chrome/90 via-chrome/40 to-transparent" />
+      <div className="absolute inset-0 -z-10 bg-linear-to-t from-chrome/90 via-chrome/65 to-chrome/55" />
       <div className="flex flex-col items-start gap-2 p-5 pb-14 sm:p-8 sm:pb-14">
         <p className="text-caption font-semibold tracking-widest uppercase">
           Next up
