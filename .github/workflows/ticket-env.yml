@@ -9,6 +9,8 @@ on:
       - scripts/test_ticket_env.py
       - scripts/evidence.py
       - scripts/test_evidence.py
+      - scripts/epic-cost.py
+      - scripts/test_epic_cost.py
       - .claude/hooks/ticket-env-guard.sh
       - .github/workflows/ticket-env.yml
 
@@ -26,3 +28,5 @@ jobs:
         run: python3 -B scripts/test_ticket_env.py
       - name: Test the evidence runner
         run: python3 -B scripts/test_evidence.py
+      - name: Test the cost report
+        run: python3 -B scripts/test_epic_cost.py

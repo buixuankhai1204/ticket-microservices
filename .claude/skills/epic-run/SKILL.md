@@ -50,7 +50,7 @@ Stop and tell the user what is missing if any of these fails:
   `origin/epic/<id>`, and an epic PR from `epic/<id>` (`gh pr list --head epic/<id> --state all`)
   that is either open, or merged because the user merged the spec PR by hand (see §1, step 5).
 - `epic.md` status is `in-review`, `approved`, `running` or `integrating`. (`draft`: run `/epic`
-  first. `done`: report and stop.)
+  first. `done`: run `retro.md` if it is still due, else report and stop.)
 - Open questions in `epic.md` are all answered.
 - `python3 scripts/check-diagrams.py docs/epics/<id>/design.md` exits 0.
 - `gh auth status` succeeds.
@@ -279,6 +279,9 @@ When every task is merged (`status: integrating` in epic.md, committed and pushe
    `python3 scripts/ticket-env.py down` the `<id>-epic` environment and any `<id>-t<k>` one left.
 6. Report to the user in chat: the PR link and whether it merged; requirements and their status;
    what was not verified; any `needs-human` left; follow-ups worth doing.
+7. Once the epic PR is merged, follow `.claude/skills/epic-run/retro.md`: it records the cost and
+   opens a PR with proposed improvements for the user. With merge policy `human`, `/epic-run <id>`
+   after the merge does it.
 
 ## Resume
 

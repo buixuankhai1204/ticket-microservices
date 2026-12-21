@@ -191,6 +191,14 @@ for the recurring misses before pushing and later review rounds look only at the
 There is deliberately no "service builder" subagent — the scaffold skills already cover
 guided generation with the repo's conventions as context.
 
+## Cost per epic
+
+`scripts/epic-cost.py <id> --write` turns this machine's transcripts into
+`docs/epics/<id>/cost.json` and `cost.md`, compared with earlier epics. After an epic merges,
+`/epic-run` follows `.claude/skills/epic-run/retro.md`: measure, judge the last retro's changes, and
+open a PR with at most three new ones, which only the user merges. Transcripts are cleaned up over
+time, so record an epic soon after it ends.
+
 ## Observability: what is implemented
 
 What is implemented today:
