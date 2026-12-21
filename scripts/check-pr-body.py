@@ -3,6 +3,7 @@ import argparse
 import os
 import re
 import sys
+from pathlib import Path
 
 TASK_HEADINGS = [
     "Summary",
@@ -58,6 +59,14 @@ def placeholders(body):
     return found
 
 
+def declares_evidence(head):
+    parts = head.split("/")
+    if len(parts) < 2 or parts[0] not in ("epic", "task"):
+        return False
+    tasks = Path("docs/epics") / parts[1] / "tasks.md"
+    return tasks.is_file() and "**Evidence:**" in tasks.read_text(encoding="utf-8")
+
+
 def headings(body):
     return {m.group(1).strip().lower() for m in re.finditer(r"^##\s+(.+?)\s*$", body, re.M)}
 
@@ -98,6 +107,8 @@ def main():
         print("Approve the spec with /epic-run <epic id> in Claude Code instead of marking this PR ready or")
         print("merging it: the agents build the epic on this branch and merge the PR when it is done.")
         return 1
+    if kind in ("task", "epic") and declares_evidence(head):
+        required = [*required, "Evidence"]
     for h in required:
         if h.lower() not in present:
             problems.append(f"missing section '## {h}'")

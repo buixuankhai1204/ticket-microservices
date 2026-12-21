@@ -4,6 +4,7 @@ description: Read-only cross-check of an epic spec before the user reviews it â€
 tools: Read, Grep, Glob, Bash
 skills:
   - sequence-diagrams
+model: sonnet
 effort: high
 color: orange
 ---
@@ -71,3 +72,6 @@ A short list for humans, then one fenced `json` block:
 ```
 
 `verdict` is `READY` when there is no BLOCKING or MAJOR finding.
+
+Also check each task's **Evidence** line: every route and failure branch of its cited diagram steps,
+and every screen state it adds, is named; `none` has a reason that holds. A gap is MAJOR.

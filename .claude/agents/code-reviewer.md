@@ -19,16 +19,24 @@ for the layers touched, and the PR description (`gh pr view <n> --json body --jq
    behave as written. Nothing beyond the task changed (list any extra change).
 2. **Correctness.** Logic, edge cases, error paths, nil/None handling, off-by-one, time zones,
    integer money, idempotency of anything a retry can repeat.
-3. **Repo conventions** (CLAUDE.md): the dependency rule between layers; the use case owns the
-   one transaction and does non-DB work before `Begin`; the repository never begins or commits;
-   UUID ids made in the domain constructor; one named domain → DTO mapper; list endpoints
-   paginated with the envelope; 5xx bodies say `internal server error`; outbox row written and
-   deleted in the same transaction as the state change; consumers dedupe on `processed_events`
-   and classify failures by SQLSTATE; migrations expand/contract-safe; no code comments.
+3. **Repo conventions**: every CLAUDE.md rule for the layers touched, including that directory's
+   own `CLAUDE.md`.
 4. **Tests.** High-value only (the `testing` skill's rule), names are sentences, each would fail
    if the behaviour broke, no production restructuring beyond the `Transactor` seam.
 5. **PR description.** Every claim in What changed, Acceptance criteria and Verification matches
    the diff and real command output; the diagram matches the cited steps; nothing is invented.
+
+6. **Evidence.** Open `api.md` and the screenshots in `docs/epics/<id>/evidence/<task>/`: each shows
+   what its Evidence item claims, not a blank, loading or error screen standing in for it.
+
+Look hardest for what has failed here before: a loading, error, unavailable or stale state with no
+test; a test that passes without the change; replaced code left behind; PR text the diff disproves.
+
+## Later rounds
+
+With `Previous head` in your prompt, read your last report and `git diff <previous head>..HEAD`
+only. Report a finding that is still open, one the fix introduced, or a BLOCKING one you missed.
+A new MAJOR or MINOR on lines you already reviewed is not reported: round 1 is the whole review.
 
 ## Severity
 

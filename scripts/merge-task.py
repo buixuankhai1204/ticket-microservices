@@ -95,6 +95,14 @@ def replace_review(body, section):
     return body.rstrip() + "\n\n" + section
 
 
+def evidence_problems(head_ref, worktree):
+    parts = head_ref.split("/")
+    if not worktree or len(parts) != 3 or parts[0] != "task":
+        return []
+    check = run("python3", "scripts/evidence.py", "check", "--root", worktree, "--epic", parts[1], "--task", parts[2], check=False)
+    return [] if check.returncode == 0 else [(check.stderr or check.stdout).strip()]
+
+
 def main():
     parser = argparse.ArgumentParser(description="Record reviews on a task PR, wait for CI, merge it and clean up.")
     parser.add_argument("pr", type=int)
@@ -110,7 +118,7 @@ def main():
 
     info = json.loads(run("gh", "pr", "view", str(args.pr), "--json", "headRefName,headRefOid,body,baseRefName").stdout)
     reports = load_reports(args.reports)
-    found = problems(reports, info["headRefOid"])
+    found = problems(reports, info["headRefOid"]) + evidence_problems(info["headRefName"], args.review_worktree)
     if found:
         sys.exit("not ready to merge:\n  " + "\n  ".join(found))
 

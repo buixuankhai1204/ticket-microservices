@@ -3,8 +3,8 @@
 A ticket booking system built as five microservices and a web app behind one Kong gateway. A
 customer picks seats, gets a 10-minute hold, can add food and drinks, and confirms. The services
 are written in Rust, Go and TypeScript on purpose, share no database, and coordinate through Kafka.
-The repository also carries an AI agent workflow that takes a change from a written spec or an
-issue to a reviewed pull request.
+The repository also carries an [AI agent workflow](#built-with-an-ai-workflow) that takes a change
+from a written spec or an issue to a reviewed pull request.
 
 **To run it, follow [Running the project](docs/running-locally.md).**
 
@@ -72,46 +72,32 @@ Event catalogs, failure paths and compensations:
 [membership discount](docs/sagas/membership-discount.md),
 [subscription renewal](docs/sagas/renewal-subscriptions.md).
 
-## How AI is applied
+## Built with an AI workflow
 
-The repository is set up for [Claude Code](https://code.claude.com/docs): skills, agents and hooks
-live in [`.claude/`](.claude), so a clone has them with no setup. There are two flows.
+This repository is built and maintained largely by AI agents, and the workflow is part of the
+product. You review a spec and approve it; the agents build, check and merge the rest. It runs on
+[Claude Code](https://code.claude.com/docs), and everything it needs lives in [`.claude/`](.claude),
+so a clone has it with no setup.
 
-| Flow | For | Commands | Your part |
-|---|---|---|---|
-| Epic | Work bigger than one pull request, or crossing services | `/epic`, then `/epic-run` | Review one spec; running `/epic-run` is the approval |
-| Issue | A bug, small feature or chore that fits in one pull request | `/issue-triage`, `/issue <n>`, `/issues` | Open the issue; review and merge anything that is not low risk |
+### The five best values
 
-```mermaid
-flowchart LR
-    ask[Issue or description] --> spec["/epic: requirements, sequence diagrams, tasks"]
-    spec --> gate{You review}
-    gate -->|changes| spec
-    gate -->|"/epic-run"| build[Implementer agent per task]
-    build --> check[Verifier and reviewer agents]
-    check -->|"findings, up to 3 rounds"| build
-    check -->|clean| merge[Merge into main, or hand back to you]
-```
+| Value | How the workflow delivers it |
+|---|---|
+| **One decision, not fifty** | For big work you read one spec (requirements, sequence diagrams, task plan) and approve it with one command, `/epic-run`. Nothing else counts as approval. |
+| **Design you can trust** | Every flow is drawn first, with each failure and compensation. A script checks every route and Kafka event the diagrams draw against the services, and an agent checks transactions, locks and ordering. |
+| **Nobody grades their own work** | The implementer builds; a separate verifier runs build, lint and tests; independent reviewers (security, concurrency, saga, migration, API contract, scalability) join the tasks that need them. Findings go back for up to three fix rounds. |
+| **Safe and isolated** | Hooks block a commit that fails lint or format and flag layer-rule violations and unsafe migrations at edit time. Each task runs in its own git worktree and its own Docker Compose stack, so work in flight never touches your checkout or each other. |
+| **Risk decides who merges** | A low-risk green issue PR merges itself; medium and high risk wait for you. Every PR carries its diagram, acceptance criteria tied to evidence and check output. Agents never push to `main` or force a merge. |
 
-What keeps the agents honest:
+### Proof it works on this codebase
 
-- **The writer never grades itself.** A separate verifier runs the checks, and reviewers cover
-  code, diagrams and, where a change needs it, security, concurrency, sagas, migrations, API
-  contract or scalability.
-- **Diagrams are checked against the code.** A script verifies every route and event they draw; an
-  agent checks transactions, ordering and failure branches.
-- **Hooks back the rules.** A commit is blocked when lint or format fails, and an edit that breaks
-  the layer dependency rule or writes an unsafe migration is flagged at once.
-- **Merging follows fixed rules.** A finished epic merges when everything is green, unless its spec
-  says a person merges. An issue pull request merges on its own only when it is low risk and green.
-  Agents never push directly to `main` or force a merge.
-- **Know the limit.** GitHub CI covers the web app and the diagrams. Backend builds and tests run
-  on the machine doing the work.
+Three whole features were specified, built and merged through this flow:
+[food and drinks during the hold](docs/epics/347-held-booking-addons),
+[membership star discounts](docs/epics/373-membership-star-discounts) (a cross-service saga) and
+[the administration site](docs/epics/425-administration-site).
 
-Smaller skills scaffold a service, add an endpoint or saga step, write a migration, and add
-caching, resilience or observability. Full flow:
-[development workflow](docs/development-workflow.md). A worked example:
-[the food-and-drinks-during-the-hold epic](docs/epics/347-held-booking-addons).
+Full flow: [development workflow](docs/development-workflow.md); tooling reference:
+[claude-tooling](docs/claude-tooling.md).
 
 ## Documentation
 
