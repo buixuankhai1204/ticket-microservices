@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { brightenPosters, measureContrast } from './support/contrast';
 import { fillCredentials, SAGA, watchForProblems } from './support/page';
 import { adminToken, seedEventWithAddOn } from './support/seed';
 
@@ -10,7 +11,8 @@ const DESKTOP = { width: 1280, height: 720 };
 test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
 async function expectAccessible(page: Page, state: string) {
-  const { violations } = await new AxeBuilder({ page }).analyze();
+  await brightenPosters(page);
+  const { violations, incomplete } = await new AxeBuilder({ page }).analyze();
   expect
     .soft(
       violations
@@ -24,6 +26,18 @@ async function expectAccessible(page: Page, state: string) {
       state,
     )
     .toEqual([]);
+
+  const faint: string[] = [];
+  for (const { target } of incomplete
+    .filter(({ id }) => id === 'color-contrast')
+    .flatMap(({ nodes }) => nodes)) {
+    const selector = target.join(' ');
+    const { ratio, required } = await measureContrast(page, selector);
+    if (ratio < required) {
+      faint.push(`${selector}: ${ratio.toFixed(2)}, needs ${required}`);
+    }
+  }
+  expect.soft(faint, `${state}, contrast axe left undecided`).toEqual([]);
 }
 
 test('the visitor pages have no serious accessibility violation', async ({
@@ -52,6 +66,9 @@ test('the visitor pages have no serious accessibility violation', async ({
         .getByRole('link', { name: eventName }),
     ).toBeVisible();
     await expectAccessible(page, 'home');
+    await page.setViewportSize(PHONE);
+    await expectAccessible(page, 'home on a phone');
+    await page.setViewportSize(DESKTOP);
   });
 
   await test.step('event, on a desktop and a phone', async () => {
@@ -132,33 +149,38 @@ test('the dashboard and the events table have no serious accessibility violation
       ],
     },
   });
-  const admin = await context.newPage();
-  const problems = watchForProblems(admin);
+  try {
+    const admin = await context.newPage();
+    const problems = watchForProblems(admin);
 
-  await test.step('dashboard', async () => {
-    await admin.goto('/admin');
-    await expect(
-      admin
-        .getByRole('region', { name: 'Needs attention' })
-        .getByRole('link', { name: eventName }),
-    ).toBeVisible();
-    await expect(
-      admin.getByRole('region', { name: 'Top events' }),
-    ).toBeVisible();
-    await expectAccessible(admin, 'dashboard');
-  });
+    await test.step('dashboard', async () => {
+      await admin.goto('/admin');
+      await expect(
+        admin
+          .getByRole('region', { name: 'Needs attention' })
+          .getByRole('link', { name: eventName }),
+      ).toBeVisible();
+      await expect(
+        admin.getByRole('region', { name: 'Top events' }),
+      ).toBeVisible();
+      await expectAccessible(admin, 'dashboard');
+    });
 
-  await test.step('events table, with a filter and a selected row', async () => {
-    await admin.goto(`/admin/events?q=${encodeURIComponent(eventName)}`);
-    await admin.getByRole('checkbox', { name: `Select ${eventName}` }).check();
-    await expect(
-      admin.getByRole('button', { name: 'Export CSV' }),
-    ).toBeVisible();
-    await expectAccessible(admin, 'events table');
-    await admin.setViewportSize(PHONE);
-    await expectAccessible(admin, 'events table on a phone');
-  });
+    await test.step('events table, with a filter and a selected row', async () => {
+      await admin.goto(`/admin/events?q=${encodeURIComponent(eventName)}`);
+      await admin
+        .getByRole('checkbox', { name: `Select ${eventName}` })
+        .check();
+      await expect(
+        admin.getByRole('button', { name: 'Export CSV' }),
+      ).toBeVisible();
+      await expectAccessible(admin, 'events table');
+      await admin.setViewportSize(PHONE);
+      await expectAccessible(admin, 'events table on a phone');
+    });
 
-  expect(problems).toEqual([]);
-  await context.close();
+    expect(problems).toEqual([]);
+  } finally {
+    await context.close();
+  }
 });

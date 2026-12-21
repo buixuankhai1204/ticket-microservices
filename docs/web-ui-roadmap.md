@@ -36,7 +36,12 @@ organiser consoles; no site was fetched for this round.
 | Admin screens | dashboard with sell-through, check-ins and a needs-attention list, tables with sort, filter chips, selection and CSV export, a wizard for new events |
 
 `web/e2e/a11y.spec.ts` fails on any serious or critical accessibility violation, contrast
-included, on the home, event, booking, wallet, dashboard and events table pages.
+included, on the home, event, booking, wallet, dashboard and events table pages. Where axe cannot
+decide a contrast (text over poster art, symbols on the booking steps), the spec measures the text
+colour against every pixel behind it, with each poster forced to its brightest possible background.
+That found the home hero scrim too weak (2.00:1 for its smallest text on a phone). It now darkens
+the whole poster by at least 55%, as the event banner does. Dialogs, the command palette and hover
+or focus states are not scanned.
 `npm run check:bundle` keeps the first-load JavaScript under 180 kB gzip.
 
 ## Waiting for an API epic
