@@ -7,12 +7,11 @@ import {
   findTokenViolations,
   luminance,
   readColourTokens,
+  readSources,
 } from './tokens.mjs';
 
-const css = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '../src/styles.css'),
-  'utf8',
-);
+const sourceFolder = join(dirname(fileURLToPath(import.meta.url)), '../src');
+const css = readFileSync(join(sourceFolder, 'styles.css'), 'utf8');
 const colours = readColourTokens(css);
 
 const textPairs = [
@@ -35,6 +34,13 @@ const textPairs = [
   ['danger', 'surface'],
   ['danger-ink', 'danger-soft'],
   ['success-ink', 'success-soft'],
+  ['on-success', 'success'],
+  ['ink', 'tier-1-soft'],
+  ['ink', 'tier-2-soft'],
+  ['ink', 'tier-3-soft'],
+  ['ink', 'tier-4-soft'],
+  ['ink', 'primary-soft'],
+  ['ink-muted', 'line'],
   ['warning-ink', 'warning-soft'],
 ];
 
@@ -60,9 +66,10 @@ describe('colour tokens', () => {
     expect(luminance(colours.get('chrome'))).toBeLessThan(0.01);
   });
 
-  it('keeps the brand aliases pointing at roles', () => {
-    expect(colours.get('brand-700')).toBe(colours.get('primary'));
-    expect(colours.get('brand-950')).toBe(colours.get('chrome'));
+  it('has no brand aliases left', () => {
+    expect([...colours.keys()].filter((name) => /^brand/.test(name))).toEqual(
+      [],
+    );
   });
 });
 
@@ -89,7 +96,11 @@ describe('theme', () => {
 describe('raw palette, size, radius and shadow classes', () => {
   const scan = (path, source) => findTokenViolations([{ path, source }]);
 
-  it('flags a palette class, an arbitrary shade and white in shared/ui', () => {
+  it('finds none anywhere in web/src', () => {
+    expect(findTokenViolations(readSources(sourceFolder))).toEqual([]);
+  });
+
+  it('flags a palette class, a shade, white and a removed alias', () => {
     expect(scan('shared/ui/A.tsx', 'className="bg-indigo-700"')).toHaveLength(
       1,
     );
@@ -100,22 +111,25 @@ describe('raw palette, size, radius and shadow classes', () => {
       ),
     ).toHaveLength(2);
     expect(scan('shared/ui/A.tsx', 'className="text-white"')).toHaveLength(1);
+    expect(scan('app/A.tsx', 'className="bg-brand-950"')).toHaveLength(1);
+    expect(
+      scan('app/A.tsx', 'className="bg-[var(--color-slate-200)]"'),
+    ).toHaveLength(1);
   });
 
-  it('allows roles, other folders and test files', () => {
+  it('allows roles and test files', () => {
     expect(
       scan('shared/ui/A.tsx', 'className="bg-primary text-on-primary"'),
     ).toEqual([]);
     expect(scan('shared/ui/A.tsx', 'className="border-line-strong"')).toEqual(
       [],
     );
-    expect(scan('app/A.tsx', 'className="bg-indigo-700"')).toEqual([]);
     expect(scan('shared/ui/A.test.tsx', 'className="bg-indigo-700"')).toEqual(
       [],
     );
   });
 
-  it('flags a default type size, radius or shadow in shared/ui', () => {
+  it('flags a default type size, radius or shadow', () => {
     const raw = [
       'text-xs',
       'text-sm',

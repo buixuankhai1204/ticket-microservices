@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+
 const palettes = [
   'slate',
   'gray',
@@ -21,6 +24,7 @@ const palettes = [
   'fuchsia',
   'pink',
   'rose',
+  'brand',
 ].join('|');
 
 const utilities = [
@@ -48,25 +52,36 @@ const rawColour = new RegExp(
   'g',
 );
 
+const rawVariable = new RegExp(
+  `var\\(--color-(?:${palettes})-\\d{2,3}\\)|var\\(--color-(?:white|black)\\)`,
+  'g',
+);
+
 const rawScale = new RegExp(
   [
     '(?:text-(?:xs|sm|base|lg|xl|[2-9]xl))',
     '(?:rounded(?:-(?:[trblse]|tl|tr|bl|br|ss|se|es|ee))?(?:-(?:none|xs|sm|md|lg|xl|2xl|3xl|full))?)',
     '(?:shadow(?:-(?:xs|sm|md|lg|xl|2xl|inner|none))?)',
   ]
-    .map((part) => `(?<![\\w-])${part}(?![\\w-])`)
+    .map((part) => `(?<![\\w-])${part}(?![\\w:-])`)
     .join('|'),
   'g',
 );
 
-export const scannedFolders = ['shared/ui/'];
+export function readSources(folder) {
+  return readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
+    .map((entry) => {
+      const absolute = join(entry.parentPath, entry.name);
+      return {
+        path: relative(folder, absolute).split(sep).join('/'),
+        source: readFileSync(absolute, 'utf8'),
+      };
+    });
+}
 
 function scanned(files) {
-  return files.filter(
-    (file) =>
-      scannedFolders.some((folder) => file.path.startsWith(folder)) &&
-      !/\.test\.tsx?$/.test(file.path),
-  );
+  return files.filter((file) => !/\.test\.tsx?$/.test(file.path));
 }
 
 function findMatches(files, pattern, kind) {
@@ -82,7 +97,10 @@ function findMatches(files, pattern, kind) {
 }
 
 export function findRawColours(files) {
-  return findMatches(files, rawColour, 'colour');
+  return [
+    ...findMatches(files, rawColour, 'colour'),
+    ...findMatches(files, rawVariable, 'colour'),
+  ];
 }
 
 export function findRawScale(files) {
@@ -115,16 +133,10 @@ export function contrast(first, second) {
 }
 
 export function readColourTokens(css) {
-  const raw = new Map(
+  return new Map(
     [...css.matchAll(/--color-([\w-]+):\s*([^;]+);/g)].map((match) => [
       match[1],
       match[2].trim(),
     ]),
   );
-  const resolve = (name) => {
-    const value = raw.get(name);
-    const alias = value?.match(/^var\(--color-([\w-]+)\)$/);
-    return alias ? resolve(alias[1]) : value;
-  };
-  return new Map([...raw.keys()].map((name) => [name, resolve(name)]));
 }

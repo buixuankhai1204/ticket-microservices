@@ -10,23 +10,22 @@ export const seatLooks: Record<Seat['status'] | 'selected', SeatLook> = {
   available: {
     name: 'Available',
     mark: null,
-    className: 'border-indigo-700 bg-white text-indigo-900 hover:bg-indigo-50',
+    className: 'border-primary bg-surface text-ink hover:bg-primary-soft',
   },
   selected: {
     name: 'Selected',
     mark: '✓',
-    className: 'border-indigo-900 bg-indigo-700 font-bold text-white',
+    className: 'border-primary-hover bg-primary font-bold text-on-primary',
   },
   reserved: {
     name: 'Reserved',
     mark: 'R',
     className:
-      'cursor-not-allowed border-dashed border-amber-700 bg-amber-100 text-amber-900',
+      'cursor-not-allowed border-dashed border-warning bg-warning-soft text-warning-ink',
   },
   booked: {
     name: 'Booked',
     mark: '✕',
-    className:
-      'cursor-not-allowed border-slate-400 bg-slate-200 text-slate-700',
+    className: 'cursor-not-allowed border-line-strong bg-line text-ink-muted',
   },
 };

@@ -56,7 +56,7 @@ export function OrderList({
                 <p className="font-semibold">
                   {renderEventName(order.ticketed_event_id)}
                 </p>
-                <p className="text-sm text-slate-600">
+                <p className="text-small text-ink-muted">
                   {order.item_count} {order.item_count === 1 ? 'item' : 'items'}{' '}
                   · Ordered {formatDateTime(order.created_at)}
                 </p>

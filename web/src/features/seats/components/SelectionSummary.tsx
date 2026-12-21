@@ -26,7 +26,7 @@ export function SelectionSummary({ selection, action }: SelectionSummaryProps) {
   return (
     <section
       aria-labelledby="selection-heading"
-      className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4"
+      className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4"
     >
       <h3 id="selection-heading" className="font-semibold">
         Your selection
@@ -43,7 +43,7 @@ export function SelectionSummary({ selection, action }: SelectionSummaryProps) {
         </Notice>
       )}
       {selectedIds.size === 0 ? (
-        <p className="text-sm text-slate-600">Choose seats on the map.</p>
+        <p className="text-small text-ink-muted">Choose seats on the map.</p>
       ) : loading ? (
         selection.error ? (
           <ErrorState error={selection.error} onRetry={selection.retry} />
@@ -53,7 +53,7 @@ export function SelectionSummary({ selection, action }: SelectionSummaryProps) {
       ) : (
         <>
           <StickyBar kind="seats">
-            <ul className="w-full divide-y divide-slate-200 text-sm max-lg:max-h-28 max-lg:overflow-y-auto">
+            <ul className="w-full divide-y divide-line text-small max-lg:max-h-28 max-lg:overflow-y-auto">
               {selectedSeats.map((seat) => (
                 <li
                   key={seat.id}

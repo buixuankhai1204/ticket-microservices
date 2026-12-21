@@ -63,7 +63,7 @@ export function MenuByCategory({ items, renderAction }: MenuByCategoryProps) {
               {group.items.map((item) => (
                 <li
                   key={item.product.id}
-                  className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white"
+                  className="flex min-w-0 flex-col overflow-hidden rounded-card border border-line bg-surface"
                 >
                   <PosterArt seed={item.product.id} className="h-16" />
                   <div className="flex flex-1 flex-col items-start gap-1 p-3">
@@ -71,17 +71,17 @@ export function MenuByCategory({ items, renderAction }: MenuByCategoryProps) {
                       {item.product.name}
                     </span>
                     {item.product.description && (
-                      <span className="text-sm break-words text-slate-600">
+                      <span className="text-small break-words text-ink-muted">
                         {item.product.description}
                       </span>
                     )}
-                    <span className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="flex flex-wrap items-center gap-2 text-small">
                       {formatMoney(item.unit_price_minor, item.currency)}
                       <StockState item={item} />
                     </span>
                   </div>
                   {renderAction && (
-                    <div className="flex justify-end border-t border-slate-100 p-3">
+                    <div className="flex justify-end border-t border-line p-3">
                       {renderAction(item)}
                     </div>
                   )}

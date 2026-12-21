@@ -20,7 +20,7 @@ export function MembershipCard() {
   return (
     <section
       aria-labelledby="membership-heading"
-      className="flex max-w-2xl flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4"
+      className="flex max-w-2xl flex-col gap-3 rounded-card border border-line bg-surface p-4"
     >
       {error && (
         <RefreshError
@@ -30,14 +30,14 @@ export function MembershipCard() {
         />
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <h2 id="membership-heading" className="text-lg font-semibold">
+        <h2 id="membership-heading" className="text-title font-semibold">
           Membership
         </h2>
         <Badge tone={data.tier === 'bronze' ? 'neutral' : 'success'}>
           {tierNames[data.tier]}
         </Badge>
       </div>
-      <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
+      <dl className="grid gap-x-6 gap-y-2 text-small sm:grid-cols-[max-content_1fr]">
         <dt className="font-semibold">Star balance</dt>
         <dd>{data.balance}</dd>
         <dt className="font-semibold">Stars toward your tier</dt>
@@ -48,7 +48,7 @@ export function MembershipCard() {
           {data.max_discount_percent}% on a booking
         </dd>
       </dl>
-      <p className="text-sm">
+      <p className="text-small">
         {next
           ? `${next.stars_needed} more ${next.stars_needed === 1 ? 'star' : 'stars'} to reach ${tierNames[next.tier]}.`
           : 'You have reached the highest tier.'}

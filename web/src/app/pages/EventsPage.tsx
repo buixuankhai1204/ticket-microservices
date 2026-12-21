@@ -48,10 +48,10 @@ export function EventsPage() {
     />
   );
   const upcomingOnly = (
-    <label className="flex min-h-10 items-center gap-2 text-sm">
+    <label className="flex min-h-10 items-center gap-2 text-small">
       <input
         type="checkbox"
-        className="size-4 accent-indigo-700"
+        className="size-4 accent-primary"
         checked={upcoming}
         onChange={(change) =>
           setFilter('upcoming', change.target.checked ? 'true' : null)
@@ -109,7 +109,7 @@ export function EventsPage() {
             className="flex flex-col gap-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 id="all-heading" className="text-xl font-semibold">
+              <h2 id="all-heading" className="text-title font-semibold">
                 All events
               </h2>
               {upcomingOnly}

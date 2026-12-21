@@ -56,7 +56,7 @@ export function SeatsStep({ eventId }: { eventId: string }) {
 
   return (
     <section aria-labelledby="seats-heading" className="flex flex-col gap-3">
-      <h2 id="seats-heading" className="text-xl font-semibold">
+      <h2 id="seats-heading" className="text-title font-semibold">
         Seats
       </h2>
       {selection.stillReleasing && (

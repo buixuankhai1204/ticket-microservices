@@ -38,7 +38,7 @@ export function BookingAddOns({
 
   return (
     <section aria-labelledby="addons-heading" className="flex flex-col gap-3">
-      <h2 id="addons-heading" className="text-xl font-semibold">
+      <h2 id="addons-heading" className="text-title font-semibold">
         {placed || cancelled || readOnly
           ? 'Your food and drinks'
           : 'Add food, drinks and more'}

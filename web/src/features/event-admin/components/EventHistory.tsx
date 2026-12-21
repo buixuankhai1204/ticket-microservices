@@ -19,9 +19,9 @@ function Change({ change }: { change: EventChange }) {
   const { from_status: from, to_status: to } = change;
 
   return (
-    <li className="flex flex-col gap-1 border-l-2 border-slate-300 py-1 pl-4 text-sm">
+    <li className="flex flex-col gap-1 border-l-2 border-line-strong py-1 pl-4 text-small">
       <p className="font-semibold">{CHANGE_LABELS[change.action]}</p>
-      <p className="break-words text-slate-600">
+      <p className="break-words text-ink-muted">
         <time dateTime={change.occurred_at}>
           {formatEventTime(change.occurred_at)}
         </time>{' '}

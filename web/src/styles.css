@@ -25,6 +25,7 @@
   --color-success: #15803d;
   --color-success-soft: #f0fdf4;
   --color-success-ink: #14532d;
+  --color-on-success: #ffffff;
 
   --color-warning: #b45309;
   --color-warning-soft: #fffbeb;
@@ -36,19 +37,23 @@
   --color-danger-ink: #7f1d1d;
   --color-on-danger: #ffffff;
 
+  --color-tier-1: #0369a1;
+  --color-tier-1-soft: #e0f2fe;
+  --color-tier-2: #4338ca;
+  --color-tier-2-soft: #c7d2fe;
+  --color-tier-3: #86198f;
+  --color-tier-3-soft: #f5d0fe;
+  --color-tier-4: #9f1239;
+  --color-tier-4-soft: #fecdd3;
+
   --color-poster-glow: rgb(255 255 255 / 0.45);
   --color-poster-stripe: rgb(255 255 255 / 0.07);
-
-  --color-brand-50: var(--color-primary-soft);
-  --color-brand-200: var(--color-primary-line);
-  --color-brand-700: var(--color-primary);
-  --color-brand-800: var(--color-primary-hover);
-  --color-brand-950: var(--color-chrome);
 
   --radius-control: 0.375rem;
   --radius-card: 0.75rem;
   --radius-panel: 1rem;
   --radius-pill: 9999px;
+  --radius-stage: 2rem;
 
   --shadow-raised:
     0 1px 3px 0 rgb(0 0 0 / 0.12), 0 1px 2px -1px rgb(0 0 0 / 0.12);

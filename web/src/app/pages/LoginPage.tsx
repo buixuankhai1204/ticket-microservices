@@ -23,7 +23,7 @@ export function LoginPage() {
         </Notice>
       )}
       <LoginForm />
-      <p className="text-sm">
+      <p className="text-small">
         New here?{' '}
         <Link to={`/register?${params}`} className="font-medium underline">
           Create an account
