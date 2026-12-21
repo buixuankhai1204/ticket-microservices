@@ -6,8 +6,8 @@ status: integrating
 merge_policy: auto
 services: [web]
 approved_by: buixuankhai1204
-approved_at: 2026-12-21T05:17:48Z
-approved_spec_sha: 46fd2bb9e2b29940e0865035c32b8cd9842beb9a
+approved_at: 2026-12-21T06:59:14Z
+approved_spec_sha: 47c7fdb0c96536724376a8570d93209e8c37e56a
 ---
 
 # Cinema-grade UI/UX for the client site and the admin console
