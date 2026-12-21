@@ -70,7 +70,7 @@ export function AdminTopBar({ current, granted, onSearch }: AdminTopBarProps) {
           </span>
           <kbd
             aria-hidden="true"
-            className="rounded-control border border-chrome-line px-1.5 text-caption"
+            className="hidden rounded-control border border-chrome-line px-1.5 text-caption md:inline"
           >
             {isApple ? '⌘K' : 'Ctrl K'}
           </kbd>
