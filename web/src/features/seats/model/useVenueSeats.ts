@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  type RefreshEvery,
   useSeatMap,
   useSections,
   useSectionSeats,
@@ -11,8 +12,11 @@ function inOrder(sections: Section[]): Section[] {
   return sections.toSorted((a, b) => compareNames(a.name, b.name));
 }
 
-export function useVenueSeats(eventId: string) {
-  const map = useSeatMap(eventId);
+export function useVenueSeats(
+  eventId: string,
+  refreshEvery: RefreshEvery = false,
+) {
+  const map = useSeatMap(eventId, refreshEvery);
   const large = map.data?.seats === null;
   const sections = useSections(eventId, large);
   const ordered = sections.data && inOrder(sections.data);
@@ -23,7 +27,7 @@ export function useVenueSeats(eventId: string) {
     setChosen(opening.name);
   }
   const section = large ? (chosen ?? opening?.name) : undefined;
-  const sectionSeats = useSectionSeats(eventId, section);
+  const sectionSeats = useSectionSeats(eventId, section, refreshEvery);
   const [focus, setFocus] = useState<string>();
   const shownSeats =
     (large ? sectionSeats.data?.seats : map.data?.seats) ?? undefined;

@@ -14,6 +14,7 @@ import { describeBookingError } from '../model/messages';
 import { bookingCreatedSince, isCreateOutcomeUnknown } from '../model/resume';
 
 type ContinueButtonProps = NewBooking & {
+  waiting?: boolean;
   onBooked: (booking: Booking) => void;
 };
 
@@ -24,6 +25,7 @@ type Lookup = 'idle' | 'checking' | 'nothing' | 'failed';
 export function ContinueButton({
   eventId,
   seatIds,
+  waiting = false,
   onBooked,
 }: ContinueButtonProps) {
   const client = useQueryClient();
@@ -131,7 +133,7 @@ export function ContinueButton({
           </Button>
         </>
       )}
-      <Button disabled={busy || lookup === 'failed'} onClick={book}>
+      <Button disabled={waiting || busy || lookup === 'failed'} onClick={book}>
         {busy ? 'Booking…' : 'Continue'}
       </Button>
     </div>

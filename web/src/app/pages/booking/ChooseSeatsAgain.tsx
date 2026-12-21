@@ -1,24 +1,18 @@
-import { Link } from 'react-router';
 import type { Booking } from '@/features/bookings/api/bookings';
-import { rememberSeatChoice } from '@/shared/session/savedChoices';
-import { buttonClass } from '@/shared/ui/Button';
+import { StartAgain } from './StartAgain';
 
 const SEATS_LOST = ['seat_unavailable', 'reservation_timeout'];
+const HOLD_LOST = 'hold_expired';
 
 export function ChooseSeatsAgain({ booking }: { booking: Booking }) {
-  if (
-    booking.status !== 'cancelled' ||
-    !SEATS_LOST.includes(booking.failure_reason ?? '')
-  ) {
+  if (booking.status !== 'cancelled') {
     return null;
   }
-  return (
-    <Link
-      to={`/events/${encodeURIComponent(booking.event_id)}/book`}
-      className={buttonClass()}
-      onClick={() => rememberSeatChoice(booking.event_id, booking.seat_ids)}
-    >
-      Choose seats again
-    </Link>
-  );
+  if (booking.failure_reason === HOLD_LOST) {
+    return <StartAgain booking={booking} label="Start again" />;
+  }
+  if (!SEATS_LOST.includes(booking.failure_reason ?? '')) {
+    return null;
+  }
+  return <StartAgain booking={booking} />;
 }
