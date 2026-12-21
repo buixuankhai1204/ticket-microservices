@@ -178,16 +178,15 @@ commits made directly in a terminal; a real `.git/hooks/pre-commit` would be nee
 and hasn't been added.
 
 `verifier`, `code-reviewer`, `security-reviewer` and `concurrency-reviewer` run on Haiku (`model: haiku`
-in their definitions) to keep usage down, and `spec-reviewer` on Opus; the other agents keep their own
-setting. `/epic-run` picks the implementer's model and effort per task (easy, medium, hard) and moves
-security and concurrency review to Sonnet on hard tasks.
+in their definitions) to keep usage down; the other agents, `spec-reviewer` included, run on Sonnet or keep their own
+setting. No step uses Opus. `/epic-run` picks the implementer's effort per task (easy `low`, medium and hard
+`medium`) and runs security and concurrency review of hard tasks on Sonnet at `low`.
 
 What the choice rests on, measured on the transcripts of epics 347, 373, 425 and 510 (tokens weighted
 by price, relative units): implementers are the largest agent cost, then the orchestrator; in 425 a
 Haiku implementer took 88 turns against Sonnet's 43 and cost about as much per task. In 510, 14 of 17
 `code-reviewer` rows carried a major finding and some PRs went three rounds, so the implementer checks
-for the recurring misses before pushing and later review rounds look only at the fix. Opus for hard
-tasks and for spec review is a judgement, not a measurement: compare after the next epic.
+for the recurring misses before pushing and later review rounds look only at the fix.
 
 There is deliberately no "service builder" subagent — the scaffold skills already cover
 guided generation with the repo's conventions as context.

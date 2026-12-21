@@ -131,16 +131,15 @@ Agent arguments are what this skill asks for; give no others to any agent unless
 
 | Tier | The task | model | effort |
 |---|---|---|---|
-| hard | Kind `saga-step`, `consumer` or `job`; Reviewers include `concurrency-reviewer`; money, seats or stock; or Size L outside `web` | `opus` | `high` |
+| hard | Kind `saga-step`, `consumer` or `job`; Reviewers include `concurrency-reviewer`; money, seats or stock; or Size L outside `web` | `sonnet` | `medium` |
 | easy | Size S and Kind `web`, `docs` or `infra` | `sonnet` | `low` |
 | medium | everything else | `sonnet` | `medium` |
 
-Never use `haiku` to implement: in epic 425 it took twice the turns and cost about as much per task.
-A fix loop still open after round 2 goes up one tier: start a new implementer, "resume from branch",
-with the open findings (SendMessage cannot change a model).
+Never use `opus` or `fable` in a run, and never `haiku` to implement: in epic 425 it took twice the
+turns and cost about as much per task.
 
 Roles other than the implementer keep the model in their definition, except: in a hard task, pass
-`model: "sonnet"` to `security-reviewer` and `concurrency-reviewer`.
+`model: "sonnet"`, `effort: "low"` to `security-reviewer` and `concurrency-reviewer`.
 
 When you have merged six or more PRs in this session, start no new task: let the running ones
 finish, merge what is ready, then tell the user once to continue in a fresh session with

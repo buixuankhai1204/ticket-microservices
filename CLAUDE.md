@@ -4,34 +4,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Four services exist besides `product-service`: `user-service` (Rust/axum — register, login, profile, list; publishes
-`UserCreated` + `UserLoggedIn` through the outbox; consumes `booking.events` in group `user-service-booking-events` to
-earn and revoke membership stars and to decide star redemptions, answering `StarsRedeemed` / `StarRedemptionRejected` on
-`membership.events` through the outbox; consumes `event.events` in group `user-service-event-events` to queue an email to
-each ticket holder of a rescheduled event and withdraw pending ones on a newer reschedule or a cancel; sends queued `email_notifications` through a `Mailer` port from a dispatcher loop
-that claims up to `EMAIL_DISPATCH_BATCH` (20) due emails every `EMAIL_DISPATCH_INTERVAL` (30 s) under an
-`EMAIL_CLAIM_LEASE_SECS` (600) lease, sends each outside any transaction, retries transient failures with backoff and
-gives up after 10 attempts; with no SMTP configured the log-only mailer logs the id and kind and marks the email
-`skipped`, and an address or body is never logged or stored in `last_error`), `event-service` (Go — events + seat reads,
-paginated; reserves seats for the saga), `booking-service` (Rust/axum — creates a pending
-booking, then holds or cancels it from `SeatReserved` / `SeatReservationFailed`, lets the owner
-confirm a held one within 10 minutes, reaps stale pending ones and expired holds, lets the owner cancel, caps one user at 10 seats per event, and lets the admins in `BOOKING_ADMIN_USER_IDS` list and read any booking and summarise an event's bookings), and `analytics-service` (Go — consumes `user.events` into read models). Each has
-its own `go.mod` / `Cargo.toml` — build/lint per service (`go build ./...` + `go vet` +
-`gofmt` for Go; `cargo build` + `cargo clippy -- -D warnings` + `cargo fmt` for Rust). Every
-lock file (`go.sum`, `Cargo.lock`, `package-lock.json`) is committed, and images build with
-`cargo build --locked` and `npm ci`. The whole stack runs via `docker-compose.yml` (Kong, a
-Postgres per service, single-node Kafka, Kafka Connect + Debezium). `booking-service` and
-`event-service` together run the seat-reservation saga (`docs/sagas/seat-reservation.md`).
+A ticket booking platform, the whole stack run by `docker-compose.yml` (Kong, a Postgres per
+service, single-node Kafka, Kafka Connect + Debezium). Each directory below has its own `CLAUDE.md`
+with what it does; **read it before changing or reviewing that code**.
 
-`product-service` (NestJS 12 / TypeORM 1.1 / Postgres, `services/product-service`) is the first
-Node service: the food/drink/add-on catalog, per-event menu and stock, and product orders placed against
-a confirmed booking (`docs/sagas/product-order.md`). It consumes `BookingConfirmed` / `BookingCancelled`
-into a local `booking_refs` projection (one Nest Kafka consumer group,
-`product-service-booking-events`, with manual commit, capped retry and a `booking.events.dlq`), and
-publishes `ProductOrderPlaced` / `ProductOrderCancelled` through the outbox to `product_order.events`,
-which analytics-service projects into `product_order_outcomes`. Build/lint per service with
-`npm run build`, `npm run lint` (oxlint), `npm run format:check` (prettier) and `npm run typecheck`;
-tests via `scripts/run-tests.sh [unit|integration|component] product`.
+| Directory | Stack | Owns |
+|---|---|---|
+| `services/user-service` | Rust/axum | accounts, membership stars, emails |
+| `services/event-service` | Go | events, seats, seat reservation |
+| `services/booking-service` | Rust/axum | bookings and their saga with `event-service` |
+| `services/analytics-service` | Go | read models from events |
+| `services/product-service` | NestJS 12 / TypeORM | add-on catalog, stock, product orders (its layer rules differ: see its `CLAUDE.md`) |
+| `web` | React, Vite | the single-page app |
+
+Build and lint per service: `go build ./...` + `go vet` + `gofmt` (Go); `cargo build` +
+`cargo clippy -- -D warnings` + `cargo fmt` (Rust); `npm run build`, `lint`, `format:check`,
+`typecheck` (Node and web). Lock files are committed; images build with `cargo build --locked` and
+`npm ci`.
 
 ## Architecture (as defined by the gateway)
 
@@ -113,34 +102,6 @@ Use `/new-go-service` or `/new-rust-service` to scaffold a service in this shape
 (write the `docs/sagas/` design first for anything cross-service); `/new-migration` for a
 schema change; `/add-caching`, `/add-resilience`, `/add-observability` to layer in those
 concerns; and `/scalability-review` / `/review-concurrency` to audit one.
-
-### Node/TypeScript variant (`product-service`)
-
-Same layers and the same dependency rule, expressed for NestJS + TypeORM (ESM, so relative
-imports end in `.js`):
-
-- Ports in `src/platform/port/` are **abstract classes**, which double as Nest DI tokens
-  (`{ provide: ProductRepository, useClass: PostgresProductRepository }` in a module). The
-  transaction handle is `TxContext = EntityManager` (type-only import from `typeorm`), and the
-  usecase opens the transaction through the `Transactor` port (`run(fn, { readOnly })`) rather than
-  holding a pool; repositories take `(tx, …)` and never begin their own.
-- `usecase/` may use `@Injectable()` from `@nestjs/common` for DI metadata and nothing else
-  framework-, driver- or HTTP-shaped. `domain/` imports no `@nestjs/*`, `typeorm`, `pg`,
-  `class-validator`, etc. Modules under `src/modules/` plus `main.ts`/`app.module.ts` are the
-  composition root and are exempt from the layer check.
-- TypeORM entity classes live in `adapter/repository/postgres/entities/` and are mapped
-  explicitly to domain entities; specialised statements (atomic stock `UPDATE`, upserts) are raw
-  SQL on the transaction's `EntityManager`.
-- Migrations are TypeORM migration classes (`src/migrations/<timestamp>-<name>.ts`, SQL inside
-  `up()`/`down()`), registered explicitly in the `DataSource`, applied at startup under a
-  `pg_advisory_lock`, recorded in `schema_migrations`; the expand/contract rules above apply
-  unchanged and `migration-safety-check.sh` scans these files (ignoring `down()`).
-- Driver errors are translated once, in the `Transactor` adapter, into domain errors
-  (`23505` ⇒ conflict, `23503` ⇒ not found, …); a consumer classifies transient vs permanent from
-  `QueryFailedError.driverError.code` exactly as the SQLSTATE rule above says.
-- Cross-cutting providers are registered through `APP_PIPE` / `APP_FILTER`; one global exception
-  filter returns `{ "error": "<string>" }`, request metrics are a middleware (so guard/pipe
-  rejections are counted), and access logs come from `nestjs-pino`.
 
 ### Endpoint conventions: entity IDs, response mapping, transactions, pagination
 
@@ -328,137 +289,25 @@ Implemented sagas, to reference when wiring a new step (walkthroughs in
 
 ## Web app (`web/`)
 
-A React single-page app (Vite, strict TypeScript) that talks to the services only through Kong.
-It does not follow the services' Clean Architecture layers; it is organised by feature:
+Its structure, import rule, checks and admin screens are in `web/CLAUDE.md`. Keep Kong's
+`web-routes` matching on the path only.
 
-```text
-web/src/
-  app/          router, providers, layouts, guards, pages that combine features
-  features/<name>/{api,components,model}/
-  shared/       api client, session, ui primitives, lib
-```
+## Workflow and tooling
 
-- **Import rule:** `app` imports anything, `features` import `shared` and their own folder,
-  `shared` imports only `shared`. A page that needs two features composes them in `app/`.
-  `npm run lint` enforces it (`web/scripts/boundaries.mjs`).
-- **State:** data from an API lives in the query cache, never copied into component or global
-  state; the session is the only global client state (toasts aside); everything else stays local.
-- Import from the source module (no `index.ts` barrel files); keep feature code in its feature
-  and move it to `shared/` only when a second feature needs it.
-- **Checks:** in `web/`, `npm run lint` (oxlint + boundaries), `format:check` (prettier),
-  `typecheck`, `test` (vitest), `build` and `check:bundle` (first-load JavaScript under
-  180 kB gzip). `.github/workflows/web.yml` runs all of them on pull requests that touch `web/`.
-- Tests follow the same rule as the services: few and high-value, next to the code.
-- **End to end:** `scripts/run-web-e2e.sh` starts its own environment with `scripts/ticket-env.py`,
-  seeds it through an admin it configures, runs the Playwright flow in `web/e2e/` and removes
-  it (`E2E_KEEP_STACK=1` keeps it; `E2E_ENV=<env>` uses a ticket's environment and leaves it up).
-- **Serving:** `npm run dev` proxies `/api` to Kong on `localhost:8000` (`API_PROXY_TARGET`
-  overrides it). Compose builds `web/Dockerfile` (nginx) and Kong serves it on `/`, so the app
-  and the API share one origin. Response headers, including the Content-Security-Policy, are in
-  `web/nginx.conf.template`; a script from another origin or an inline script is blocked.
-- **Admin screens:** tokens carry no role, so the app shows `/admin` to the ids in
-  `WEB_ADMIN_USER_IDS`, served at runtime as `/config.json` (the dev server reads the same
-  variable). The services stay the authority, each with its own list (`EVENT_ADMIN_USER_IDS`,
-  `BOOKING_ADMIN_USER_IDS`, `PRODUCT_ADMIN_USER_IDS`, `USER_ADMIN_USER_IDS`,
-  `ANALYTICS_ADMIN_USER_IDS`); every admin screen handles 403.
-- **Keep `web-routes` matching on the path only.** Kong ranks a route with more match rules
-  above a longer path, so adding `methods` to it would take requests from the API routes that
-  match on the path alone.
+All in `.claude/`, with no plugin mirror: a new convention updates this file and the affected
+skill(s)/agent(s).
 
-## Claude Code tooling set up for this repo
+- Bigger than one PR: `/epic`, the user's review of the draft epic PR, then `/epic-run`, which is
+  the only approval. Approved requirements and diagrams do not change without a new one. Do not
+  merge a draft epic PR by hand.
+- One PR: `/issue-triage`, `/issue <n>`, `/issues`; merge by `scripts/pr-risk.py` risk.
+- A ticket that needs a running stack uses its own (`ticket-env` skill), never another's or the
+  default one. A new service, port, connector or mount in `docker-compose.yml` goes into
+  `scripts/ticket-env.json` in the same PR.
+- Tests: the `testing` skill; run with `scripts/run-tests.sh <tier> <service>`.
+- Sequence diagrams are claims about the code, checked by `scripts/check-diagrams.py`
+  (`sequence-diagrams` skill).
+- Outside an epic, plan mode for work that publishes or consumes events.
 
-All of it lives in `.claude/` (skills, agents, hooks, settings) — the zero-setup config anyone
-who clones this repo gets. There is **no plugin mirror**; a new convention updates CLAUDE.md and
-the affected skill(s)/agent(s), nothing else.
-
-### The epic workflow (the default for anything bigger than one PR)
-
-`docs/development-workflow.md` has the whole flow and its sequence diagram. In short:
-
-1. `/epic <issue | description>` writes `docs/epics/<id>/epic.md` (EARS requirements),
-   `design.md` (one sequence diagram per flow, checked against the code) and `tasks.md` (one PR
-   per task, in dependency waves) on `epic/<id>`, has `spec-reviewer` cross-check them, and opens
-   a **draft epic PR**. No code is written.
-2. The user reviews the spec on that PR; `/epic <id>` revises it from the user's own comments.
-3. **`/epic-run <id>` is the approval.** Nothing else approves (not a comment, label or issue).
-   From there agents do the rest: an `implementer` per task in its own worktree with a PR into
-   `epic/<id>`; an independent `verifier`, `code-reviewer`, `diagram-conformance-reviewer` and the
-   task's domain reviewers; a fix loop capped at three rounds; squash-merge into `epic/<id>`;
-   integration checks; then the epic PR to `main`, merged on green when the epic's
-   `merge_policy` is `auto`. Anything stuck is labelled `needs-human` and reported.
-Every task in `tasks.md` carries an **Evidence** line (API calls with status, screenshot names). The
-implementer captures it, the verifier reruns it, and both task and epic PRs show it
-(`.claude/skills/epic-run/evidence.md`); a task without its evidence does not merge.
-
-4. `/epic-status [id]` shows where things stand; running `/epic-run <id>` again resumes.
-
-Approved requirements and diagrams do not change without a new approval. Sequence diagrams are
-claims about the code: `scripts/check-diagrams.py` verifies every HTTP route and Kafka event they
-draw against the services (CI: `.github/workflows/diagrams.yml`, which also checks agent PR
-descriptions), and `diagram-conformance-reviewer` checks transactions, locks, ordering and
-failure branches. Conventions: the `sequence-diagrams` skill. An arrow not built yet carries
-`(planned)`. PR descriptions follow the `pr-writeup` skill and `scripts/check-pr-body.py`.
-
-Do not merge a draft epic PR by hand; if it happens, `/epic-run` fast-forwards `epic/<id>` to
-`main` and opens a fresh epic PR for the build.
-
-### The issue workflow (anything that fits in one PR)
-
-1. Issues come in through the Bug, Feature or Chore templates (`status: needs-triage`).
-2. `/issue-triage <n | all>` classifies, dedupes, checks the definition of ready, names the files,
-   sizes and risks the issue, and sets one `status: …` label plus one `<!-- ai-triage -->` comment;
-   too big goes to `/epic`, missing facts become one to three specific questions. The opt-in
-   `.github/workflows/issue-triage.yml` (secret plus `AI_ISSUE_TRIAGE=true`) runs it on new issues.
-3. `/issue <n>` (the user's command is the approval; a high-risk plan is confirmed in chat) posts a
-   `<!-- ai-plan -->` comment, has the `implementer` reproduce a bug with a failing test and fix it
-   on `issue/<n>-<slug>`, runs the same verifier, reviewers and capped fix loop as an epic task, and
-   opens a PR into `main` that closes the issue.
-4. Merge by risk of the final diff, from `scripts/pr-risk.py` as it is on `main`: **low** merges on
-   green, **medium** and **high** wait for the user. `/issues` does steps 2–4 for every
-   `status: ready-for-agent` issue, several at a time, after showing the list it will fix.
-
-Labels come from `scripts/setup-labels.sh`. The building-block skills below still work directly.
-
-### Per-ticket environments
-
-Every ticket that needs a running stack gets its own with `scripts/ticket-env.py` (the `ticket-env`
-skill); never touch another environment or the default stack. A new service, port, connector or
-mount in `docker-compose.yml` goes into `scripts/ticket-env.json` in the same PR. Details:
+The flows are in `docs/development-workflow.md`; hooks, agents and testing detail in
 `docs/claude-tooling.md`.
-
-### Skills, subagents, hooks
-
-Skills and agents describe themselves; the full tables, the hook list and the testing reference are
-in `docs/claude-tooling.md`. `settings.json` denies reading `.env` and `.jwt/`, force-pushes, pushes
-to `main` and `gh pr merge --admin`; hooks check lint on commit, the layer rule, migrations,
-diagrams and the ticket-environment boundary.
-
-Tests: six tiers (unit next to the code; integration, component in/out of process, contract, e2e in
-`tests/`), run with `scripts/run-tests.sh <tier> <service>`; load the `testing` skill before writing
-or reviewing them. Write only high-value tests, and if a domain test is hard to write, change the
-domain code (take `now` as a parameter), never mock the clock. `go generate ./internal/usecase/`
-runs before Go unit tests. A consumer adapter must never commit past a message it has not fully
-resolved, and an empty payload is poison.
-
-## Recommended Claude Code workflow for this repo
-
-`docs/development-workflow.md` is the full SDLC. Anything bigger than one PR goes through the
-epic workflow above: `/epic`, the user's review of the draft epic PR, `/epic-run`. The built-in
-Claude Code features it leans on:
-
-- **Worktrees** — `scripts/worktree.py seed` gives each one its own build caches and `gc` removes
-  finished ones; every epic, task and review runs in `.claude/worktrees/`; the user's checkout
-  is never switched.
-  Each worktree builds in its own copy-on-write clone, never a shared `target`.
-- **Context** — a long run is kept cheap by state on GitHub, small agent reports and a fresh session
-  every few merges; `docs/context-management.md` has the standard, `scripts/epic-state.py` the state.
-- **Subagents** — each role (implementer, verifier, reviewers) is a separate agent so nobody
-  grades their own work; an implementer is resumed with SendMessage for fix rounds.
-- **Extended thinking** (`/effort high`, or "ultrathink") — for the design step of an epic that
-  crosses services (failure sequences and compensation order are the hard part) and for the
-  seat-reservation locking strategy. `spec-reviewer` and `implementer` already run at high
-  effort.
-- **Plan mode** (`Shift+Tab`) — for single-PR work outside an epic, such as a `/new-*-api-endpoint`
-  carrying `publish:` / `consume:`; an epic's approved spec takes its place.
-- **Checkpoints** (`Esc` `Esc`, or `/rewind`) — back out of an exploratory change; they do not
-  replace git and do not cover work done by background agents in worktrees.

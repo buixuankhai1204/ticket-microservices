@@ -5,7 +5,6 @@ isolation: worktree
 tools: Read, Write, Edit, Grep, Glob, Bash, Monitor
 skills:
   - testing
-  - ticket-env
   - sequence-diagrams
   - pr-writeup
 effort: medium
@@ -98,7 +97,8 @@ For every service you touched:
 
 Then every command in the task's Verify list. A check that needs a running stack (the e2e tier, a
 saga across services, a request through Kong, the web Playwright flow) runs in **your** environment
-and nowhere else, by the preloaded `ticket-env` skill:
+and nowhere else, by the `ticket-env` skill (read `.claude/skills/ticket-env/SKILL.md` only when a command below
+fails or you need one not shown):
 
 ```bash
 python3 scripts/ticket-env.py up <env id> --services <list>

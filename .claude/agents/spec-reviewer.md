@@ -4,7 +4,7 @@ description: Read-only cross-check of an epic spec before the user reviews it â€
 tools: Read, Grep, Glob, Bash
 skills:
   - sequence-diagrams
-model: opus
+model: sonnet
 effort: high
 color: orange
 ---
