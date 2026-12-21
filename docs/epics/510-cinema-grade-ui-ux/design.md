@@ -64,6 +64,7 @@ sequenceDiagram
     V->>W: Open the Seats step
     W->>ES: GET /api/v1/events/{eventID}/seats
     ES-->>W: 200 seats with state and price
+    Note over W,ES: opened after Change seats: repeat this read about every 1 s, for up to 10 s, while the released seats read reserved
     V->>W: Select seats, the summary shows the total, press Continue
     W->>BS: POST /api/v1/bookings {event_id, seat_ids}
     BS-->>W: 201 {id, status: pending}
