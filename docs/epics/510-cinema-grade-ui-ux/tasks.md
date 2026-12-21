@@ -247,3 +247,5 @@ Planned: T9 is sized L; if it exceeds about 400 changed lines the implementer sp
 
 Changes after approval. Splitting a task or adding a fix task is recorded here; a change to a
 requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
+
+- T13-fix (#545): merge main into the epic branch to resolve the web dependency conflict. No requirement or diagram change.

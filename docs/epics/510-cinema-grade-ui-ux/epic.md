@@ -2,7 +2,7 @@
 id: 510-cinema-grade-ui-ux
 title: Cinema-grade UI/UX for the client site and the admin console
 issue: 510
-status: running
+status: integrating
 merge_policy: auto
 services: [web]
 approved_by: buixuankhai1204
