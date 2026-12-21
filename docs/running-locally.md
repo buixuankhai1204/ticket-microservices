@@ -399,6 +399,11 @@ cd web && npm ci && npm run lint && npm run typecheck && npm test && npm run bui
 scripts/run-web-e2e.sh
 ```
 
+The run includes an accessibility check (`web/e2e/a11y.spec.ts`) that fails on a serious or
+critical violation, contrast included. To run one spec, pass it on:
+`scripts/run-web-e2e.sh a11y`. The first-load JavaScript budget is checked separately, after a
+build, with `npm run check:bundle` in `web/`.
+
 ### A separate stack per ticket
 
 To run a second, isolated copy next to this one (its own databases, Kafka, keys and ports, only
