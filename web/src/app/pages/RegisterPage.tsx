@@ -17,7 +17,7 @@ export function RegisterPage() {
     <AccountShell>
       <PageHeading title="Create an account" />
       <RegisterForm />
-      <p className="text-sm">
+      <p className="text-small">
         Already registered?{' '}
         <Link to={`/login?${params}`} className="font-medium underline">
           Sign in

@@ -5,14 +5,14 @@ import type { Section } from '../api/seats';
 import { priceTiers, type PriceTier } from '../model/availability';
 
 const tierLooks = [
-  'border-sky-700 bg-sky-100',
-  'border-indigo-700 bg-indigo-200',
-  'border-fuchsia-800 bg-fuchsia-200',
-  'border-rose-800 bg-rose-200',
+  'border-tier-1 bg-tier-1-soft',
+  'border-tier-2 bg-tier-2-soft',
+  'border-tier-3 bg-tier-3-soft',
+  'border-tier-4 bg-tier-4-soft',
 ];
 
 const soldOutLook =
-  'cursor-not-allowed border-dashed border-slate-400 bg-[repeating-linear-gradient(45deg,var(--color-slate-200)_0_6px,var(--color-slate-100)_6px_12px)] text-slate-600';
+  'cursor-not-allowed border-dashed border-line-strong bg-[repeating-linear-gradient(45deg,var(--color-line)_0_6px,var(--color-surface-muted)_6px_12px)] text-ink-muted';
 
 const money = (minor: number) => formatMoney(minor, SEAT_CURRENCY);
 
@@ -40,11 +40,11 @@ export function VenueOverview({
   return (
     <section
       aria-label="Venue overview"
-      className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4"
+      className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4"
     >
       <p
         aria-hidden="true"
-        className="mx-auto w-2/3 rounded-t-md rounded-b-[2rem] bg-slate-900 py-2 text-center text-xs font-bold tracking-[0.3em] text-white uppercase"
+        className="mx-auto w-2/3 rounded-t-control rounded-b-stage bg-chrome py-2 text-center text-caption font-bold tracking-[0.3em] text-chrome-ink uppercase"
       >
         Stage
       </p>
@@ -64,14 +64,14 @@ export function VenueOverview({
                   }
                 }}
                 className={cn(
-                  'flex size-full min-h-20 flex-col items-center justify-center rounded-lg border-2 p-2 text-center text-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slate-900',
+                  'flex size-full min-h-20 flex-col items-center justify-center rounded-control border-2 p-2 text-center text-caption focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus',
                   soldOut
                     ? soldOutLook
                     : tierLooks[tierOf(section.min_price_minor)],
-                  pressed && 'ring-4 ring-slate-900',
+                  pressed && 'ring-4 ring-ink',
                 )}
               >
-                <span className="text-sm font-bold break-all">
+                <span className="text-small font-bold break-all">
                   <span className="sr-only">Section </span>
                   {section.name}
                 </span>{' '}
@@ -92,19 +92,22 @@ export function VenueOverview({
       </ul>
       <ul
         aria-label="Price legend"
-        className="flex flex-wrap gap-x-4 gap-y-1 text-xs"
+        className="flex flex-wrap gap-x-4 gap-y-1 text-caption"
       >
         {tiers.map((tier, index) => (
           <li key={tier.fromMinor} className="flex items-center gap-2">
             <span
               aria-hidden="true"
-              className={cn('size-4 rounded border-2', tierLooks[index])}
+              className={cn(
+                'size-4 rounded-control border-2',
+                tierLooks[index],
+              )}
             />
             Section price {range(tier)}
           </li>
         ))}
       </ul>
-      <p className="text-xs text-slate-600">
+      <p className="text-caption text-ink-muted">
         Sections are shown in name order, not at their real positions.
       </p>
     </section>

@@ -44,7 +44,7 @@ export function TicketFinder({
   return (
     <section
       aria-labelledby="finder-heading"
-      className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4"
+      className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4"
     >
       <h3 id="finder-heading" className="font-semibold">
         Find seats together
@@ -90,7 +90,7 @@ export function TicketFinder({
       >
         Pick best available
       </Button>
-      <p className="text-xs text-slate-600">
+      <p className="text-caption text-ink-muted">
         Replaces your selection with the cheapest seats side by side
         {oneSection ? ' in the section on screen' : ''}.
       </p>

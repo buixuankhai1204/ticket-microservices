@@ -16,8 +16,8 @@ export function PosterArt({
       className={cn('block', className)}
       style={{
         backgroundImage: [
-          `radial-gradient(circle at ${glowX}% ${glowY}%, rgb(255 255 255 / 0.45), transparent 45%)`,
-          'repeating-linear-gradient(115deg, rgb(255 255 255 / 0.07) 0 2px, transparent 2px 18px)',
+          `radial-gradient(circle at ${glowX}% ${glowY}%, var(--color-poster-glow), transparent 45%)`,
+          'repeating-linear-gradient(115deg, var(--color-poster-stripe) 0 2px, transparent 2px 18px)',
           `linear-gradient(135deg, ${from}, ${to})`,
         ].join(', '),
       }}

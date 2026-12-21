@@ -18,6 +18,13 @@
     {
       "files": ["src/app/layout/HeaderSearch.tsx"],
       "rules": { "jsx-a11y/prefer-tag-over-role": "off" }
+    },
+    {
+      "files": ["src/shared/ui/CommandPalette.tsx"],
+      "rules": {
+        "jsx-a11y/prefer-tag-over-role": "off",
+        "jsx-a11y/click-events-have-key-events": "off"
+      }
     }
   ],
   "env": {

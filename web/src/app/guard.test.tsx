@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
@@ -24,7 +24,12 @@ describe('protected pages', () => {
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/'));
 
-    await user.click(screen.getByRole('link', { name: 'My bookings' }));
+    await user.click(
+      within(screen.getByRole('navigation', { name: 'Main' })).getByRole(
+        'link',
+        { name: 'My tickets' },
+      ),
+    );
     expect(
       await screen.findByRole('heading', { name: 'Sign in' }),
     ).toBeVisible();

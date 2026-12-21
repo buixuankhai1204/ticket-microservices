@@ -82,14 +82,14 @@ export function EventDetailPage() {
         />
       )}
       <PageHeading title={event.name} />
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-ink-muted">
         <AdminStatusBadge status={event.status} />
         <span>
           {formatEventTime(event.starts_at)} to {formatEventTime(event.ends_at)}
         </span>
         <span className="break-words">{event.venue}</span>
       </div>
-      {ended && <p className="text-sm">This event has ended.</p>}
+      {ended && <p className="text-small">This event has ended.</p>}
       {cancelled && !!bookings.data?.open_bookings && (
         <Notice tone="warning">
           Cancelling bookings: {bookings.data.open_bookings} left

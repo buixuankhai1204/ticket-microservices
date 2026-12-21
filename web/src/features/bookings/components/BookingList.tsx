@@ -23,7 +23,7 @@ export function BookingList({
   const { data, error, isPending, refetch } = useBookingList(offset);
 
   if (isPending) {
-    return <LoadingState label="Loading your bookings" />;
+    return <LoadingState label="Loading your tickets" />;
   }
   if (!data) {
     return <ErrorState error={error} onRetry={() => refetch()} />;
@@ -33,13 +33,13 @@ export function BookingList({
     <div className="flex flex-col gap-4">
       {error && (
         <RefreshError
-          what="Your bookings"
+          what="Your tickets"
           error={error}
           onRetry={() => refetch()}
         />
       )}
       {data.pagination.total === 0 ? (
-        <EmptyState title="You have no bookings yet">
+        <EmptyState title="You have no tickets yet">
           <Link to="/" className={buttonClass()}>
             Browse events
           </Link>

@@ -30,6 +30,7 @@ describe('the new event page', () => {
     const user = userEvent.setup();
     const type = async (label: string, text: string) =>
       user.type(await screen.findByLabelText(label), text);
+    const next = () => user.click(screen.getByRole('button', { name: 'Next' }));
     const goToOverview = () =>
       user.click(screen.getByRole('link', { name: 'Overview' }));
 
@@ -40,12 +41,15 @@ describe('the new event page', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('Gala');
 
     await type('Venue', 'Hall');
+    await next();
     await type('Starts', '2099-01-01T19:00');
     await type('Ends', '2099-01-01T21:00');
+    await next();
     await type('Section name', 'Floor');
     await type('Rows', '1');
     await type('Seats per row', '1');
     await type('Price (USD)', '1');
+    await next();
     await user.click(screen.getByRole('button', { name: 'Save as draft' }));
 
     await waitFor(() =>

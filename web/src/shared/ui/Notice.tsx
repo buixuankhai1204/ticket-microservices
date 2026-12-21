@@ -2,10 +2,10 @@ import type { ReactNode } from 'react';
 import { cn } from './cn';
 
 const tones = {
-  info: 'border-slate-300 bg-white text-slate-800',
-  success: 'border-green-700 bg-green-50 text-green-900',
-  warning: 'border-amber-600 bg-amber-50 text-amber-900',
-  danger: 'border-red-700 bg-red-50 text-red-900',
+  info: 'border-line-strong bg-surface text-ink',
+  success: 'border-success bg-success-soft text-success-ink',
+  warning: 'border-warning bg-warning-soft text-warning-ink',
+  danger: 'border-danger bg-danger-soft text-danger-ink',
 } as const;
 
 interface NoticeProps {
@@ -17,7 +17,7 @@ export function Notice({ tone = 'info', children }: NoticeProps) {
   return (
     <div
       role={tone === 'danger' ? 'alert' : 'status'}
-      className={cn('rounded-md border px-4 py-3 text-sm', tones[tone])}
+      className={cn('rounded-control border px-4 py-3 text-small', tones[tone])}
     >
       {children}
     </div>

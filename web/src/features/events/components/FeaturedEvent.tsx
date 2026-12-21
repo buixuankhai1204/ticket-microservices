@@ -1,45 +1,32 @@
 import { Link } from 'react-router';
 import { formatCardTime } from '@/shared/lib/dates';
 import { buttonClass } from '@/shared/ui/Button';
-import type { TicketEvent } from '../api/events';
-import { isBookable } from '../model/ended';
-import { EventStatusBadge } from './EventStatusBadge';
 import { PosterArt } from '@/shared/ui/PosterArt';
+import type { TicketEvent } from '../api/events';
 
 export function FeaturedEvent({ event }: { event: TicketEvent }) {
-  const bookable = isBookable(event);
-
   return (
-    <section
-      aria-labelledby="featured-heading"
-      className="relative isolate flex min-h-64 flex-col justify-end overflow-hidden rounded-2xl text-white sm:min-h-80"
-    >
+    <div className="relative isolate flex min-h-72 flex-col justify-end overflow-hidden rounded-panel text-chrome-ink sm:min-h-96">
       <PosterArt seed={event.id} className="absolute inset-0 -z-20" />
-      <div className="absolute inset-0 -z-10 bg-linear-to-t from-black/80 to-transparent" />
-      <div className="flex flex-col items-start gap-2 p-5 sm:p-8">
-        <p className="text-xs font-semibold tracking-widest uppercase">
+      <div className="absolute inset-0 -z-10 bg-linear-to-t from-chrome/90 via-chrome/65 to-chrome/55" />
+      <div className="flex flex-col items-start gap-2 p-5 pb-14 sm:p-8 sm:pb-14">
+        <p className="text-caption font-semibold tracking-widest uppercase">
           Next up
         </p>
-        {!bookable && <EventStatusBadge event={event} />}
-        <h2
-          id="featured-heading"
-          className="text-2xl font-extrabold break-words sm:text-4xl"
-        >
+        <h2 className="text-heading font-extrabold break-words sm:text-display">
           {event.name}
         </h2>
-        <p className="text-sm break-words">
+        <p className="text-small break-words">
           {formatCardTime(event.starts_at)} · {event.venue}
         </p>
         <Link
-          to={`/events/${event.id}`}
-          aria-label={
-            bookable ? `Find tickets for ${event.name}` : `View ${event.name}`
-          }
+          to={`/events/${encodeURIComponent(event.id)}`}
+          aria-label={`Book now: ${event.name}`}
           className={buttonClass('inverse', 'mt-2')}
         >
-          {bookable ? 'Find tickets' : 'View event'}
+          Book now
         </Link>
       </div>
-    </section>
+    </div>
   );
 }

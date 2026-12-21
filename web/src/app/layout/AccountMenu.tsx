@@ -22,7 +22,7 @@ export function AccountMenu() {
         >
           Sign in
         </Link>
-        <Link to={registerPath(destination)} className={buttonClass('inverse')}>
+        <Link to={registerPath(destination)} className={buttonClass('primary')}>
           Register
         </Link>
       </div>
@@ -33,7 +33,7 @@ export function AccountMenu() {
     <div className="flex flex-wrap items-center gap-3">
       <Link
         to="/profile"
-        className="text-sm break-all underline focus-visible:outline-2 focus-visible:outline-white"
+        className="text-small break-all underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-chrome-ink"
       >
         {session.email}
       </Link>

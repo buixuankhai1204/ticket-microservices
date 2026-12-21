@@ -34,10 +34,10 @@ export function ProfilePage() {
           <li key={shortcut.to}>
             <Link
               to={shortcut.to}
-              className="flex h-full flex-col gap-1 rounded-xl border border-slate-200 bg-white p-4 hover:border-brand-700 focus-visible:outline-2 focus-visible:outline-brand-700"
+              className="flex h-full flex-col gap-1 rounded-card border border-line bg-surface p-4 hover:border-primary focus-visible:outline-2 focus-visible:outline-focus"
             >
               <span className="font-semibold">{shortcut.title}</span>
-              <span className="text-sm text-slate-600">{shortcut.text}</span>
+              <span className="text-small text-ink-muted">{shortcut.text}</span>
             </Link>
           </li>
         ))}

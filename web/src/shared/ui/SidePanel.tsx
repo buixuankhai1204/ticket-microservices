@@ -23,14 +23,14 @@ export function SidePanel({ open, title, onClose, children }: SidePanelProps) {
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-slate-900/50" />
+        <Dialog.Overlay className="fixed inset-0 bg-scrim" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed inset-y-0 right-0 flex w-[min(28rem,100vw)] flex-col gap-4 overflow-y-auto bg-white p-5 shadow-xl"
+          className="fixed inset-y-0 right-0 flex w-[min(28rem,100vw)] flex-col gap-4 overflow-y-auto bg-surface p-5 shadow-overlay"
           {...returnFocus}
         >
           <div className="flex items-start justify-between gap-3">
-            <Dialog.Title className="min-w-0 text-lg font-semibold break-words">
+            <Dialog.Title className="min-w-0 text-title font-semibold break-words">
               {title}
             </Dialog.Title>
             <Dialog.Close asChild>

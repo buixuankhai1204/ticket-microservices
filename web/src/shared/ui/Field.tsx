@@ -23,7 +23,7 @@ export function Field({ label, hint, error, children }: FieldProps) {
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium">
+      <label htmlFor={id} className="text-small font-medium">
         {label}
       </label>
       {children({
@@ -32,12 +32,12 @@ export function Field({ label, hint, error, children }: FieldProps) {
         'aria-describedby': describedBy || undefined,
       })}
       {hint && (
-        <p id={hintId} className="text-sm text-slate-600">
+        <p id={hintId} className="text-small text-ink-muted">
           {hint}
         </p>
       )}
       {error && (
-        <p id={errorId} className="text-sm text-red-700">
+        <p id={errorId} className="text-small text-danger">
           {error}
         </p>
       )}

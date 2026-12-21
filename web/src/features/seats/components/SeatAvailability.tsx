@@ -11,15 +11,15 @@ export function SeatAvailability({ eventId }: { eventId: string }) {
   const { available, total, fromMinor } = summarise(data);
 
   return (
-    <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-xl border border-slate-200 bg-white px-4 py-3">
+    <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-card border border-line bg-surface px-4 py-3">
       {fromMinor === undefined ? (
         <strong>Sold out</strong>
       ) : (
         <>
-          <strong className="text-lg">
+          <strong className="text-title">
             Seat prices from {formatMoney(fromMinor, SEAT_CURRENCY)}
           </strong>
-          <span className="text-sm text-slate-600">
+          <span className="text-small text-ink-muted">
             {available.toLocaleString()} of {total.toLocaleString()} seats
             available
           </span>

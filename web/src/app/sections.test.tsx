@@ -68,7 +68,7 @@ describe('a venue too large for one map', () => {
         HttpResponse.json(testBooking()),
       ),
     );
-    const { client } = renderApp('/events/event-1');
+    const { client } = renderApp('/events/event-1/book');
     const user = userEvent.setup();
     const seat = (name: string) =>
       screen.findByRole('button', { name: new RegExp(`^${name},`) });
@@ -96,7 +96,7 @@ describe('a venue too large for one map', () => {
       'Stand2, row 1, seat 1.',
     );
 
-    await user.click(screen.getByRole('button', { name: 'Book 2 seats' }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByText('Reserving your seats…');
     expect(booked).toEqual([
       { event_id: 'event-1', seat_ids: ['Stand10 1 2', 'Stand10 1 1'] },

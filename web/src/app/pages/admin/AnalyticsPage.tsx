@@ -78,14 +78,14 @@ export function AnalyticsPage() {
       <PageHeading title="Analytics" />
 
       <section aria-label="Event bookings" className="flex flex-col gap-3">
-        <h2 className="text-xl font-semibold">Event bookings</h2>
+        <h2 className="text-title font-semibold">Event bookings</h2>
         <EventPicker value={eventId} onChange={(id) => show('event', id)}>
           <EventStats eventId={eventId} />
         </EventPicker>
       </section>
 
       <section aria-label="User registration" className="flex flex-col gap-3">
-        <h2 className="text-xl font-semibold">User registration</h2>
+        <h2 className="text-title font-semibold">User registration</h2>
         <UserLookup
           key={userId}
           userId={userId}

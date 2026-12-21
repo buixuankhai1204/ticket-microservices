@@ -6,7 +6,7 @@ import { renderApp } from './testing/renderApp';
 
 describe('routes', () => {
   it.each([
-    ['/bookings', 'My bookings'],
+    ['/bookings', 'My tickets'],
     ['/nowhere', 'Page not found'],
   ])('renders %s inside the shell', async (path, heading) => {
     sessionStore.signIn(testToken());

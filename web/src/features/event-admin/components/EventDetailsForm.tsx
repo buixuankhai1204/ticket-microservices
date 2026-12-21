@@ -127,7 +127,7 @@ export function EventDetailsForm({
       onSubmit={(submitted) => void handleSubmit(ask)(submitted)}
     >
       {locked && (
-        <p className="text-sm">
+        <p className="text-small">
           The details of a cancelled or ended event cannot be changed.
         </p>
       )}

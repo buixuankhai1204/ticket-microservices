@@ -13,7 +13,7 @@ export function ErrorState({ error, message, onRetry }: ErrorStateProps) {
   return (
     <div
       role="alert"
-      className="flex flex-col items-start gap-2 rounded-md border border-red-700 bg-red-50 px-4 py-3 text-sm text-red-900"
+      className="flex flex-col items-start gap-2 rounded-control border border-danger bg-danger-soft px-4 py-3 text-small text-danger-ink"
     >
       <p className="font-medium">{message ?? describeError(error)}</p>
       {requestId && (

@@ -48,13 +48,13 @@ function SeatSectionGrid({
   };
 
   return (
-    <div className="min-w-0 rounded-lg border border-slate-200 bg-white p-3">
+    <div className="min-w-0 rounded-card border border-line bg-surface p-3">
       <h3 className="font-semibold break-words">{section.name}</h3>
       <div className="overflow-x-auto py-1">
         <table
           role="grid"
           aria-label={`Seats in ${section.name}`}
-          className="border-separate border-spacing-1 text-xs"
+          className="border-separate border-spacing-1 text-caption"
           onKeyDown={onKeyDown}
         >
           <thead>
@@ -149,7 +149,7 @@ const SeatButton = memo(function SeatButton({
       }}
       onFocus={() => onFocusAt({ row, column })}
       className={cn(
-        'size-(--seat,2.25rem) rounded border focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slate-900',
+        'size-(--seat,2.25rem) rounded-control border focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus',
         look.className,
         overLimit && !selected && 'opacity-30',
       )}

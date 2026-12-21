@@ -30,7 +30,7 @@ function PriceSummary({ booking }: { booking: Booking }) {
   const applied = discount?.status === 'applied' ? discount : null;
 
   return (
-    <dl className="grid max-w-sm grid-cols-[1fr_max-content] gap-x-6 gap-y-1 text-sm">
+    <dl className="grid max-w-sm grid-cols-[1fr_max-content] gap-x-6 gap-y-1 text-small">
       <dt>Seats</dt>
       <dd className="text-right tabular-nums">{money(subtotal)}</dd>
       {applied && (
@@ -129,7 +129,7 @@ function StarControls({ booking }: { booking: Booking }) {
       ) : (
         <>
           {membership.isPending && (
-            <p className="text-sm">Loading your stars…</p>
+            <p className="text-small">Loading your stars…</p>
           )}
           {!membership.data && membership.error && (
             <ErrorState
@@ -138,7 +138,7 @@ function StarControls({ booking }: { booking: Booking }) {
             />
           )}
           {membership.data && choices.length === 0 && (
-            <p className="text-sm text-slate-700">
+            <p className="text-small text-ink-muted">
               You need at least {membership.data.redeem_step.stars} stars to
               take a discount. You have {Math.max(membership.data.balance, 0)}.
             </p>
@@ -188,7 +188,7 @@ export function StarDiscount({ booking }: { booking: Booking }) {
       aria-labelledby="price-heading"
       className="flex max-w-2xl flex-col gap-3"
     >
-      <h2 id="price-heading" className="text-xl font-semibold">
+      <h2 id="price-heading" className="text-title font-semibold">
         Price and stars
       </h2>
       <PriceSummary booking={booking} />

@@ -11,11 +11,13 @@ import { LoadingState } from '@/shared/ui/Skeleton';
 interface BookingAddOnsProps {
   booking: Booking;
   onUnknownOutcome: () => void;
+  readOnly?: boolean;
 }
 
 export function BookingAddOns({
   booking,
   onUnknownOutcome,
+  readOnly = false,
 }: BookingAddOnsProps) {
   const cancelled = booking.status === 'cancelled';
   const orderable =
@@ -36,8 +38,8 @@ export function BookingAddOns({
 
   return (
     <section aria-labelledby="addons-heading" className="flex flex-col gap-3">
-      <h2 id="addons-heading" className="text-xl font-semibold">
-        {placed || cancelled
+      <h2 id="addons-heading" className="text-title font-semibold">
+        {placed || cancelled || readOnly
           ? 'Your food and drinks'
           : 'Add food, drinks and more'}
       </h2>
@@ -54,7 +56,12 @@ export function BookingAddOns({
         ))}
       {refusal && placed && <Notice tone="warning">{refusal}</Notice>}
       {shown && <BookingOrder key={shown.id} order={shown} />}
-      {orderable && data && !placed && (
+      {readOnly && data && !shown && (
+        <p className="text-small text-ink-muted">
+          No food and drinks added to this booking.
+        </p>
+      )}
+      {orderable && data && !placed && !readOnly && (
         <OrderComposer
           bookingId={booking.id}
           eventId={booking.event_id}

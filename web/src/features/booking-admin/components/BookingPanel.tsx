@@ -65,7 +65,7 @@ function describeDiscount(discount: AdminBooking['discount']): string {
 
 function Summary({ booking }: { booking: AdminBooking }) {
   return (
-    <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm break-words">
+    <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-small break-words">
       <dt className="font-semibold">Customer</dt>
       <dd>
         <CustomerEmail userId={booking.user_id} />
@@ -84,7 +84,7 @@ function Summary({ booking }: { booking: AdminBooking }) {
       <dt className="font-semibold">Seats</dt>
       <dd>
         {booking.seat_ids.length}
-        <ul className="break-all text-slate-600">
+        <ul className="break-all text-ink-muted">
           {booking.seat_ids.map((seatId) => (
             <li key={seatId}>{seatId}</li>
           ))}
@@ -108,11 +108,11 @@ function Timeline({ booking }: { booking: AdminBooking }) {
         {bookingTimeline(booking).map(({ label, at, details }) => (
           <li
             key={label}
-            className="border-l-2 border-slate-300 py-1 pl-4 text-sm"
+            className="border-l-2 border-line-strong py-1 pl-4 text-small"
           >
             <p className="font-semibold">{label}</p>
             {at && (
-              <p className="text-slate-600">
+              <p className="text-ink-muted">
                 <time dateTime={at}>{formatEventTime(at)}</time>
               </p>
             )}
@@ -197,7 +197,7 @@ function BookingDetails({ bookingId }: { bookingId: string }) {
         />
       )}
       <div className="flex flex-col items-start gap-1">
-        <code className="text-sm break-all">{data.id}</code>
+        <code className="text-small break-all">{data.id}</code>
         <Badge tone={BOOKING_STATUS_TONES[data.status]}>
           {BOOKING_STATUS_LABELS[data.status]}
         </Badge>
