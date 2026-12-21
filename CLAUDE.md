@@ -386,6 +386,10 @@ the affected skill(s)/agent(s), nothing else.
    task's domain reviewers; a fix loop capped at three rounds; squash-merge into `epic/<id>`;
    integration checks; then the epic PR to `main`, merged on green when the epic's
    `merge_policy` is `auto`. Anything stuck is labelled `needs-human` and reported.
+Every task in `tasks.md` carries an **Evidence** line (API calls with status, screenshot names). The
+implementer captures it, the verifier reruns it, and both task and epic PRs show it
+(`.claude/skills/epic-run/evidence.md`); a task without its evidence does not merge.
+
 4. `/epic-status [id]` shows where things stand; running `/epic-run <id>` again resumes.
 
 Approved requirements and diagrams do not change without a new approval. Sequence diagrams are

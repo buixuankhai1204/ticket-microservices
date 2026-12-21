@@ -110,6 +110,7 @@ Spec: docs/epics/<id>/epic.md, design.md, tasks.md — read the T<k> section, th
 and the diagram steps it cites.
 Skill: <Skill column>
 Verify: <Verify list>
+Evidence: <Evidence line> — follow .claude/skills/epic-run/evidence.md
 Env: <id>-t<k>    services: <Environment line, or none>
 Return the JSON status block your instructions define.
 ```
@@ -125,9 +126,21 @@ removes those whose branch is gone from origin.
 Label the task issue `status: in-progress`. Keep each implementer's agent id: fix rounds go back
 to the same agent with SendMessage.
 
-Choose the model per task: pass `model: "haiku"` for a task whose Size is S and Kind is `web` or
-`docs`; every other task keeps the default. A fix round that fails twice on Haiku goes to the
-default model.
+Choose the implementer's `model` and `effort` by tier, taking the first row that fits. These two
+Agent arguments are what this skill asks for; give no others to any agent unless a row says so.
+
+| Tier | The task | model | effort |
+|---|---|---|---|
+| hard | Kind `saga-step`, `consumer` or `job`; Reviewers include `concurrency-reviewer`; money, seats or stock; or Size L outside `web` | `opus` | `high` |
+| easy | Size S and Kind `web`, `docs` or `infra` | `sonnet` | `low` |
+| medium | everything else | `sonnet` | `medium` |
+
+Never use `haiku` to implement: in epic 425 it took twice the turns and cost about as much per task.
+A fix loop still open after round 2 goes up one tier: start a new implementer, "resume from branch",
+with the open findings (SendMessage cannot change a model).
+
+Roles other than the implementer keep the model in their definition, except: in a hard task, pass
+`model: "sonnet"` to `security-reviewer` and `concurrency-reviewer`.
 
 When you have merged six or more PRs in this session, start no new task: let the running ones
 finish, merge what is ready, then tell the user once to continue in a fresh session with
@@ -157,7 +170,7 @@ Start these in parallel. Each prompt gives: the review worktree's absolute path,
 `origin/epic/<id>`, the PR number, the task id, the requirement and diagram-step numbers it cites, and `Report file: <scratch>/reports/<pr>/<agent>.json`.
 
 - `verifier` (scope: task) — always
-- `code-reviewer` — always
+- `code-reviewer` — always. From round 2 give it `Previous head: <sha>` and its last report's path
 - `diagram-conformance-reviewer` (mode: task, steps: the cited ones) — when steps are cited and the
   diff changes a route, event, transaction, consumer or job (not for a web-only or test-only diff:
   the diagram checker in CI covers those arrows)
@@ -198,7 +211,7 @@ python3 scripts/merge-task.py <n> --issue <t> --reports <scratch>/reports/<pr> \
 git worktree remove --force <the task implementer's worktree>   # git worktree list; only when clean
 ```
 
-It refuses, and says why, when anything is open. Use `--merge-commit` for a PR that merges `main`
+It refuses, and says why, when anything is open or the task's evidence is missing. Use `--merge-commit` for a PR that merges `main`
 into the epic branch, and `--dry-run` to see the Review table first.
 
 Then start whatever became ready (§3). Later branches catch up by merging `origin/epic/<id>`,
@@ -242,6 +255,9 @@ When every task is merged (`status: integrating` in epic.md, committed and pushe
 ## 9. Finish
 
 1. Set `status: done` in epic.md, commit `docs(epic): done`, push.
+   Then build the evidence table at the pushed head:
+   `python3 scripts/evidence.py table --epic <id> --ref "$(git rev-parse HEAD)" --repo <owner>/<repo>`,
+   after `python3 scripts/evidence.py check --epic <id>` passes. It is the PR's Evidence section.
 2. Rewrite the epic PR description from `.claude/skills/pr-writeup/templates/epic-pr.md`, final
    stage: requirements with status and evidence, every D<n> with
    `python3 scripts/check-diagrams.py --mode conform docs/epics/<id>/design.md --format md`, the

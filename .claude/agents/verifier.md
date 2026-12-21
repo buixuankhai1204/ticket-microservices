@@ -31,6 +31,12 @@ main checkout path, and maybe an environment (`Env: <env id> services: <list>`).
 
 4. Every command in the Verify list. For scope `epic`, also `scripts/run-tests.sh component <service>`
    for each touched service when `docker info` succeeds.
+   When the prompt has an Evidence line, repeat it on your clean environment, writing outside the
+   checkout: `python3 scripts/evidence.py run <evidence folder>/scenario.json --out <scratch>/T<k>`
+   for API calls, and the web flow with `E2E_EVIDENCE_DIR=<scratch>/T<k>` for screenshots. Then
+   `python3 scripts/evidence.py check --epic <id> --task T<k>` on the committed files. A scenario
+   step that only passes on the implementer's data is a `fail`. Scope `epic` reruns every
+   `evidence/*/scenario.json` on the epic's environment, so a later task cannot break an earlier one.
 5. Diagrams: `python3 scripts/check-diagrams.py` (all docs) and, for scope `epic`,
    `python3 scripts/check-diagrams.py --mode conform docs/epics/<id>/design.md`.
 6. `git status --porcelain`: anything a check rewrote (pact files, formatting) is reported.

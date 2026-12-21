@@ -8,7 +8,7 @@ skills:
   - ticket-env
   - sequence-diagrams
   - pr-writeup
-effort: high
+effort: medium
 color: green
 ---
 
@@ -63,6 +63,13 @@ environment (`Env: <env id> services: <list | none>`).
 - If the task clearly needs more than one PR (about 400 changed lines, generated and lock files
   excluded), return `NEEDS_SPLIT` with a proposed split before writing it all.
 
+## Evidence
+
+An epic task whose prompt has an Evidence line also proves it end to end, by
+`.claude/skills/epic-run/evidence.md`: run it in your environment, look at each screenshot yourself
+(Read the image), commit the files and fill the PR's Evidence section. A call that fails is a bug to
+fix, not evidence to drop. If Docker is down or `up` is refused, return `BLOCKED`.
+
 ## Docker test tiers
 
 Run `scripts/test-infra.sh up` once and `eval "$(scripts/test-infra.sh env)"` in the same shell
@@ -113,6 +120,16 @@ another environment or the default `docker compose` stack.
 A Docker tier with Docker down is "skipped", never
 "passed". `cargo test` in user-service rewrites `services/user-service/pacts/*.json`: restore them
 with `git checkout -- services/user-service/pacts` unless the task is about that contract.
+
+## Before you push: what reviews keep finding
+
+Check your own diff for each; every miss costs a full round.
+
+- Every loading, error, unavailable, empty and stale state you added has a test.
+- Each new test fails when the line it guards is removed. Try it for the ones guarding a condition.
+- Nothing you replaced is left behind: old component, class, export or route.
+- Web: design tokens only, focus moves somewhere sensible, the layout works at 375 px.
+- Every sentence of the PR description and every diagram arrow is true of the final diff.
 
 ## Commit, push, open the PR
 

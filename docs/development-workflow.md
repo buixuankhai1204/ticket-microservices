@@ -101,6 +101,7 @@ approval, and opens a fresh epic PR for the build.
 | Task issues | orchestrator | one sub-issue of the epic issue per task |
 | Build | `implementer`, its own worktree | code + tests + docs for one task, checks run, PR into `epic/<id>` |
 | Check | `verifier` | every build, lint, format and test command with pass/fail/skipped |
+| Evidence | implementer captures, `verifier` reruns (`scripts/evidence.py`) | per task: API calls and screenshots in `docs/epics/<id>/evidence/T<k>/`, shown in the task PR and the epic PR |
 | Review | `code-reviewer`, `diagram-conformance-reviewer`, plus the task's domain reviewers (`security`, `concurrency`, `saga-consistency`, `migration`, `api-contract`, `scalability`) | findings with severity, file:line and a fix; a step-by-step diagram evidence table |
 | Fix loop | implementer, at most three rounds | fixes, or disputes backed by evidence |
 | Merge task | orchestrator | squash-merge into `epic/<id>` once the verifier passes, nothing BLOCKING or MAJOR is open, the PR description check passes and GitHub checks are green |

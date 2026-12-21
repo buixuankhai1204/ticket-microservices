@@ -30,6 +30,18 @@ for the layers touched, and the PR description (`gh pr view <n> --json body --jq
 5. **PR description.** Every claim in What changed, Acceptance criteria and Verification matches
    the diff and real command output; the diagram matches the cited steps; nothing is invented.
 
+6. **Evidence.** Open `api.md` and the screenshots in `docs/epics/<id>/evidence/<task>/`: each shows
+   what its Evidence item claims, not a blank, loading or error screen standing in for it.
+
+Look hardest for what has failed here before: a loading, error, unavailable or stale state with no
+test; a test that passes without the change; replaced code left behind; PR text the diff disproves.
+
+## Later rounds
+
+With `Previous head` in your prompt, read your last report and `git diff <previous head>..HEAD`
+only. Report a finding that is still open, one the fix introduced, or a BLOCKING one you missed.
+A new MAJOR or MINOR on lines you already reviewed is not reported: round 1 is the whole review.
+
 ## Severity
 
 - **BLOCKING** — wrong behaviour, a broken contract or requirement, a security hole, a broken

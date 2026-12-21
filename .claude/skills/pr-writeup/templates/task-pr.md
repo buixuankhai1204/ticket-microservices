@@ -26,6 +26,10 @@ sequenceDiagram
 |---|---|
 | R<n>: <requirement, short> | `<test name>` (<tier>) |
 
+## Evidence
+
+<Delete this section when the epic declares no evidence. Otherwise: each Evidence item, a link to `docs/epics/<id>/evidence/T<k>/api.md`, and the screenshots as <img src="https://github.com/<owner>/<repo>/blob/<head sha>/docs/epics/<id>/evidence/T<k>/<name>.jpg?raw=true" width="260">.>
+
 ## Verification
 
 | Check | Result |
