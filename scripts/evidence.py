@@ -174,6 +174,8 @@ def declared(section):
     match = re.search(r"(?ms)^- \*\*Evidence:\*\*(.*?)(?=^- \*\*|\Z)", section)
     if not match:
         return None
+    if re.match(r"\s*(`none`|none(?=[\s(.,;]|$))", match.group(1)):
+        return []
     return re.findall(r"`([^`]+)`", match.group(1))
 
 
