@@ -27,6 +27,12 @@ class EvidenceTest(unittest.TestCase):
         items = evidence.declared(evidence.sections(TASKS)["T1"])
         self.assertEqual(items, ["POST /api/v1/bookings 201", "GET /api/v1/bookings/{id}", "seat-step"])
 
+    def test_none_declares_nothing_with_or_without_backticks(self):
+        for line in ("`none` (a migration)", "none (a migration)", "`none` (only adds the `seats` table)"):
+            section = f"- **Evidence:** {line}\n- **Verify:** none\n"
+            self.assertEqual(evidence.declared(section), [], line)
+        self.assertEqual(evidence.declared("- **Evidence:** `none-found`\n"), ["none-found"])
+
     def test_a_wrong_status_or_a_missing_screenshot_is_reported(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
