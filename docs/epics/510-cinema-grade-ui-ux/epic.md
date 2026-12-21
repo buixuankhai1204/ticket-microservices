@@ -6,8 +6,8 @@ status: running
 merge_policy: auto
 services: [web]
 approved_by: buixuankhai1204
-approved_at: 2026-12-15T06:47:22Z
-approved_spec_sha: 3608e22687fe0b7f8f45809c92f7ab6604150d39
+approved_at: 2026-12-21T05:17:48Z
+approved_spec_sha: 46fd2bb9e2b29940e0865035c32b8cd9842beb9a
 ---
 
 # Cinema-grade UI/UX for the client site and the admin console
