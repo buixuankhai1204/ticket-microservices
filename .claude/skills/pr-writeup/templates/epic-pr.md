@@ -35,6 +35,10 @@ flowchart LR
 
 <Spec stage only:> Comment on this PR (line comments on the docs work best), then run `/epic <id>` in Claude Code to revise. When the spec is right, run `/epic-run <id>`: that command is the approval, and agents take it from there to the merge. Please do not merge this PR yourself: it carries the build and the agents merge it at the end. <Final stage: delete this section.>
 
+## Evidence
+
+<Final stage: the output of `python3 scripts/evidence.py table --epic <id> --ref <sha> --repo <owner>/<repo>`. Spec stage: delete; the tasks' Evidence lines are the plan.>
+
 ## Verification
 
 | Scope | Check | Result |
