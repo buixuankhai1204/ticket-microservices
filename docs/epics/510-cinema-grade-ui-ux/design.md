@@ -37,7 +37,7 @@ sequenceDiagram
     participant ES as event-service
 
     V->>W: Open the home page
-    loop while has_more and fewer than 500 events are read
+    loop while pagination.total has more pages and fewer than 500 events are read
         W->>ES: GET /api/v1/events?limit=100&offset=0&upcoming=true
         ES-->>W: 200 {data: events, pagination}
     end
@@ -72,12 +72,15 @@ sequenceDiagram
         W->>BS: GET /api/v1/bookings/{id}
         BS-->>W: 200 {status, hold_seconds_remaining}
     end
+    Note over W,BS: after 3 minutes still pending the page stops following and offers Check again
+    Note over W,BS: while held the same read repeats every 5 to 30 s until the hold expires, and every 1.5 s while a discount is pending
     Note over W: held: the countdown from hold_seconds_remaining stays in view on every later step
     V->>W: Food and drinks step
     W->>PS: GET /api/v1/products/events/{eventID}/menu
     PS-->>W: 200 menu with stock
+    Note over W,PS: the step also reads GET /api/v1/product-orders?booking_id={id}, and after a booking with a placed order is cancelled it repeats that read every 3 s for up to 60 s until the order is released
     V->>W: Add items, press Continue (or Skip)
-    W->>PS: POST /api/v1/product-orders {booking_id, lines}
+    W->>PS: POST /api/v1/product-orders {booking_id, items: [{product_id, quantity}]}
     PS-->>W: 201 order
     V->>W: Review step, press Confirm
     W->>BS: POST /api/v1/bookings/{id}/confirm
@@ -122,6 +125,7 @@ sequenceDiagram
     W->>BS: GET /api/v1/bookings?limit=20&offset=0
     BS-->>W: 200 {data: bookings}
     W->>W: a pending or held booking for this event created since the request began exists: open it, none: offer Retry (R32)
+    Note over W,BS: when the first list read finds none, it is read once more after 2 s before Retry is offered
     V->>W: Press Continue with an eleventh seat for the event
     W->>BS: POST /api/v1/bookings {event_id, seat_ids}
     BS-->>W: 409 {error}
@@ -151,6 +155,7 @@ sequenceDiagram
         ES-->>W: 200 event
     end
     W->>W: group upcoming first as stubs, past and cancelled muted below, within the loaded page only
+    Note over W,BS: while a listed booking is pending or held the list is read again every 5 s
     V->>W: Open a ticket
     W->>BS: GET /api/v1/bookings/{id}
     BS-->>W: 200 booking
@@ -170,6 +175,7 @@ sequenceDiagram
     A->>W: Open /admin
     W->>ES: GET /api/v1/admin/events?limit=100&offset=0
     ES-->>W: 200 {data: events with seat counts, pagination}
+    Note over W,ES: a 403 on this events read shows the no-access state for the whole dashboard, since every card depends on it
     W->>W: events on sale, seats sold and sell-through from the seat counts, needs-attention list, top events, a notice when total exceeds 100
     loop the five events with the most seats sold
         W->>BS: GET /api/v1/admin/bookings/summary?event_id={eventID}
@@ -218,7 +224,8 @@ sequenceDiagram
     A->>W: Basics, then Schedule, then Seating, validated on each Next
     A->>W: Review, press Save as draft
     W->>ES: POST /api/v1/events {name, description, venue, starts_at, ends_at, layout, status: draft}
-    ES-->>W: 201 {id, status: draft}
+    ES-->>W: 201 {event: {id, name}, seat_count}
+    Note over W,ES: if the save times out the form says the outcome is unknown, refreshes the events list and leaves Save enabled, so the admin checks the list before saving again
     W->>W: open /admin/events/{id} with a Publish action
     A->>W: Publish, confirmed in a dialog
     W->>ES: POST /api/v1/admin/events/{eventID}/publish
@@ -241,7 +248,7 @@ sequenceDiagram
     V->>W: Reload /bookings/{id}
     W->>BS: GET /api/v1/bookings/{id}
     BS-->>W: 200 {status, hold_seconds_remaining}
-    W->>W: pending shows waiting, held shows Food and drinks, confirmed shows Ticket, the discount, add-on and cancel controls stay on Review
+    W->>W: pending shows waiting, held shows Food and drinks, confirmed shows Ticket, the discount, add-on and cancel controls are on Review, and on pending and confirmed bookings the page shows discount and cancel, with add-ons once it is no longer pending
     V->>W: Press Change seats on a held booking
     W->>BS: POST /api/v1/bookings/{id}/cancel
     alt cancelled
@@ -249,6 +256,7 @@ sequenceDiagram
         W->>W: open /events/{id}/book with the previous seats selected
     else the cancel fails
         BS-->>W: 500
+        Note over W,BS: the same applies to any non-2xx answer
         W->>W: stay put, show the error, the hold keeps running
     end
 ```
@@ -299,8 +307,11 @@ None.
 | Change seats fails | non-2xx on cancel | stay, show the error | D8 |
 | Hold expires | countdown at 0 or `409` on confirm | disable Confirm, Start again | D3 |
 | Item out of stock | `409` on the order | name the item, keep the cart | D3 |
-| A dashboard read is refused or fails | `403` or network error | that card shows no-access or retry, others render | D5 |
+| A dashboard summary read is refused or fails | `403` or network error | that card shows no-access or retry, others render | D5 |
+| The dashboard events read is refused | `403` | the whole dashboard shows no-access | D5 |
+| The dashboard events read fails | network error | the event cards show retry | D5 |
 | Wizard save rejected | `400` | back to the step with the field error | D7 |
+| Wizard save times out | no answer | say the outcome is unknown, refresh the events list, Save stays enabled | D7 |
 
 ## Security
 
