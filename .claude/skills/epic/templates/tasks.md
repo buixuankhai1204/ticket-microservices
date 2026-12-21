@@ -28,6 +28,7 @@ flowchart LR
 - **Done when:**
   - [ ] <observable criterion>
 - **Verify:** `scripts/run-tests.sh unit <service>`
+- **Evidence:** `none` (a migration shows no behaviour)
 - **Environment:** none
 - **Out of scope:** <what a reader might expect here but belongs elsewhere>
 
@@ -41,6 +42,7 @@ flowchart LR
 - **Done when:**
   - [ ]
 - **Verify:**
+- **Evidence:** `POST /api/v1/<route> 201`, `POST /api/v1/<route> 409`, `<screenshot-name>`
 - **Environment:** services: <user, event, booking, product, analytics, web> | none
 - **Out of scope:**
 

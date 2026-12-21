@@ -91,6 +91,13 @@ Copy `${CLAUDE_SKILL_DIR}/templates/tasks.md`. Sizing rules:
   covered by some task. `Skill` names an existing skill (`/new-go-api-endpoint`,
   `/new-rust-api-endpoint`, `/new-migration`, `/add-caching`, …) or `none`. `Verify` lists real
   commands (`scripts/run-tests.sh <tier> <service>`, `npm run …`).
+- `Evidence` names what a reviewer will see, in backticks (`.claude/skills/epic-run/evidence.md`):
+  every route the task adds or changes as `METHOD /route status`, once for success and once per drawn
+  failure; a screenshot name for every screen state a web task adds or changes; `none` with a reason
+  only for a task with no behaviour to show at run time. A task with evidence needs an `Environment`
+  (web screenshots and API calls need `web` or the services behind the routes). A consumer or job is
+  shown by the API call that reads its effect.
+- `Tier` follows from the task and picks the implementer's model (`/epic-run` §3), so size honestly.
 - `Environment` lists the services a task's runtime checks need (e2e tier, a saga across
   services, a curl through Kong, the web Playwright flow), or `none` when its Verify list is unit,
   contract, integration or component only. Name the fewest: `scripts/ticket-env.json` adds flow

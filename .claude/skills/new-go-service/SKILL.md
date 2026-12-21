@@ -10,6 +10,8 @@ allowed-tools: Read, Write, Edit, Bash, Glob, Grep
 ## Context
 - Gateway routing source of truth: @kong/kong.yml
 - Project conventions: @CLAUDE.md
+- Give the new service its own `services/<name>/CLAUDE.md` (what it does, in one paragraph) and a row
+  in the root `CLAUDE.md` status table.
 - Existing Go services to mirror: !`ls -d services/*/go.mod 2>/dev/null | xargs -n1 dirname 2>/dev/null || echo "(none yet)"`
 
 ## Arguments
