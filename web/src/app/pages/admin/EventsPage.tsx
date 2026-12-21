@@ -36,7 +36,7 @@ export function EventsPage() {
           Create event
         </Link>
       </PageHeading>
-      <p className="text-sm text-slate-600">
+      <p className="text-small text-ink-muted">
         Events in every status, newest first, with the tickets sold.
       </p>
       <EventsTable

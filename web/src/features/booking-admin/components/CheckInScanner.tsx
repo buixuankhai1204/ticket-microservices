@@ -62,7 +62,7 @@ export function CheckInScanner({ eventId }: { eventId: string }) {
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
-            className="min-h-12 text-base"
+            className="min-h-12 text-body"
           />
         </div>
         <Button type="submit" className="min-h-12">
@@ -78,7 +78,7 @@ export function CheckInScanner({ eventId }: { eventId: string }) {
       )}
       <div aria-live="polite" className="flex flex-col gap-3">
         {summary.data && (
-          <p className="text-lg font-semibold tabular-nums">
+          <p className="text-title font-semibold tabular-nums">
             Checked in {summary.data.checked_in_seats} of{' '}
             {summary.data.confirmed_seats} seats
           </p>

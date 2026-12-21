@@ -37,7 +37,7 @@ export function OrderDetails({ orderId, renderEventName }: OrderDetailsProps) {
       {order.status === 'cancelled' && (
         <Notice>{describeCancelReason(order.cancel_reason)}</Notice>
       )}
-      <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
+      <dl className="grid gap-x-6 gap-y-1 text-small sm:grid-cols-[max-content_1fr]">
         <dt className="font-semibold">Event</dt>
         <dd>{renderEventName(order.ticketed_event_id)}</dd>
         <dt className="font-semibold">Status</dt>
@@ -49,7 +49,7 @@ export function OrderDetails({ orderId, renderEventName }: OrderDetailsProps) {
         <dt className="font-semibold">Booking</dt>
         <dd>
           <Link to={`/bookings/${order.booking_id}`} className="underline">
-            View booking
+            View ticket
           </Link>
         </dd>
       </dl>

@@ -8,12 +8,12 @@ import { OrderBadge } from './OrderBadge';
 
 export function BookingOrder({ order }: { order: Order }) {
   return (
-    <div className="flex max-w-2xl flex-col items-start gap-3 rounded-xl border border-slate-200 bg-white p-4">
+    <div className="flex max-w-2xl flex-col items-start gap-3 rounded-card border border-line bg-surface p-4">
       <OrderBadge status={order.status} />
       {order.status === 'cancelled' && (
         <Notice>{describeCancelReason(order.cancel_reason)}</Notice>
       )}
-      <ul aria-label="Ordered items" className="w-full text-sm">
+      <ul aria-label="Ordered items" className="w-full text-small">
         {order.items.map((item) => (
           <li key={item.product_id} className="flex justify-between gap-4 py-1">
             <span className="min-w-0 break-words">
@@ -26,7 +26,7 @@ export function BookingOrder({ order }: { order: Order }) {
       <p className="font-semibold">
         Food and drinks total: {formatMoney(order.total_minor, order.currency)}
       </p>
-      <Link to={`/orders/${order.id}`} className="text-sm underline">
+      <Link to={`/orders/${order.id}`} className="text-small underline">
         View order
       </Link>
       <CancelOrder order={order} />

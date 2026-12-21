@@ -16,10 +16,10 @@ export function EventStats({ eventId }: { eventId: string }) {
           ).map(([label, value]) => (
             <div
               key={label}
-              className="flex flex-col-reverse rounded-lg border border-slate-200 bg-white p-4"
+              className="flex flex-col-reverse rounded-card border border-line bg-surface p-4"
             >
-              <dt className="text-sm text-slate-600">{label}</dt>
-              <dd className="text-3xl font-semibold">
+              <dt className="text-small text-ink-muted">{label}</dt>
+              <dd className="text-stat font-semibold">
                 {value.toLocaleString()}
               </dd>
             </div>

@@ -48,7 +48,7 @@ export function BookingStatus({
   }
   return (
     <Notice>
-      <span className="mr-2 inline-block size-3 animate-spin rounded-full border-2 border-indigo-700 border-t-transparent align-middle motion-reduce:animate-none" />
+      <span className="mr-2 inline-block size-3 animate-spin rounded-pill border-2 border-primary border-t-transparent align-middle motion-reduce:animate-none" />
       Reserving your seats…
     </Notice>
   );

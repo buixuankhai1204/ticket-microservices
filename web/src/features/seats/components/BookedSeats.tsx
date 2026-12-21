@@ -24,8 +24,8 @@ export function BookedSeats({ eventId, seatIds }: BookedSeatsProps) {
   const total = seats.reduce((sum, seat) => sum + seat.price_minor, 0);
 
   return (
-    <div className="flex flex-col gap-1 text-sm">
-      <ul className="divide-y divide-slate-200">
+    <div className="flex flex-col gap-1 text-small">
+      <ul className="divide-y divide-line">
         {seats.map((seat) => (
           <li key={seat.id} className="flex justify-between gap-2 py-1">
             <span>

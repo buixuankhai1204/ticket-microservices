@@ -147,13 +147,13 @@ export function SetStockForm({
       noValidate
       aria-label="Set stock and price"
       onChange={change.forget}
-      className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4"
+      className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4"
       onSubmit={(submitted) =>
         void handleSubmit((input) => change.send(input))(submitted)
       }
     >
       <h2 className="font-semibold">Set stock and price</h2>
-      <p className="text-sm text-slate-600">
+      <p className="text-small text-ink-muted">
         Adds the product to the event, or replaces its total stock and price.
         Choosing a product already on the event fills in its current values.
       </p>
@@ -233,13 +233,13 @@ export function AdjustStockForm({
       noValidate
       aria-label="Adjust stock"
       onChange={change.forget}
-      className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4"
+      className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4"
       onSubmit={(submitted) =>
         void handleSubmit((input) => change.send(input, reset))(submitted)
       }
     >
       <h2 className="font-semibold">Adjust stock</h2>
-      <p className="text-sm text-slate-600">
+      <p className="text-small text-ink-muted">
         Adds to or takes from the stock of a product already on this event.
       </p>
       <SelectField

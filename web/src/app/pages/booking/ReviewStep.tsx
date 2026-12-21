@@ -35,7 +35,7 @@ export function ReviewStep({
   return (
     <div className="flex max-w-2xl flex-col gap-4">
       <section aria-labelledby="review-heading" className="flex flex-col gap-3">
-        <h2 id="review-heading" className="text-xl font-semibold">
+        <h2 id="review-heading" className="text-title font-semibold">
           Review your order
         </h2>
         <p className="font-semibold">

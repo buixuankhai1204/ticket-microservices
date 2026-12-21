@@ -278,7 +278,7 @@ export function CreateEventForm({
             {sections.fields.map((field, index) => (
               <fieldset
                 key={field.id}
-                className="grid min-w-0 grid-cols-1 items-start gap-3 rounded-lg border border-line bg-surface p-3 sm:grid-cols-5"
+                className="grid min-w-0 grid-cols-1 items-start gap-3 rounded-card border border-line bg-surface p-3 sm:grid-cols-5"
               >
                 <legend className="sr-only">Section {index + 1}</legend>
                 <TextField
@@ -336,7 +336,7 @@ export function CreateEventForm({
             {exceptions.fields.map((field, index) => (
               <fieldset
                 key={field.id}
-                className="grid min-w-0 grid-cols-1 items-start gap-3 rounded-lg border border-line bg-surface p-3 sm:grid-cols-6"
+                className="grid min-w-0 grid-cols-1 items-start gap-3 rounded-card border border-line bg-surface p-3 sm:grid-cols-6"
               >
                 <legend className="sr-only">Seat change {index + 1}</legend>
                 <SelectField
@@ -408,7 +408,7 @@ export function CreateEventForm({
             </output>
           </p>
           {sectionsError && (
-            <p role="alert" className="text-sm text-danger">
+            <p role="alert" className="text-small text-danger">
               {sectionsError}
             </p>
           )}

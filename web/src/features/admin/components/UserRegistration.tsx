@@ -8,7 +8,7 @@ export function UserRegistration({ userId }: { userId: string }) {
   return (
     <AnalyticsResult query={registration}>
       {(data) => (
-        <dl className="grid gap-x-6 gap-y-1 rounded-lg border border-slate-200 bg-white p-4 text-sm sm:grid-cols-[max-content_1fr]">
+        <dl className="grid gap-x-6 gap-y-1 rounded-card border border-line bg-surface p-4 text-small sm:grid-cols-[max-content_1fr]">
           <dt className="font-semibold">Email</dt>
           <dd className="break-all">{data.email}</dd>
           <dt className="font-semibold">Registered</dt>

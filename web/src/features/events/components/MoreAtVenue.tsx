@@ -21,7 +21,7 @@ export function MoreAtVenue({ event }: { event: TicketEvent }) {
   }
   return (
     <section aria-labelledby="venue-heading" className="flex flex-col gap-3">
-      <h2 id="venue-heading" className="text-xl font-semibold">
+      <h2 id="venue-heading" className="text-title font-semibold">
         More at this venue
       </h2>
       <EventGrid events={others} />

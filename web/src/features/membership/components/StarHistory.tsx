@@ -29,7 +29,7 @@ export function StarHistory({ offset, onOffsetChange }: StarHistoryProps) {
       aria-labelledby="star-history-heading"
       className="flex max-w-2xl flex-col gap-3"
     >
-      <h2 id="star-history-heading" className="text-lg font-semibold">
+      <h2 id="star-history-heading" className="text-title font-semibold">
         Star history
       </h2>
       {error && (
@@ -56,7 +56,7 @@ export function StarHistory({ offset, onOffsetChange }: StarHistoryProps) {
               <td>
                 <Link
                   to={`/bookings/${transaction.booking_id}`}
-                  className="text-brand-700 underline"
+                  className="text-primary underline"
                 >
                   View
                 </Link>

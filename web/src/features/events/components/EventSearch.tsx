@@ -86,7 +86,7 @@ export function EventSearch({
         </Notice>
       )}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <output className="text-sm text-slate-600">
+        <output className="text-small text-ink-muted">
           {total} {total === 1 ? 'event' : 'events'} found
         </output>
         <div className="w-44">
@@ -111,9 +111,9 @@ export function EventSearch({
           (group) => (
             <div key={group.events[0]?.id} className="flex flex-col gap-2">
               {group.title && (
-                <h2 className="text-lg font-semibold">{group.title}</h2>
+                <h2 className="text-title font-semibold">{group.title}</h2>
               )}
-              <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
                 {group.events.map((event) => (
                   <li key={event.id}>
                     <EventRow event={event} />
