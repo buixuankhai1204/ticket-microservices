@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { cn } from '../src/shared/ui/cn.ts';
 import {
   contrast,
   findTokenViolations,
@@ -83,6 +84,23 @@ describe('theme', () => {
       '--ease-standard',
     ]) {
       expect(css).toContain(name);
+    }
+  });
+
+  it('tells class merging about every size, radius and shadow token', () => {
+    const names = (kind) =>
+      [...css.matchAll(new RegExp(`--${kind}-([a-z]+):`, 'g'))].map(
+        (match) => match[1],
+      );
+
+    for (const name of names('text')) {
+      expect(cn(`text-${name}`, 'text-ink')).toBe(`text-${name} text-ink`);
+    }
+    for (const name of names('radius')) {
+      expect(cn('rounded-none', `rounded-${name}`)).toBe(`rounded-${name}`);
+    }
+    for (const name of names('shadow')) {
+      expect(cn('shadow-none', `shadow-${name}`)).toBe(`shadow-${name}`);
     }
   });
 
