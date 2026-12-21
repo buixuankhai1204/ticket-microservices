@@ -317,7 +317,7 @@ describe('the Seats step after Change seats', () => {
       'tickets.selection.event-1',
       JSON.stringify(['A 1 1', 'A 1 2']),
     );
-    const reads = { count: 0 };
+    const seats = { reads: 0, answers };
     server.use(
       emptyMenu(),
       http.get('*/api/v1/events/event-1', () =>
@@ -332,41 +332,45 @@ describe('the Seats step after Change seats', () => {
       ),
       http.get('*/api/v1/events/event-1/seats', () => {
         const status =
-          answers[Math.min(reads.count, answers.length - 1)] ?? 'available';
-        reads.count += 1;
+          seats.answers[Math.min(seats.reads, seats.answers.length - 1)] ??
+          'available';
+        seats.reads += 1;
         return HttpResponse.json({
           data: [testSeat('A 1 1', { status }), testSeat('A 1 2', { status })],
           pagination: { limit: 100, offset: 0, total: 2, has_more: false },
         });
       }),
     );
-    return reads;
+    return seats;
   }
 
-  const arrive = (router: ReturnType<typeof renderApp>['router']) =>
-    act(() =>
-      router.navigate('/events/event-1/book', {
-        state: { released: ['A 1 1', 'A 1 2'] },
-      }),
-    );
+  const arrive = (
+    router: ReturnType<typeof renderApp>['router'],
+    released = ['A 1 1', 'A 1 2'],
+  ) =>
+    act(() => router.navigate('/events/event-1/book', { state: { released } }));
 
   it('keeps the restored seats while they read reserved and refreshes until they are available', async () => {
-    const reads = seatsReadAs('reserved', 'available');
+    const seats = seatsReadAs('reserved', 'available');
     const { router } = renderApp('/');
 
     await arrive(router);
 
     expect(await screen.findByText('Total for 2 seats: $100.00')).toBeVisible();
     expect(screen.getByText(/Releasing your seats/)).toBeVisible();
-    await waitFor(() => expect(reads.count).toBeGreaterThanOrEqual(2), {
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    await waitFor(() => expect(seats.reads).toBeGreaterThanOrEqual(2), {
       timeout: 4_000,
     });
-    await waitFor(() =>
-      expect(
-        screen.queryByText(/Releasing your seats/),
-      ).not.toBeInTheDocument(),
+    await waitFor(
+      () =>
+        expect(
+          screen.queryByText(/Releasing your seats/),
+        ).not.toBeInTheDocument(),
+      { timeout: 4_000 },
     );
     expect(screen.getByText('Total for 2 seats: $100.00')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
   });
 
   it('drops a restored seat that is still reserved once the window has passed', async () => {
@@ -380,6 +384,39 @@ describe('the Seats step after Change seats', () => {
 
     expect(screen.queryByText(/Total for 2 seats/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Releasing your seats/)).not.toBeInTheDocument();
+  });
+
+  it('holds the released seats only the first time the history entry is shown', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const seats = seatsReadAs('available');
+    const { router } = renderApp('/');
+    await arrive(router);
+    expect(await screen.findByText('Total for 2 seats: $100.00')).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(11_000));
+    await act(() => vi.advanceTimersByTimeAsync(11_000));
+
+    seats.answers = ['reserved'];
+    await act(() => router.navigate('/'));
+    await act(() => router.navigate(-1));
+
+    expect(
+      await screen.findByText(/No longer available .*A, row 1, seat 1/),
+    ).toBeVisible();
+    expect(screen.queryByText(/Releasing your seats/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Total for 2 seats/)).not.toBeInTheDocument();
+  });
+
+  it('drops a reserved seat it was not told was released while still holding the released one', async () => {
+    seatsReadAs('reserved');
+    const { router } = renderApp('/');
+
+    await arrive(router, ['A 1 1']);
+
+    expect(await screen.findByText('Total for 1 seat: $50.00')).toBeVisible();
+    expect(screen.getByText(/Releasing your seats/)).toBeVisible();
+    expect(
+      screen.getByText(/No longer available .*A, row 1, seat 2/),
+    ).toBeVisible();
   });
 
   it('drops a seat the visitor picked that reads reserved straight away', async () => {

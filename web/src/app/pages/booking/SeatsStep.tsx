@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { z } from 'zod';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { ContinueButton } from '@/features/bookings/components/ContinueButton';
@@ -19,11 +19,24 @@ import { cn } from '@/shared/ui/cn';
 import { Notice } from '@/shared/ui/Notice';
 
 const releasedState = z.object({ released: z.array(z.string()) });
+const NOTHING_RELEASED: string[] = [];
 
 export function SeatsStep({ eventId }: { eventId: string }) {
-  const { pathname, state } = useLocation();
-  const releasedIds = releasedState.safeParse(state).data?.released;
-  const windowOpen = useReleaseWindow(releasedIds ?? []);
+  const { pathname, search, state } = useLocation();
+  const navigate = useNavigate();
+  const [releasedIds] = useState(
+    () => releasedState.safeParse(state).data?.released ?? NOTHING_RELEASED,
+  );
+  useEffect(() => {
+    if (releasedState.safeParse(state).success) {
+      void navigate(pathname + search, {
+        replace: true,
+        state: null,
+        preventScrollReset: true,
+      });
+    }
+  }, [navigate, pathname, search, state]);
+  const windowOpen = useReleaseWindow(releasedIds);
   const releasing = useMemo(
     () => new Set(windowOpen ? releasedIds : []),
     [windowOpen, releasedIds],
@@ -38,7 +51,6 @@ export function SeatsStep({ eventId }: { eventId: string }) {
   });
   const hasSeats = venue.large || (venue.shownSeats?.length ?? 0) > 0;
   const session = useSession();
-  const navigate = useNavigate();
   const stillHere = useIsMounted();
   const [maxPriceMinor, setMaxPriceMinor] = useState<number>();
 
@@ -85,6 +97,7 @@ export function SeatsStep({ eventId }: { eventId: string }) {
                   <ContinueButton
                     eventId={eventId}
                     seatIds={[...selection.selectedIds]}
+                    waiting={selection.stillReleasing}
                     onBooked={(booking) => {
                       selection.clear();
                       if (stillHere()) {
