@@ -88,6 +88,12 @@ func TestVNPayQueryStatusMapsProviderAnswersAndRejectsAForgedResponse(t *testing
 		{"paid", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "00"}, providerKey, domain.OutcomePaid, true},
 		{"still pending", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "01"}, providerKey, domain.OutcomePending, true},
 		{"failed", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "02"}, providerKey, domain.OutcomeFailed, true},
+		{"status 04", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "04"}, providerKey, domain.OutcomePending, true},
+		{"status 05", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "05"}, providerKey, domain.OutcomePending, true},
+		{"status 06", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "06"}, providerKey, domain.OutcomePending, true},
+		{"status 07", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "07"}, providerKey, domain.OutcomePending, true},
+		{"status 09", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "09"}, providerKey, domain.OutcomePending, true},
+		{"unknown status", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "42"}, providerKey, domain.OutcomePending, true},
 		{"not found yet is pending, never expired", map[string]string{"vnp_ResponseCode": "91"}, providerKey, domain.OutcomePending, true},
 		{"forged signature", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "00"}, providerKey + "x", "", false},
 	}
@@ -135,27 +141,16 @@ func TestVNPayRefundRetriesATransientFailureAndTreatsARejectionAsPermanent(t *te
 	}
 }
 
-func TestVNPayRefundDuplicateRequestIsSuccessOnlyWhenTheRefundIsConfirmed(t *testing.T) {
+func TestVNPayRefundDuplicateRequestIsNeverSuccess(t *testing.T) {
 	req := domain.RefundRequest{PaymentID: uuid.New(), ProviderRef: "14000001", Amount: 10000, PaidAt: time.Now()}
 	duplicate := signedResponse(providerKey, map[string]string{"vnp_ResponseCode": "94"})
-	tests := []struct {
-		name      string
-		query     map[string]string
-		wantError bool
-	}{
-		{"original refund never completed", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "00"}, true},
-		{"original refund completed", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "05"}, false},
-	}
-	for _, tc := range tests {
-		f := &fakeVNPay{status: []int{503, 200, 200}, responses: []map[string]string{duplicate, duplicate, signedResponse(providerKey, tc.query)}}
+	for name, status := range map[string][]int{"first attempt": {200}, "after a 503 retry": {503, 200}} {
+		f := &fakeVNPay{status: status, responses: []map[string]string{duplicate}}
 		srv := httptest.NewServer(f.handler())
 		err := vnpayAgainst(srv, providerKey).Refund(context.Background(), req)
 		srv.Close()
-		if tc.wantError != (err != nil) || (tc.wantError && !domain.IsTransientProviderError(err)) {
-			t.Errorf("%s: got %v", tc.name, err)
-		}
-		if f.calls.Load() != 3 {
-			t.Errorf("%s: calls %d, want 3", tc.name, f.calls.Load())
+		if !domain.IsTransientProviderError(err) {
+			t.Errorf("%s: got %v, want a transient error", name, err)
 		}
 	}
 }

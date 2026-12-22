@@ -31,6 +31,7 @@ var (
 	ErrAmountMismatch   = errors.New("webhook amount differs from the payment amount")
 	ErrMalformedWebhook = errors.New("malformed webhook")
 	ErrNotConfigured    = errors.New("payment provider is not configured")
+	ErrNotSupported     = errors.New("payment provider does not support this operation")
 )
 
 type ProviderError struct {

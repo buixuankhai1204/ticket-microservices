@@ -169,15 +169,18 @@ const (
 	fixedHash = "73e4db579bac70bc3f4345e635c545e2a72c9d3a0598b85c784f31bd9179de4974fcebd34d2c5101db13dd6b1830a50c7328a4f044989e37e948a94664318178"
 )
 
-func TestParseWebhookAcceptsAFixedPublishedStyleSignatureVector(t *testing.T) {
+func TestParseWebhookAcceptsAFixedSignatureVectorWithAFakeKey(t *testing.T) {
 	ev, err := newProvider(fixedKey).ParseWebhook(webhook(t, vectorQuery+"&vnp_SecureHash="+fixedHash), lookup(10000))
 	if err != nil || ev.Outcome != domain.OutcomePaid {
 		t.Fatalf("got %+v, %v", ev, err)
 	}
 }
 
-func TestExpireSessionRefusesWithoutASecret(t *testing.T) {
+func TestExpireSessionRefusesWithoutASecretAndIsNotSupportedWhenConfigured(t *testing.T) {
 	if err := newProvider("").ExpireSession(context.Background(), "x"); !errors.Is(err, domain.ErrNotConfigured) {
-		t.Fatalf("got %v", err)
+		t.Fatalf("unconfigured: got %v", err)
+	}
+	if err := newProvider(secret).ExpireSession(context.Background(), "x"); !errors.Is(err, domain.ErrNotSupported) {
+		t.Fatalf("configured: got %v", err)
 	}
 }

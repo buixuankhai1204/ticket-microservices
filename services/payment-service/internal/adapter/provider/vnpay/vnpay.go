@@ -23,17 +23,15 @@ const (
 	DefaultPayURL = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
 	DefaultAPIURL = "https://sandbox.vnpayment.vn/merchant_webapi/api/transaction"
 
-	version          = "2.1.0"
-	timeLayout       = "20060102150405"
-	successCode      = "00"
-	notFoundCode     = "91"
-	duplicateCode    = "94"
-	systemErrCode    = "99"
-	refundedStatus   = "05"
-	refundSentStatus = "06"
-	amountFactor     = 100
-	secureHashKey    = "vnp_SecureHash"
-	secureHashType   = "vnp_SecureHashType"
+	version        = "2.1.0"
+	timeLayout     = "20060102150405"
+	successCode    = "00"
+	notFoundCode   = "91"
+	duplicateCode  = "94"
+	systemErrCode  = "99"
+	amountFactor   = 100
+	secureHashKey  = "vnp_SecureHash"
+	secureHashType = "vnp_SecureHashType"
 )
 
 var vnLocation = time.FixedZone("ICT", 7*60*60)
@@ -156,7 +154,7 @@ func (p *Provider) ExpireSession(context.Context, string) error {
 	if !p.configured() {
 		return domain.ErrNotConfigured
 	}
-	return nil
+	return domain.ErrNotSupported
 }
 
 func (p *Provider) ParseWebhook(req domain.WebhookRequest, amountOf domain.AmountLookup) (domain.WebhookEvent, error) {
@@ -297,10 +295,10 @@ func (p *Provider) QueryStatus(ctx context.Context, q domain.StatusQuery) (domai
 	switch out.TransactionStatus {
 	case "00":
 		return domain.OutcomePaid, nil
-	case "01":
-		return domain.OutcomePending, nil
-	default:
+	case "02":
 		return domain.OutcomeFailed, nil
+	default:
+		return domain.OutcomePending, nil
 	}
 }
 
@@ -335,7 +333,7 @@ func (p *Provider) Refund(ctx context.Context, req domain.RefundRequest) error {
 	case successCode:
 		return nil
 	case duplicateCode:
-		return p.confirmRefund(ctx, req)
+		return &domain.ProviderError{Transient: true, Reason: "duplicate refund request, outcome unknown, needs manual confirmation"}
 	case systemErrCode:
 		return &domain.ProviderError{Transient: true, Reason: "provider system error"}
 	default:
@@ -345,15 +343,4 @@ func (p *Provider) Refund(ctx context.Context, req domain.RefundRequest) error {
 
 func requestID(id uuid.UUID, kind string) string {
 	return strings.ReplaceAll(id.String(), "-", "")[:31] + kind
-}
-
-func (p *Provider) confirmRefund(ctx context.Context, req domain.RefundRequest) error {
-	out, err := p.queryTransaction(ctx, domain.StatusQuery{PaymentID: req.PaymentID, CreatedAt: req.PaidAt})
-	if err != nil {
-		return err
-	}
-	if out.ResponseCode == successCode && (out.TransactionStatus == refundedStatus || out.TransactionStatus == refundSentStatus) {
-		return nil
-	}
-	return &domain.ProviderError{Transient: true, Reason: "duplicate refund request, outcome not confirmed"}
 }
