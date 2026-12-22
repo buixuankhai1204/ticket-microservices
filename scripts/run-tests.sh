@@ -5,10 +5,10 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tier="${1:-unit}"
 target="${2:-all}"
 
-go_services=(analytics-service event-service)
+go_services=(analytics-service event-service payment-service)
 rust_services=(booking-service user-service)
 node_services=(product-service)
-usage="usage: $0 [unit|integration|component|contract|e2e] [analytics|event|booking|user|product|all]"
+usage="usage: $0 [unit|integration|component|contract|e2e] [analytics|event|payment|booking|user|product|all]"
 
 run_go() {
   cd "$root/services/$1"
@@ -71,6 +71,7 @@ fi
 case "$target" in
   analytics) run_go analytics-service ;;
   event) run_go event-service ;;
+  payment) run_go payment-service ;;
   booking) run_rust booking-service ;;
   user) run_rust user-service ;;
   product) run_node product-service ;;

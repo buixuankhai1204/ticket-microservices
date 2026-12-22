@@ -1,0 +1,55 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+func env(overrides map[string]string) func(string) string {
+	base := map[string]string{
+		"DATABASE_URL":  "postgres://payment@localhost/payment",
+		"KAFKA_BROKERS": "localhost:9092",
+	}
+	for k, v := range overrides {
+		base[k] = v
+	}
+	return func(k string) string { return base[k] }
+}
+
+func TestStubProviderModeIsRefusedInProduction(t *testing.T) {
+	tests := []struct {
+		name    string
+		vars    map[string]string
+		wantErr string
+	}{
+		{"stub in production", map[string]string{"PAYMENT_PROVIDER_MODE": "stub", "PAYMENT_ENV": "production"}, "PAYMENT_PROVIDER_MODE=stub is refused when PAYMENT_ENV=production"},
+		{"unknown mode", map[string]string{"PAYMENT_PROVIDER_MODE": "sandbox"}, "invalid PAYMENT_PROVIDER_MODE"},
+		{"stub in development", map[string]string{"PAYMENT_PROVIDER_MODE": "stub", "PAYMENT_ENV": "development"}, ""},
+		{"live in production", map[string]string{"PAYMENT_PROVIDER_MODE": "live", "PAYMENT_ENV": "production"}, ""},
+		{"production defaults to live", map[string]string{"PAYMENT_ENV": "production"}, ""},
+	}
+	for _, tc := range tests {
+		_, err := LoadFrom(env(tc.vars))
+		switch {
+		case tc.wantErr == "" && err != nil:
+			t.Errorf("%s: unexpected error %v", tc.name, err)
+		case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+			t.Errorf("%s: error %v, want it to contain %q", tc.name, err, tc.wantErr)
+		}
+	}
+}
+
+func TestProviderSecretsComeFromTheEnvironment(t *testing.T) {
+	cfg, err := LoadFrom(env(map[string]string{
+		"STRIPE_SECRET_KEY":     "sk_test_1",
+		"STRIPE_WEBHOOK_SECRET": "whsec_1",
+		"VNPAY_TMN_CODE":        "TMN1",
+		"VNPAY_HASH_SECRET":     "hash1",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.StripeSecretKey != "sk_test_1" || cfg.StripeWebhookSecret != "whsec_1" || cfg.VNPayTmnCode != "TMN1" || cfg.VNPayHashSecret != "hash1" {
+		t.Errorf("secrets not read from the environment: %+v", cfg)
+	}
+}

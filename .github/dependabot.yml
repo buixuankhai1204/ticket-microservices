@@ -5,6 +5,7 @@ updates:
     directories:
       - /services/analytics-service
       - /services/event-service
+      - /services/payment-service
     schedule:
       interval: weekly
     groups:
@@ -42,6 +43,7 @@ updates:
       - /services/analytics-service
       - /services/booking-service
       - /services/event-service
+      - /services/payment-service
       - /services/product-service
       - /services/user-service
       - /web

@@ -20,6 +20,10 @@ scrape_configs:
     static_configs:
       - targets: ["analytics-service:8084"]
 
+  - job_name: payment-service
+    static_configs:
+      - targets: ["payment-service:8087"]
+
   - job_name: product-service
     static_configs:
       - targets: ["product-service:8086"]
