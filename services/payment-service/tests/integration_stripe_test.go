@@ -248,7 +248,7 @@ func TestStripeRefundOnlySucceedsOnAConfirmedRefundAndUsesTheIdempotencyKey(t *t
 				}
 			}
 			if post.Path != "/v1/refunds" || post.Form.Get("payment_intent") != "pi_1" || post.Form.Get("amount") != "5000" ||
-				post.Header.Get("Idempotency-Key") != "refund-"+id.String() {
+				post.Header.Get("Idempotency-Key") != id.String() {
 				t.Fatalf("unexpected refund request %+v", post)
 			}
 		})

@@ -261,7 +261,7 @@ func (p *Provider) Refund(ctx context.Context, req domain.RefundRequest) (string
 	form.Set("payment_intent", s.PaymentIntent)
 	form.Set("amount", strconv.FormatInt(req.Amount, 10))
 	form.Set("metadata[payment_id]", req.PaymentID.String())
-	resp, err := p.client.Do(ctx, http.MethodPost, p.cfg.APIURL+"/v1/refunds", p.headers("refund-"+req.PaymentID.String()), []byte(form.Encode()))
+	resp, err := p.client.Do(ctx, http.MethodPost, p.cfg.APIURL+"/v1/refunds", p.headers(req.PaymentID.String()), []byte(form.Encode()))
 	if err != nil {
 		return "", conflictAsTransient(resp, err)
 	}
