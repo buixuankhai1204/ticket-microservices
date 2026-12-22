@@ -28,6 +28,13 @@ const pages: RouteObject[] = [
         }),
       },
       {
+        path: 'payments/return',
+        lazy: async () => ({
+          Component: (await import('./pages/PaymentReturnPage'))
+            .PaymentReturnPage,
+        }),
+      },
+      {
         path: 'orders',
         lazy: async () => ({
           Component: (await import('./pages/OrdersPage')).OrdersPage,
