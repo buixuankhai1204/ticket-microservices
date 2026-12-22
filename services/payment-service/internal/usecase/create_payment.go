@@ -66,19 +66,22 @@ func (uc *CreatePaymentUseCase) Execute(ctx context.Context, in CreatePaymentInp
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 	defer cancel()
 	if err != nil {
-		markErr := uc.markFailed(settleCtx, attempt.ID)
+		markErr := uc.markFailed(settleCtx, attempt.BookingID, attempt.ID)
 		return CreatePaymentResult{}, errors.Join(domain.ErrProviderUnavailable, markErr)
 	}
 
 	var stored bool
 	setErr := uc.inTx(settleCtx, func(tx pgx.Tx) error {
+		if err := uc.repo.LockBooking(settleCtx, tx, attempt.BookingID); err != nil {
+			return err
+		}
 		var err error
 		stored, err = uc.repo.SetProviderRef(settleCtx, tx, attempt.ID, session.ProviderRef, time.Now().UTC())
 		return err
 	})
 	if setErr != nil {
 		expireSession(settleCtx, provider, session.ProviderRef)
-		return CreatePaymentResult{}, errors.Join(setErr, uc.markFailed(settleCtx, attempt.ID))
+		return CreatePaymentResult{}, errors.Join(setErr, uc.markFailed(settleCtx, attempt.BookingID, attempt.ID))
 	}
 	if !stored {
 		expireSession(settleCtx, provider, session.ProviderRef)
@@ -88,8 +91,11 @@ func (uc *CreatePaymentUseCase) Execute(ctx context.Context, in CreatePaymentInp
 	return CreatePaymentResult{Payment: attempt, RedirectURL: session.RedirectURL}, nil
 }
 
-func (uc *CreatePaymentUseCase) markFailed(ctx context.Context, id uuid.UUID) error {
+func (uc *CreatePaymentUseCase) markFailed(ctx context.Context, bookingID, id uuid.UUID) error {
 	return uc.inTx(ctx, func(tx pgx.Tx) error {
+		if err := uc.repo.LockBooking(ctx, tx, bookingID); err != nil {
+			return err
+		}
 		_, err := uc.repo.MarkAttemptFailed(ctx, tx, id, domain.FailureProviderUnavailable, time.Now().UTC())
 		return err
 	})
@@ -129,9 +135,11 @@ func (uc *CreatePaymentUseCase) reserveAttempt(ctx context.Context, in CreatePay
 		attempt = *plan.Start
 	default:
 		if plan.Supersede != nil {
-			if err := uc.repo.CancelAttempt(ctx, tx, plan.Supersede.ID, domain.FailureSuperseded, now); err != nil {
+			ref, err := uc.repo.CancelAttempt(ctx, tx, plan.Supersede.ID, domain.FailureSuperseded, now)
+			if err != nil {
 				return domain.Payment{}, nil, err
 			}
+			plan.Supersede.ProviderRef = ref
 		}
 		inserted, err := uc.repo.InsertPayment(ctx, tx, *plan.Insert)
 		if err != nil {

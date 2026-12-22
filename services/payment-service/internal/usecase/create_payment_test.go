@@ -80,6 +80,7 @@ func TestCreatePaymentStartsThePayableInOneTransactionThenCallsTheProviderAfterC
 				}
 				return nil
 			}),
+		repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil),
 		repo.EXPECT().SetProviderRef(gomock.Any(), gomock.Any(), payable.ID, "ref-"+payable.ID.String(), gomock.Any()).Return(true, nil),
 	)
 
@@ -150,6 +151,7 @@ func TestCreatePaymentMarksTheAttemptFailedWhenTheProviderIsDown(t *testing.T) {
 	repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 	repo.EXPECT().ListAttemptsForBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return([]domain.Payment{payable}, nil)
 	repo.EXPECT().StartAttempt(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+	repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 	repo.EXPECT().MarkAttemptFailed(gomock.Any(), gomock.Any(), payable.ID, domain.FailureProviderUnavailable, gomock.Any()).Return(true, nil)
 
 	_, err := uc.Execute(context.Background(), usecase.CreatePaymentInput{UserID: user, BookingID: payable.BookingID, Method: "card"})
@@ -185,7 +187,7 @@ func TestCreatePaymentSupersedesAPendingAttemptAndExpiresItsSessionBestEffort(t 
 			gomock.InOrder(
 				repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), old.BookingID).Return(nil),
 				repo.EXPECT().ListAttemptsForBooking(gomock.Any(), gomock.Any(), old.BookingID).Return([]domain.Payment{old}, nil),
-				repo.EXPECT().CancelAttempt(gomock.Any(), gomock.Any(), old.ID, domain.FailureSuperseded, gomock.Any()).Return(nil),
+				repo.EXPECT().CancelAttempt(gomock.Any(), gomock.Any(), old.ID, domain.FailureSuperseded, gomock.Any()).Return("cs_old", nil),
 				repo.EXPECT().InsertPayment(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
 					func(_ context.Context, _ any, p domain.Payment) (bool, error) {
 						if p.Attempt != 3 || p.Status != domain.StatusPending {
@@ -193,6 +195,7 @@ func TestCreatePaymentSupersedesAPendingAttemptAndExpiresItsSessionBestEffort(t 
 						}
 						return true, nil
 					}),
+				repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil),
 				repo.EXPECT().SetProviderRef(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil),
 			)
 
@@ -215,6 +218,7 @@ func TestCreatePaymentExpiresTheNewSessionAndAnswersConflictWhenTheAttemptLostTh
 	repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 	repo.EXPECT().ListAttemptsForBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return([]domain.Payment{payable}, nil)
 	repo.EXPECT().StartAttempt(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+	repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 	repo.EXPECT().SetProviderRef(gomock.Any(), gomock.Any(), payable.ID, gomock.Any(), gomock.Any()).Return(false, nil)
 
 	res, err := uc.Execute(context.Background(), usecase.CreatePaymentInput{UserID: user, BookingID: payable.BookingID, Method: "card"})
@@ -237,7 +241,9 @@ func TestCreatePaymentExpiresTheNewSessionAndMarksTheAttemptFailedWhenStoringThe
 	repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 	repo.EXPECT().ListAttemptsForBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return([]domain.Payment{payable}, nil)
 	repo.EXPECT().StartAttempt(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+	repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 	repo.EXPECT().SetProviderRef(gomock.Any(), gomock.Any(), payable.ID, gomock.Any(), gomock.Any()).Return(false, &domain.RepositoryError{Err: errors.New("down")})
+	repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 	repo.EXPECT().MarkAttemptFailed(gomock.Any(), gomock.Any(), payable.ID, domain.FailureProviderUnavailable, gomock.Any()).Return(true, nil)
 
 	_, err := uc.Execute(context.Background(), usecase.CreatePaymentInput{UserID: user, BookingID: payable.BookingID, Method: "card"})

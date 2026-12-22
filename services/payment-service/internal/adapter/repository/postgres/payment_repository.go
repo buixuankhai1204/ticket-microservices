@@ -138,15 +138,21 @@ func (r *Repository) StartAttempt(ctx context.Context, tx pgx.Tx, p domain.Payme
 	return nil
 }
 
-func (r *Repository) CancelAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) error {
-	if _, err := tx.Exec(ctx,
+func (r *Repository) CancelAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) (string, error) {
+	var ref string
+	err := tx.QueryRow(ctx,
 		`UPDATE payments SET status = 'cancelled', failure_reason = $2, updated_at = $3
-		 WHERE id = $1 AND status = 'pending'`,
+		 WHERE id = $1 AND status = 'pending'
+		 RETURNING COALESCE(provider_ref, '')`,
 		id, reason, now,
-	); err != nil {
-		return repoErr("cancel attempt", err)
+	).Scan(&ref)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
 	}
-	return nil
+	if err != nil {
+		return "", repoErr("cancel attempt", err)
+	}
+	return ref, nil
 }
 
 func (r *Repository) SetProviderRef(ctx context.Context, tx pgx.Tx, id uuid.UUID, providerRef string, now time.Time) (bool, error) {

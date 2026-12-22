@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	httpadapter "github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/http"
@@ -20,6 +22,7 @@ import (
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/repository/postgres"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/domain"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/config"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/port"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/usecase"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/tests/common"
 )
@@ -43,10 +46,15 @@ func (f *paymentsFixture) serve(t *testing.T, failCreate bool) *httptest.Server 
 
 func (f *paymentsFixture) serveWith(t *testing.T, providers domain.ProviderRegistry) *httptest.Server {
 	t.Helper()
+	return f.serveWithRepo(t, providers, f.repo)
+}
+
+func (f *paymentsFixture) serveWithRepo(t *testing.T, providers domain.ProviderRegistry, repo port.Repository) *httptest.Server {
+	t.Helper()
 	handler := httpadapter.NewPaymentHandler(
-		usecase.NewCreatePaymentUseCase(f.pool, f.repo, providers, "http://return"),
-		usecase.NewGetPaymentUseCase(f.pool, f.repo),
-		usecase.NewListPaymentsUseCase(f.pool, f.repo),
+		usecase.NewCreatePaymentUseCase(f.pool, repo, providers, "http://return"),
+		usecase.NewGetPaymentUseCase(f.pool, repo),
+		usecase.NewListPaymentsUseCase(f.pool, repo),
 		common.SilentLogger{},
 		false,
 	)
@@ -233,16 +241,24 @@ func TestTwoCheckoutsAtOnceLeaveExactlyOneLiveAttempt(t *testing.T) {
 	booking := f.seedPayable(t, user, time.Now().Add(10*time.Minute))
 
 	var wg sync.WaitGroup
+	var created atomic.Int32
 	for range 4 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if status, _ := call(t, srv, user, http.MethodPost, "/api/v1/payments", map[string]string{"booking_id": booking.String(), "method": "card"}); status != http.StatusCreated {
+			status, _ := call(t, srv, user, http.MethodPost, "/api/v1/payments", map[string]string{"booking_id": booking.String(), "method": "card"})
+			if status != http.StatusCreated && status != http.StatusConflict {
 				t.Errorf("status %d", status)
+			}
+			if status == http.StatusCreated {
+				created.Add(1)
 			}
 		}()
 	}
 	wg.Wait()
+	if created.Load() < 1 {
+		t.Fatal("no checkout succeeded")
+	}
 
 	live := 0
 	for _, s := range f.attempts(t, booking) {
@@ -330,6 +346,73 @@ func TestCheckoutThatLosesTheRaceToASecondOneAnswers409AndExpiresItsSession(t *t
 	got := <-first
 	if got.status != http.StatusConflict || got.body["redirect_url"] != nil {
 		t.Fatalf("first %d %v", got.status, got.body)
+	}
+	if refs := gate.expiredRefs(); len(refs) != 1 {
+		t.Fatalf("expired sessions %v", refs)
+	}
+	if attempts := f.attempts(t, booking); attempts[1] != "cancelled" || attempts[2] != "pending" {
+		t.Fatalf("attempts %v", attempts)
+	}
+}
+
+type gatedCancelRepo struct {
+	*postgres.Repository
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (g *gatedCancelRepo) CancelAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) (string, error) {
+	close(g.entered)
+	<-g.release
+	return g.Repository.CancelAttempt(ctx, tx, id, reason, now)
+}
+
+func TestCheckoutStoringItsRefWhileASecondOneIsAboutToCancelItAnswers409AndExpiresItsSession(t *testing.T) {
+	f := newPaymentsFixture(t)
+	stubbed, err := provider.NewFactory(config.Config{ProviderMode: config.ProviderModeStub, StubSecret: componentKey, PublicURL: "http://kong"}).For(domain.MethodCard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := &gatedProvider{PaymentProvider: stubbed, entered: make(chan struct{}), release: make(chan struct{})}
+	loser := f.serveWith(t, gatedRegistry{gate})
+	cancelGate := &gatedCancelRepo{Repository: f.repo, entered: make(chan struct{}), release: make(chan struct{})}
+	superseder := f.serveWithRepo(t, gatedRegistry{gate}, cancelGate)
+	user := uuid.New()
+	booking := f.seedPayable(t, user, time.Now().Add(10*time.Minute))
+	body := map[string]string{"booking_id": booking.String(), "method": "card"}
+
+	type result struct {
+		status int
+		body   map[string]any
+	}
+	first := make(chan result, 1)
+	go func() {
+		status, out := call(t, loser, user, http.MethodPost, "/api/v1/payments", body)
+		first <- result{status, out}
+	}()
+	<-gate.entered
+
+	second := make(chan result, 1)
+	go func() {
+		status, out := call(t, superseder, user, http.MethodPost, "/api/v1/payments", body)
+		second <- result{status, out}
+	}()
+	<-cancelGate.entered
+
+	close(gate.release)
+	common.Eventually(t, 10*time.Second, "the first checkout waiting for the booking lock", func() bool {
+		var waiting int
+		_ = f.pool.QueryRow(context.Background(), `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'`).Scan(&waiting)
+		return waiting > 0
+	})
+	close(cancelGate.release)
+
+	lost, won := <-first, <-second
+	if lost.status != http.StatusConflict || lost.body["redirect_url"] != nil {
+		t.Fatalf("first %d %v", lost.status, lost.body)
+	}
+	if won.status != http.StatusCreated || won.body["attempt"] != float64(2) {
+		t.Fatalf("second %d %v", won.status, won.body)
 	}
 	if refs := gate.expiredRefs(); len(refs) != 1 {
 		t.Fatalf("expired sessions %v", refs)
