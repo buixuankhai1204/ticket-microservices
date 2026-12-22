@@ -1,14 +1,41 @@
 package config
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
+	"os"
 	"strings"
+	"sync"
 	"testing"
 )
 
+var publicKeyFile = sync.OnceValue(func() string {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		panic(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		panic(err)
+	}
+	f, err := os.CreateTemp("", "jwt-public-*.pem")
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+	if err := pem.Encode(f, &pem.Block{Type: "PUBLIC KEY", Bytes: der}); err != nil {
+		panic(err)
+	}
+	return f.Name()
+})
+
 func env(overrides map[string]string) func(string) string {
 	base := map[string]string{
-		"DATABASE_URL":  "postgres://payment@localhost/payment",
-		"KAFKA_BROKERS": "localhost:9092",
+		"DATABASE_URL":        "postgres://payment@localhost/payment",
+		"KAFKA_BROKERS":       "localhost:9092",
+		"JWT_PUBLIC_KEY_FILE": publicKeyFile(),
 	}
 	for k, v := range overrides {
 		base[k] = v
@@ -66,5 +93,12 @@ func TestProviderModeDefaultsToStubOutsideProductionAndLiveInIt(t *testing.T) {
 	prod, err := LoadFrom(env(map[string]string{"PAYMENT_ENV": "Production"}))
 	if err != nil || prod.ProviderMode != ProviderModeLive {
 		t.Errorf("production: mode %q err %v, want live", prod.ProviderMode, err)
+	}
+}
+
+func TestServiceRefusesToStartWithoutAJwtPublicKey(t *testing.T) {
+	_, err := LoadFrom(env(map[string]string{"JWT_PUBLIC_KEY_FILE": ""}))
+	if err == nil || !strings.Contains(err.Error(), "JWT_PUBLIC_KEY_FILE") {
+		t.Fatalf("error %v, want it to name JWT_PUBLIC_KEY_FILE", err)
 	}
 }

@@ -15,7 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	httpadapter "github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/http"
-	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/app"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/provider"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/domain"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/config"
 )
@@ -29,10 +29,9 @@ var componentKey = func() string {
 func serve(t *testing.T, mode string) *httptest.Server {
 	t.Helper()
 	cfg := config.Config{ProviderMode: mode, StubSecret: componentKey, PublicURL: "http://kong"}
-	providers := app.NewProviders(cfg)
 	var page *httpadapter.StubPageHandler
-	if providers.Stub != nil {
-		page = httpadapter.NewStubPageHandler(providers.Stub)
+	if stubProvider := provider.NewFactory(cfg).Stub(); stubProvider != nil {
+		page = httpadapter.NewStubPageHandler(stubProvider)
 	}
 	srv := httptest.NewServer(httpadapter.NewRouterWithStub(nil, page))
 	t.Cleanup(srv.Close)
@@ -58,8 +57,8 @@ func TestStubPageServesSignedOutcomesThatTheStubProviderAccepts(t *testing.T) {
 	}
 
 	body := url.Values{"payment_id": {id.String()}, "outcome": {"succeed"}, "signature": {string(m[1])}}.Encode()
-	provider := app.NewProviders(config.Config{ProviderMode: config.ProviderModeStub, StubSecret: componentKey}).Stub
-	ev, err := provider.ParseWebhook(domain.WebhookRequest{Body: []byte(body)}, func(uuid.UUID) (int64, bool) { return 1, true })
+	stubProvider := provider.NewFactory(config.Config{ProviderMode: config.ProviderModeStub, StubSecret: componentKey}).Stub()
+	ev, err := stubProvider.ParseWebhook(domain.WebhookRequest{Body: []byte(body)}, func(uuid.UUID) (int64, bool) { return 1, true })
 	if err != nil || ev.Outcome != domain.OutcomePaid {
 		t.Fatalf("page signature rejected: %+v %v", ev, err)
 	}

@@ -13,8 +13,8 @@ import (
 
 	httpadapter "github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/http"
 	kafkaconsumer "github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/messaging/kafka"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/provider"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/repository/postgres"
-	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/app"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/config"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/db"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/logger"
@@ -77,13 +77,25 @@ func run(log logger.Logger) error {
 		}(c)
 	}
 
+	providers := provider.NewFactory(cfg)
 	var stubPage *httpadapter.StubPageHandler
-	if providers := app.NewProviders(cfg); providers.Stub != nil {
-		stubPage = httpadapter.NewStubPageHandler(providers.Stub)
+	if stubProvider := providers.Stub(); stubProvider != nil {
+		stubPage = httpadapter.NewStubPageHandler(stubProvider)
 	}
-	router := httpadapter.NewRouterWithStub(
-		httpadapter.NewHealthHandler(pool),
-		stubPage,
+	payments := httpadapter.NewPaymentHandler(
+		usecase.NewCreatePaymentUseCase(pool, repo, providers, cfg.ReturnURL),
+		usecase.NewGetPaymentUseCase(pool, repo),
+		usecase.NewListPaymentsUseCase(pool, repo),
+		log,
+		cfg.TrustProxyHeaders,
+	)
+	router := httpadapter.NewRouterWithRoutes(
+		httpadapter.Routes{
+			Health:   httpadapter.NewHealthHandler(pool),
+			StubPage: stubPage,
+			Payments: payments,
+			Auth:     httpadapter.NewAuth(cfg.JWTPublicKey, cfg.JWTIssuer),
+		},
 		httpadapter.RequestID(),
 		httpadapter.AccessLog(log),
 		httpadapter.Metrics(),

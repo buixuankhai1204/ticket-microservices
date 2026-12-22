@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -37,11 +38,13 @@ func (r *Repository) LockBooking(ctx context.Context, tx pgx.Tx, bookingID uuid.
 func (r *Repository) InsertPayment(ctx context.Context, tx pgx.Tx, p domain.Payment) (bool, error) {
 	tag, err := tx.Exec(ctx,
 		`INSERT INTO payments (id, booking_id, user_id, ticketed_event_id, amount_minor, currency, status, attempt,
-		                       failure_reason, hold_expires_at, refund_status, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, ''), $10, $11, $12, $13)
+		                       failure_reason, hold_expires_at, refund_status, created_at, updated_at,
+		                       method, session_expires_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, ''), $10, $11, $12, $13, NULLIF($14, ''), $15)
 		 ON CONFLICT (booking_id, attempt) DO NOTHING`,
 		p.ID, p.BookingID, p.UserID, p.TicketedEventID, p.AmountMinor, p.Currency, string(p.Status), p.Attempt,
 		p.FailureReason, p.HoldExpiresAt, string(p.RefundStatus), p.CreatedAt, p.UpdatedAt,
+		string(p.Method), p.SessionExpiresAt,
 	)
 	if err != nil {
 		return false, repoErr("insert payment", err)
@@ -83,4 +86,137 @@ func (r *Repository) MarkSucceededForRefund(ctx context.Context, tx pgx.Tx, book
 		return 0, repoErr("mark refund", err)
 	}
 	return tag.RowsAffected(), nil
+}
+
+const paymentColumns = `id, booking_id, user_id, ticketed_event_id, amount_minor, currency, COALESCE(method, ''), status, attempt,
+	COALESCE(provider_ref, ''), COALESCE(failure_reason, ''), hold_expires_at, session_expires_at, refund_status, created_at, updated_at`
+
+func scanPayment(row pgx.Row) (domain.Payment, error) {
+	var p domain.Payment
+	var method, status, refund string
+	err := row.Scan(&p.ID, &p.BookingID, &p.UserID, &p.TicketedEventID, &p.AmountMinor, &p.Currency, &method, &status,
+		&p.Attempt, &p.ProviderRef, &p.FailureReason, &p.HoldExpiresAt, &p.SessionExpiresAt, &refund, &p.CreatedAt, &p.UpdatedAt)
+	p.Method = domain.Method(method)
+	p.Status = domain.PaymentStatus(status)
+	p.RefundStatus = domain.RefundStatus(refund)
+	return p, err
+}
+
+func (r *Repository) ListAttemptsForBooking(ctx context.Context, tx pgx.Tx, bookingID uuid.UUID) ([]domain.Payment, error) {
+	rows, err := tx.Query(ctx, `SELECT `+paymentColumns+` FROM payments WHERE booking_id = $1 ORDER BY attempt DESC`, bookingID)
+	if err != nil {
+		return nil, repoErr("list attempts", err)
+	}
+	defer rows.Close()
+	var out []domain.Payment
+	for rows.Next() {
+		p, err := scanPayment(rows)
+		if err != nil {
+			return nil, repoErr("scan attempt", err)
+		}
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, repoErr("list attempts", err)
+	}
+	return out, nil
+}
+
+func (r *Repository) StartAttempt(ctx context.Context, tx pgx.Tx, p domain.Payment) error {
+	tag, err := tx.Exec(ctx,
+		`UPDATE payments
+		 SET status = 'pending', method = $2, session_expires_at = $3, updated_at = $4
+		 WHERE id = $1 AND status = 'payable'`,
+		p.ID, string(p.Method), p.SessionExpiresAt, p.UpdatedAt,
+	)
+	if err != nil {
+		return repoErr("start attempt", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (r *Repository) CancelAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) (string, error) {
+	var ref string
+	err := tx.QueryRow(ctx,
+		`UPDATE payments SET status = 'cancelled', failure_reason = $2, updated_at = $3
+		 WHERE id = $1 AND status = 'pending'
+		 RETURNING COALESCE(provider_ref, '')`,
+		id, reason, now,
+	).Scan(&ref)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", repoErr("cancel attempt", err)
+	}
+	return ref, nil
+}
+
+func (r *Repository) SetProviderRef(ctx context.Context, tx pgx.Tx, id uuid.UUID, providerRef string, now time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx,
+		`UPDATE payments SET provider_ref = $2, updated_at = $3 WHERE id = $1 AND status = 'pending'`,
+		id, providerRef, now,
+	)
+	if err != nil {
+		return false, repoErr("set provider ref", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (r *Repository) MarkAttemptFailed(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx,
+		`UPDATE payments SET status = 'failed', failure_reason = $2, updated_at = $3
+		 WHERE id = $1 AND status = 'pending' AND provider_ref IS NULL`,
+		id, reason, now,
+	)
+	if err != nil {
+		return false, repoErr("mark attempt failed", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (r *Repository) GetPayment(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Payment, error) {
+	p, err := scanPayment(tx.QueryRow(ctx, `SELECT `+paymentColumns+` FROM payments WHERE id = $1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Payment{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Payment{}, repoErr("get payment", err)
+	}
+	return p, nil
+}
+
+func (r *Repository) ListPayments(ctx context.Context, tx pgx.Tx, userID uuid.UUID, bookingID *uuid.UUID, page domain.Pagination) ([]domain.Payment, int, error) {
+	var total int
+	if err := tx.QueryRow(ctx,
+		`SELECT COUNT(*) FROM payments WHERE user_id = $1 AND ($2::uuid IS NULL OR booking_id = $2)`,
+		userID, bookingID,
+	).Scan(&total); err != nil {
+		return nil, 0, repoErr("count payments", err)
+	}
+	rows, err := tx.Query(ctx,
+		`SELECT `+paymentColumns+` FROM payments
+		 WHERE user_id = $1 AND ($2::uuid IS NULL OR booking_id = $2)
+		 ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4`,
+		userID, bookingID, page.Limit, page.Offset,
+	)
+	if err != nil {
+		return nil, 0, repoErr("list payments", err)
+	}
+	defer rows.Close()
+	out := []domain.Payment{}
+	for rows.Next() {
+		p, err := scanPayment(rows)
+		if err != nil {
+			return nil, 0, repoErr("scan payment", err)
+		}
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, repoErr("list payments", err)
+	}
+	return out, total, nil
 }

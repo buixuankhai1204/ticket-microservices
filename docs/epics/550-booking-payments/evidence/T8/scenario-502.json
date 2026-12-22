@@ -1,0 +1,134 @@
+{
+ "title": "T8: the provider is down",
+ "steps": [
+  {
+   "name": "register owner",
+   "method": "POST",
+   "path": "/api/v1/auth/register",
+   "body": {
+    "email": "e2e-dwn-{{uid}}@example.com",
+    "password": "{{uid}}{{uid}}"
+   },
+   "expect": 201
+  },
+  {
+   "name": "log in owner",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "body": {
+    "email": "e2e-dwn-{{uid}}@example.com",
+    "password": "{{uid}}{{uid}}"
+   },
+   "expect": 200,
+   "save": {
+    "owner": "token"
+   }
+  },
+  {
+   "name": "admin publishes an event",
+   "method": "POST",
+   "path": "/api/v1/events",
+   "as": "admin",
+   "expect": 201,
+   "save": {
+    "event": "event.id"
+   },
+   "body": {
+    "name": "T8 down {{uid}}",
+    "description": "payment evidence",
+    "venue": "Test Arena",
+    "starts_at": "2031-01-01T19:00:00Z",
+    "ends_at": "2031-01-01T22:00:00Z",
+    "layout": {
+     "sections": [
+      {
+       "name": "A",
+       "rows": 1,
+       "seats_per_row": 4,
+       "price_minor": 5000
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "list seats",
+   "method": "GET",
+   "path": "/api/v1/events/{{event}}/seats?limit=10",
+   "expect": 200,
+   "save": {
+    "seat1": "data.0.id",
+    "seat2": "data.1.id",
+    "seat3": "data.2.id",
+    "seat4": "data.3.id"
+   }
+  },
+  {
+   "name": "owner books a seat for D",
+   "method": "POST",
+   "path": "/api/v1/bookings",
+   "as": "owner",
+   "expect": 202,
+   "save": {
+    "bookingD": "id"
+   },
+   "body": {
+    "event_id": "{{event}}",
+    "seat_ids": [
+     "{{seat1}}"
+    ]
+   }
+  },
+  {
+   "name": "booking D is held",
+   "method": "GET",
+   "path": "/api/v1/bookings/{{bookingD}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "status": "held"
+   },
+   "within": 90
+  },
+  {
+   "name": "owner starts checkout for D",
+   "method": "POST",
+   "path": "/api/v1/bookings/{{bookingD}}/checkout",
+   "as": "owner",
+   "expect": 202
+  },
+  {
+   "name": "payable attempt appears for D",
+   "method": "GET",
+   "path": "/api/v1/payments?booking_id={{bookingD}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "data.0.status": "payable"
+   },
+   "within": 60
+  },
+  {
+   "name": "provider failure answers 502",
+   "method": "POST",
+   "path": "/api/v1/payments",
+   "as": "owner",
+   "expect": 502,
+   "body": {
+    "booking_id": "{{bookingD}}",
+    "method": "card"
+   }
+  },
+  {
+   "name": "the attempt is failed",
+   "method": "GET",
+   "path": "/api/v1/payments?booking_id={{bookingD}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "data.0.status": "failed",
+    "data.0.failure_reason": "provider_unavailable"
+   }
+  }
+ ]
+}
