@@ -259,3 +259,5 @@ natural seam that merges alone.
 
 Changes after approval. Splitting a task or adding a fix task is recorded here; a change to a
 requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
+
+- 2026-12-22: added `T0-fix` (booking-service, test-only, no requirement or diagram change). `integration_kafka` fails intermittently with an rdkafka `DestroyBroker` metadata error on `fetch_watermarks`, on the base commit too, so no task in booking-service can pass its Verify list. T0-fix makes the test helper retry the metadata fetch. It merges before T2 is re-verified.
