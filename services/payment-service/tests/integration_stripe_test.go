@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -86,12 +87,19 @@ func TestStripeCreateSessionPostsTheCheckoutSessionWithIdempotencyKeyAndZeroDeci
 	if got.ProviderRef != "cs_test_1" || got.RedirectURL != "https://checkout.stripe.test/c/cs_test_1" {
 		t.Fatalf("unexpected session %+v", got)
 	}
-	if !got.ExpiresAt.After(now.Add(30 * time.Minute)) {
-		t.Fatalf("session lifetime below Stripe's 30 minute minimum: %v", got.ExpiresAt)
+	if !got.ExpiresAt.Equal(now.Add(10 * time.Minute)) {
+		t.Fatalf("returned expiry must be the requested hold expiry, got %v", got.ExpiresAt)
 	}
 	late, err := p.CreateSession(context.Background(), domain.SessionRequest{PaymentID: id, BookingID: booking, Amount: 1, ExpiresAt: now.Add(48 * time.Hour)})
-	if err != nil || !late.ExpiresAt.Equal(now.Add(23*time.Hour)) {
-		t.Fatalf("a far expiry must be clamped to 23 hours, got %v %v", late.ExpiresAt, err)
+	if err != nil || !late.ExpiresAt.Equal(now.Add(48*time.Hour)) {
+		t.Fatalf("returned expiry must stay the requested one, got %v %v", late.ExpiresAt, err)
+	}
+	sent := func(c recorded) string { return c.Form.Get("expires_at") }
+	if sent(fake.calls()[0]) != strconv.FormatInt(now.Add(31*time.Minute).Unix(), 10) {
+		t.Fatalf("a short hold must be sent to Stripe as 31 minutes, got %s", sent(fake.calls()[0]))
+	}
+	if sent(fake.calls()[1]) != strconv.FormatInt(now.Add(23*time.Hour).Unix(), 10) {
+		t.Fatalf("a far expiry must be sent to Stripe as 23 hours, got %s", sent(fake.calls()[1]))
 	}
 	req := fake.calls()[0]
 	if req.Method != http.MethodPost || req.Path != "/v1/checkout/sessions" {

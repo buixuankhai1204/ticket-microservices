@@ -117,12 +117,12 @@ func (p *Provider) CreateSession(ctx context.Context, req domain.SessionRequest)
 		return domain.Session{}, &domain.ProviderError{Reason: "return url missing"}
 	}
 	now := p.cfg.Now()
-	expiresAt := req.ExpiresAt
-	if earliest := now.Add(minSessionLifetime); expiresAt.Before(earliest) {
-		expiresAt = earliest
+	providerExpiry := req.ExpiresAt
+	if earliest := now.Add(minSessionLifetime); providerExpiry.Before(earliest) {
+		providerExpiry = earliest
 	}
-	if latest := now.Add(maxSessionLifetime); expiresAt.After(latest) {
-		expiresAt = latest
+	if latest := now.Add(maxSessionLifetime); providerExpiry.After(latest) {
+		providerExpiry = latest
 	}
 	name := req.Description
 	if name == "" {
@@ -138,7 +138,7 @@ func (p *Provider) CreateSession(ctx context.Context, req domain.SessionRequest)
 	form.Set("client_reference_id", req.PaymentID.String())
 	form.Set("success_url", returnURL)
 	form.Set("cancel_url", returnURL)
-	form.Set("expires_at", strconv.FormatInt(expiresAt.Unix(), 10))
+	form.Set("expires_at", strconv.FormatInt(providerExpiry.Unix(), 10))
 	form.Set("payment_method_types[0]", "card")
 	form.Set("line_items[0][quantity]", "1")
 	form.Set("line_items[0][price_data][currency]", currency)
@@ -159,7 +159,7 @@ func (p *Provider) CreateSession(ctx context.Context, req domain.SessionRequest)
 	if s.URL == "" {
 		return domain.Session{}, &domain.ProviderError{Transient: true, Reason: "session response has no url"}
 	}
-	return domain.Session{RedirectURL: s.URL, ProviderRef: s.ID, ExpiresAt: expiresAt}, nil
+	return domain.Session{RedirectURL: s.URL, ProviderRef: s.ID, ExpiresAt: req.ExpiresAt}, nil
 }
 
 func conflictAsTransient(resp httpx.Response, err error) error {
