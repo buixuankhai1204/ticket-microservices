@@ -26,6 +26,8 @@ type PaymentResponse struct {
 	HoldExpiresAt    *time.Time `json:"hold_expires_at,omitempty"`
 	SessionExpiresAt *time.Time `json:"session_expires_at,omitempty"`
 	RefundStatus     string     `json:"refund_status"`
+	RefundAttempts   int        `json:"refund_attempts"`
+	RefundRef        string     `json:"refund_ref,omitempty"`
 	RedirectURL      string     `json:"redirect_url,omitempty"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
@@ -61,6 +63,8 @@ func ToPaymentResponse(p domain.Payment, redirectURL string) PaymentResponse {
 		HoldExpiresAt:    p.HoldExpiresAt,
 		SessionExpiresAt: p.SessionExpiresAt,
 		RefundStatus:     string(p.RefundStatus),
+		RefundAttempts:   p.RefundAttempts,
+		RefundRef:        p.RefundRef,
 		RedirectURL:      redirectURL,
 		CreatedAt:        p.CreatedAt,
 		UpdatedAt:        p.UpdatedAt,

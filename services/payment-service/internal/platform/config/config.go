@@ -44,6 +44,12 @@ type Config struct {
 	PublicURL      string
 	StubSecret     string
 	StubFailCreate bool
+	StubRefundMode string
+
+	RefundInterval    time.Duration
+	RefundBatchSize   int
+	RefundMaxAttempts int
+	RefundStaleAfter  time.Duration
 
 	JWTPublicKey *rsa.PublicKey
 	JWTIssuer    string
@@ -66,6 +72,10 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		Env:                      "development",
 		Currency:                 "VND",
 		JWTIssuer:                "user-service",
+		RefundInterval:           15 * time.Second,
+		RefundBatchSize:          20,
+		RefundMaxAttempts:        8,
+		RefundStaleAfter:         5 * time.Minute,
 	}
 
 	if v := getenv("PORT"); v != "" {
@@ -145,6 +155,27 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		cfg.StubSecret = randomSecret()
 	}
 	cfg.StubFailCreate = strings.EqualFold(strings.TrimSpace(getenv("PAYMENT_STUB_FAIL_CREATE")), "true")
+
+	cfg.StubRefundMode = strings.ToLower(strings.TrimSpace(getenv("PAYMENT_STUB_REFUND_MODE")))
+	switch cfg.StubRefundMode {
+	case "", "transient", "permanent":
+	default:
+		return Config{}, fmt.Errorf("invalid PAYMENT_STUB_REFUND_MODE %q: want transient or permanent", cfg.StubRefundMode)
+	}
+	if v := getenv("PAYMENT_REFUND_INTERVAL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return Config{}, fmt.Errorf("invalid PAYMENT_REFUND_INTERVAL %q", v)
+		}
+		cfg.RefundInterval = d
+	}
+	if v := getenv("PAYMENT_REFUND_MAX_ATTEMPTS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			return Config{}, fmt.Errorf("invalid PAYMENT_REFUND_MAX_ATTEMPTS %q", v)
+		}
+		cfg.RefundMaxAttempts = n
+	}
 
 	key, err := loadRSAPublicKey(getenv("JWT_PUBLIC_KEY_FILE"))
 	if err != nil {

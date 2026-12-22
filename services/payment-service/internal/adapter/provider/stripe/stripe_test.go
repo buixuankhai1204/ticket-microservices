@@ -169,7 +169,7 @@ func TestEveryMethodReportsNotConfiguredWhenASecretIsEmpty(t *testing.T) {
 		if _, err := p.QueryStatus(context.Background(), domain.StatusQuery{}); !errors.Is(err, domain.ErrNotConfigured) {
 			t.Fatalf("QueryStatus: %v", err)
 		}
-		if err := p.Refund(context.Background(), domain.RefundRequest{}); !errors.Is(err, domain.ErrNotConfigured) {
+		if _, err := p.Refund(context.Background(), domain.RefundRequest{}); !errors.Is(err, domain.ErrNotConfigured) {
 			t.Fatalf("Refund: %v", err)
 		}
 		if _, err := p.ParseWebhook(request(sign(webhookKey, fixedNow, body), body), lookup(10000)); !errors.Is(err, domain.ErrNotConfigured) {

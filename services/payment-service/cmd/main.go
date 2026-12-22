@@ -12,6 +12,7 @@ import (
 	"time"
 
 	httpadapter "github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/http"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/job"
 	kafkaconsumer "github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/messaging/kafka"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/provider"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/repository/postgres"
@@ -101,6 +102,23 @@ func run(log logger.Logger) error {
 		cfg.ReturnURL,
 		log,
 	)
+	refundJob := job.NewRefundJob(
+		usecase.NewRunRefundsUseCase(pool, repo, postgres.NewAdvisoryLocker(pool), providers, usecase.RefundSettings{
+			BatchSize:   cfg.RefundBatchSize,
+			MaxAttempts: cfg.RefundMaxAttempts,
+			StaleAfter:  cfg.RefundStaleAfter,
+		}, log),
+		cfg.RefundInterval,
+		log,
+	)
+	job.RegisterFailedRefundsGauge(usecase.NewCountFailedRefundsUseCase(pool, repo), log)
+	var jobsWG sync.WaitGroup
+	jobsWG.Add(1)
+	go func() {
+		defer jobsWG.Done()
+		refundJob.Run(ctx)
+	}()
+
 	router := httpadapter.NewRouterWithRoutes(
 		httpadapter.Routes{
 			Health:   httpadapter.NewHealthHandler(pool),
@@ -142,6 +160,7 @@ func run(log logger.Logger) error {
 	}
 
 	consumersWG.Wait()
+	jobsWG.Wait()
 	return nil
 }
 

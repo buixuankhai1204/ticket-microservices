@@ -90,13 +90,15 @@ func (r *Repository) MarkSucceededForRefund(ctx context.Context, tx pgx.Tx, book
 }
 
 const paymentColumns = `id, booking_id, user_id, ticketed_event_id, amount_minor, currency, COALESCE(method, ''), status, attempt,
-	COALESCE(provider_ref, ''), COALESCE(failure_reason, ''), hold_expires_at, session_expires_at, refund_status, created_at, updated_at`
+	COALESCE(provider_ref, ''), COALESCE(failure_reason, ''), hold_expires_at, session_expires_at, refund_status,
+	refund_attempts, COALESCE(refund_ref, ''), COALESCE(refund_failure_reason, ''), paid_at, created_at, updated_at`
 
 func scanPayment(row pgx.Row) (domain.Payment, error) {
 	var p domain.Payment
 	var method, status, refund string
 	err := row.Scan(&p.ID, &p.BookingID, &p.UserID, &p.TicketedEventID, &p.AmountMinor, &p.Currency, &method, &status,
-		&p.Attempt, &p.ProviderRef, &p.FailureReason, &p.HoldExpiresAt, &p.SessionExpiresAt, &refund, &p.CreatedAt, &p.UpdatedAt)
+		&p.Attempt, &p.ProviderRef, &p.FailureReason, &p.HoldExpiresAt, &p.SessionExpiresAt, &refund,
+		&p.RefundAttempts, &p.RefundRef, &p.RefundFailure, &p.PaidAt, &p.CreatedAt, &p.UpdatedAt)
 	p.Method = domain.Method(method)
 	p.Status = domain.PaymentStatus(status)
 	p.RefundStatus = domain.RefundStatus(refund)
@@ -225,7 +227,7 @@ func (r *Repository) ListPayments(ctx context.Context, tx pgx.Tx, userID uuid.UU
 func (r *Repository) SettleAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, forRefund bool, now time.Time) (bool, error) {
 	tag, err := tx.Exec(ctx,
 		`UPDATE payments
-		 SET status = 'succeeded', updated_at = $3,
+		 SET status = 'succeeded', updated_at = $3, paid_at = $3,
 		     failure_reason = CASE WHEN $2 THEN failure_reason ELSE NULL END,
 		     refund_status = CASE WHEN $2 THEN 'pending' ELSE 'none' END,
 		     next_refund_at = CASE WHEN $2 THEN $3::timestamptz ELSE NULL END
@@ -265,4 +267,96 @@ func (r *Repository) WriteOutbox(ctx context.Context, tx pgx.Tx, ev domain.Outbo
 		return repoErr("delete outbox event", err)
 	}
 	return nil
+}
+
+func (r *Repository) RequeueStaleRefunds(ctx context.Context, tx pgx.Tx, staleBefore time.Time, now time.Time, maxAttempts int) (int64, error) {
+	tag, err := tx.Exec(ctx,
+		`UPDATE payments
+		 SET refund_attempts = refund_attempts + 1,
+		     refund_status = CASE WHEN refund_attempts + 1 >= $3 THEN 'failed' ELSE 'pending' END,
+		     refund_failure_reason = CASE WHEN refund_attempts + 1 >= $3 THEN 'attempts exhausted: the refund call never finished' ELSE refund_failure_reason END,
+		     next_refund_at = CASE WHEN refund_attempts + 1 >= $3 THEN NULL ELSE $2::timestamptz END,
+		     updated_at = $2
+		 WHERE refund_status = 'refunding' AND updated_at < $1`,
+		staleBefore, now, maxAttempts,
+	)
+	if err != nil {
+		return 0, repoErr("requeue stale refunds", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+func (r *Repository) HeartbeatRefund(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx, `UPDATE payments SET updated_at = $2 WHERE id = $1 AND refund_status = 'refunding'`, id, now)
+	if err != nil {
+		return false, repoErr("heartbeat refund", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (r *Repository) ClaimDueRefunds(ctx context.Context, tx pgx.Tx, now time.Time, limit int) ([]domain.Payment, error) {
+	rows, err := tx.Query(ctx,
+		`UPDATE payments SET refund_status = 'refunding', updated_at = $1
+		 WHERE id IN (
+		     SELECT id FROM payments
+		     WHERE refund_status = 'pending' AND next_refund_at <= $1
+		     ORDER BY next_refund_at, id
+		     LIMIT $2
+		     FOR UPDATE SKIP LOCKED
+		 )
+		 RETURNING `+paymentColumns,
+		now, limit,
+	)
+	if err != nil {
+		return nil, repoErr("claim due refunds", err)
+	}
+	defer rows.Close()
+	out := []domain.Payment{}
+	for rows.Next() {
+		p, err := scanPayment(rows)
+		if err != nil {
+			return nil, repoErr("scan claimed refund", err)
+		}
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, repoErr("claim due refunds", err)
+	}
+	return out, nil
+}
+
+func (r *Repository) MarkRefunded(ctx context.Context, tx pgx.Tx, id uuid.UUID, refundRef string, now time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx,
+		`UPDATE payments SET refund_status = 'refunded', refund_ref = $2, next_refund_at = NULL, updated_at = $3
+		 WHERE id = $1 AND refund_status = 'refunding'`,
+		id, refundRef, now,
+	)
+	if err != nil {
+		return false, repoErr("mark refunded", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (r *Repository) ApplyRefundFailure(ctx context.Context, tx pgx.Tx, id uuid.UUID, d domain.RefundDecision, now time.Time) (bool, error) {
+	var next *time.Time
+	if d.Status == domain.RefundPending {
+		next = &d.NextAt
+	}
+	tag, err := tx.Exec(ctx,
+		`UPDATE payments SET refund_status = $2, refund_attempts = $3, next_refund_at = $4, refund_failure_reason = $5, updated_at = $6
+		 WHERE id = $1 AND refund_status = 'refunding'`,
+		id, string(d.Status), d.Attempts, next, d.Reason, now,
+	)
+	if err != nil {
+		return false, repoErr("apply refund failure", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (r *Repository) CountFailedRefunds(ctx context.Context, tx pgx.Tx) (int, error) {
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM payments WHERE refund_status = 'failed'`).Scan(&n); err != nil {
+		return 0, repoErr("count failed refunds", err)
+	}
+	return n, nil
 }

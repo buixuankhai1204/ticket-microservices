@@ -237,7 +237,7 @@ func TestStripeRefundOnlySucceedsOnAConfirmedRefundAndUsesTheIdempotencyKey(t *t
 				}
 				return tc.refundStatus, tc.refund
 			}}
-			err := stripeAgainst(fake.server(t), time.Now()).Refund(context.Background(), domain.RefundRequest{PaymentID: id, ProviderRef: "cs_1", Amount: 5000})
+			_, err := stripeAgainst(fake.server(t), time.Now()).Refund(context.Background(), domain.RefundRequest{PaymentID: id, ProviderRef: "cs_1", Amount: 5000})
 			if (err != nil) != tc.wantErr || (err != nil && domain.IsTransientProviderError(err) != tc.wantTransient) {
 				t.Fatalf("got %v", err)
 			}
@@ -248,7 +248,7 @@ func TestStripeRefundOnlySucceedsOnAConfirmedRefundAndUsesTheIdempotencyKey(t *t
 				}
 			}
 			if post.Path != "/v1/refunds" || post.Form.Get("payment_intent") != "pi_1" || post.Form.Get("amount") != "5000" ||
-				post.Header.Get("Idempotency-Key") != "refund-"+id.String() {
+				post.Header.Get("Idempotency-Key") != id.String() {
 				t.Fatalf("unexpected refund request %+v", post)
 			}
 		})
@@ -259,7 +259,7 @@ func TestStripeRefundOfASessionThatWasNeverPaidIsRefusedWithoutCreatingARefund(t
 	fake := &fakeStripe{handle: func(int, recorded) (int, string) {
 		return 200, `{"id":"cs_1","status":"open","payment_status":"unpaid"}`
 	}}
-	err := stripeAgainst(fake.server(t), time.Now()).Refund(context.Background(), domain.RefundRequest{PaymentID: uuid.New(), ProviderRef: "cs_1", Amount: 1})
+	_, err := stripeAgainst(fake.server(t), time.Now()).Refund(context.Background(), domain.RefundRequest{PaymentID: uuid.New(), ProviderRef: "cs_1", Amount: 1})
 	if err == nil || domain.IsTransientProviderError(err) {
 		t.Fatalf("want a permanent error, got %v", err)
 	}

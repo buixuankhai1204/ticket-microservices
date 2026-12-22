@@ -21,6 +21,9 @@ const (
 	OutcomeSucceed = "succeed"
 	OutcomeFail    = "fail"
 	OutcomeExpire  = "expire"
+
+	RefundTransient = "transient"
+	RefundPermanent = "permanent"
 )
 
 var Outcomes = []string{OutcomeSucceed, OutcomeFail, OutcomeExpire}
@@ -29,6 +32,7 @@ type Config struct {
 	Secret     string
 	PublicURL  string
 	FailCreate bool
+	RefundMode string
 }
 
 type Provider struct {
@@ -127,6 +131,12 @@ func (p *Provider) QueryStatus(context.Context, domain.StatusQuery) (domain.Prov
 	return domain.OutcomeExpired, nil
 }
 
-func (p *Provider) Refund(context.Context, domain.RefundRequest) error {
-	return nil
+func (p *Provider) Refund(_ context.Context, req domain.RefundRequest) (string, error) {
+	switch p.cfg.RefundMode {
+	case RefundTransient:
+		return "", &domain.ProviderError{Transient: true, Reason: "stub forced refund 503"}
+	case RefundPermanent:
+		return "", &domain.ProviderError{Reason: "stub forced refund rejection"}
+	}
+	return "stub-refund-" + req.PaymentID.String(), nil
 }

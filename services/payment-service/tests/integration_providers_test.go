@@ -118,7 +118,7 @@ func TestVNPayRefundRetriesATransientFailureAndTreatsARejectionAsPermanent(t *te
 
 	f := &fakeVNPay{status: []int{503, 200}, responses: []map[string]string{signedResponse(providerKey, map[string]string{"vnp_ResponseCode": "00"})}}
 	srv := httptest.NewServer(f.handler())
-	if err := vnpayAgainst(srv, providerKey).Refund(context.Background(), req); err != nil {
+	if _, err := vnpayAgainst(srv, providerKey).Refund(context.Background(), req); err != nil {
 		t.Fatalf("503 then 200: %v", err)
 	}
 	srv.Close()
@@ -129,7 +129,7 @@ func TestVNPayRefundRetriesATransientFailureAndTreatsARejectionAsPermanent(t *te
 	rejected := &fakeVNPay{responses: []map[string]string{signedResponse(providerKey, map[string]string{"vnp_ResponseCode": "93"})}}
 	srv = httptest.NewServer(rejected.handler())
 	defer srv.Close()
-	err := vnpayAgainst(srv, providerKey).Refund(context.Background(), req)
+	_, err := vnpayAgainst(srv, providerKey).Refund(context.Background(), req)
 	if err == nil || domain.IsTransientProviderError(err) || rejected.calls.Load() != 1 {
 		t.Errorf("rejection: err %v calls %d", err, rejected.calls.Load())
 	}
@@ -137,7 +137,7 @@ func TestVNPayRefundRetriesATransientFailureAndTreatsARejectionAsPermanent(t *te
 	systemErr := &fakeVNPay{responses: []map[string]string{signedResponse(providerKey, map[string]string{"vnp_ResponseCode": "99"})}}
 	srv2 := httptest.NewServer(systemErr.handler())
 	defer srv2.Close()
-	if err := vnpayAgainst(srv2, providerKey).Refund(context.Background(), req); !domain.IsTransientProviderError(err) {
+	if _, err := vnpayAgainst(srv2, providerKey).Refund(context.Background(), req); !domain.IsTransientProviderError(err) {
 		t.Errorf("system error should be transient: %v", err)
 	}
 }
@@ -148,7 +148,7 @@ func TestVNPayRefundDuplicateRequestIsNeverSuccess(t *testing.T) {
 	for name, status := range map[string][]int{"first attempt": {200}, "after a 503 retry": {503, 200}} {
 		f := &fakeVNPay{status: status, responses: []map[string]string{duplicate}}
 		srv := httptest.NewServer(f.handler())
-		err := vnpayAgainst(srv, providerKey).Refund(context.Background(), req)
+		_, err := vnpayAgainst(srv, providerKey).Refund(context.Background(), req)
 		srv.Close()
 		if !domain.IsTransientProviderError(err) {
 			t.Errorf("%s: got %v, want a transient error", name, err)

@@ -1,0 +1,63 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: payment-refunds
+    folder: Saga integrity
+    interval: 1m
+    rules:
+      - uid: payment-refund-failed
+        title: A payment refund has failed
+        condition: C
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $values.B }} payment refund(s) failed: a customer of a cancelled booking is still charged"
+          description: >-
+            The refund job gave up on a paid attempt of a cancelled booking, after a permanent
+            rejection by the provider or after its last attempt. The row stays at
+            refund_status=failed with refund_failure_reason and the job never retries it. Read the
+            reason on the payment, refund through the provider dashboard, then set the row to
+            refunded by hand.
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              datasource:
+                type: prometheus
+                uid: prometheus
+              expr: "max(payment_refunds_failed)"
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              datasource:
+                type: __expr__
+                uid: __expr__
