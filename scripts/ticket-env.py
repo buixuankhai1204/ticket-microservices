@@ -108,7 +108,8 @@ def save_state(state, **changes):
     state.update(changes)
     state["updated_at"] = utcnow().isoformat(timespec="seconds")
     env_dir(state["id"]).mkdir(parents=True, exist_ok=True)
-    write_json(env_dir(state["id"]) / "state.json", state)
+    saved = {k: v for k, v in state.items() if k != "secret_settings"}
+    write_json(env_dir(state["id"]) / "state.json", saved)
 
 
 def all_states():
@@ -240,6 +241,26 @@ def parse_settings(pairs):
     return settings
 
 
+def secrets_file(env_id):
+    return env_dir(env_id) / "secrets.json"
+
+
+def load_secrets(env_id):
+    f = secrets_file(env_id)
+    return json.loads(f.read_text()) if f.exists() else {}
+
+
+def merge_settings(state, given):
+    secret = {k: v for k, v in given.items() if k in MANIFEST["secret_vars"]}
+    state["settings"] = {**state.get("settings", {}), **{k: v for k, v in given.items() if k not in secret}}
+    state["secret_settings"] = {**load_secrets(state["id"]), **secret}
+    if secret:
+        env_dir(state["id"]).mkdir(parents=True, exist_ok=True)
+        fd = os.open(secrets_file(state["id"]), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as out:
+            json.dump(state["secret_settings"], out)
+
+
 def compose_config(state):
     checkout = state["checkout"]
     env = clean_env()
@@ -247,6 +268,7 @@ def compose_config(state):
     env.update({f"{k}_HOST_PORT": str(p) for k, p in ports_for(state["slot"]).items()})
     env.update({var: state["admin_id"] for var in MANIFEST["admin_vars"]})
     env.update(state.get("settings", {}))
+    env.update({**load_secrets(state["id"]), **state.get("secret_settings", {})})
     r = run(["docker", "compose", "--env-file", os.devnull, "-f", f"{checkout}/docker-compose.yml",
              "--project-directory", checkout, "config", "--format", "json"], capture_output=True, env=env)
     if r.returncode != 0:
@@ -619,7 +641,7 @@ def cmd_up(a):
                      "services": [], "extras": [], "gateway": True, "branch": None, "pushed": False}
         state["services"] = closure(state["services"] + parse_list(a.services))
         state["extras"] = sorted({*state["extras"], *(a.with_ or [])})
-        state["settings"] = {**state.get("settings", {}), **parse_settings(a.set_)}
+        merge_settings(state, parse_settings(a.set_))
         if a.gateway is not None:
             state["gateway"] = a.gateway
         state["checkout"] = str(checkout)

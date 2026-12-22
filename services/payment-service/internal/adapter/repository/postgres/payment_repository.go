@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -219,4 +220,49 @@ func (r *Repository) ListPayments(ctx context.Context, tx pgx.Tx, userID uuid.UU
 		return nil, 0, repoErr("list payments", err)
 	}
 	return out, total, nil
+}
+
+func (r *Repository) SettleAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, forRefund bool, now time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx,
+		`UPDATE payments
+		 SET status = 'succeeded', updated_at = $3,
+		     failure_reason = CASE WHEN $2 THEN failure_reason ELSE NULL END,
+		     refund_status = CASE WHEN $2 THEN 'pending' ELSE 'none' END,
+		     next_refund_at = CASE WHEN $2 THEN $3::timestamptz ELSE NULL END
+		 WHERE id = $1 AND status IN ('payable', 'pending', 'failed', 'cancelled', 'expired')`,
+		id, forRefund, now,
+	)
+	if err != nil {
+		return false, repoErr("settle attempt", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (r *Repository) FailPendingAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx,
+		`UPDATE payments SET status = 'failed', failure_reason = $2, updated_at = $3
+		 WHERE id = $1 AND status = 'pending'`,
+		id, reason, now,
+	)
+	if err != nil {
+		return false, repoErr("fail pending attempt", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (r *Repository) WriteOutbox(ctx context.Context, tx pgx.Tx, ev domain.OutboxEvent) error {
+	payload, err := json.Marshal(ev)
+	if err != nil {
+		return &domain.RepositoryError{Err: fmt.Errorf("marshal outbox payload: %w", err)}
+	}
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO outbox_events (id, aggregate_id, aggregate_type, event_type, payload) VALUES ($1, $2, $3, $4, $5)`,
+		ev.EventID(), ev.AggregateID(), ev.AggregateType(), ev.EventType(), payload,
+	); err != nil {
+		return repoErr("insert outbox event", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM outbox_events WHERE id = $1`, ev.EventID()); err != nil {
+		return repoErr("delete outbox event", err)
+	}
+	return nil
 }

@@ -10,6 +10,7 @@ type Routes struct {
 	Health   *HealthHandler
 	StubPage *StubPageHandler
 	Payments *PaymentHandler
+	Webhooks *WebhookHandler
 	Auth     *Auth
 }
 
@@ -29,6 +30,12 @@ func NewRouterWithRoutes(routes Routes, mw ...Middleware) http.Handler {
 	mux.Handle("GET /metrics", promhttp.Handler())
 
 	mux.HandleFunc("GET /api/v1/payment-webhooks/stub/{id}", routes.StubPage.Page)
+
+	if routes.Webhooks != nil {
+		mux.HandleFunc("GET /api/v1/payment-webhooks/vnpay", routes.Webhooks.VNPay)
+		mux.HandleFunc("POST /api/v1/payment-webhooks/stripe", routes.Webhooks.Stripe)
+		mux.HandleFunc("POST /api/v1/payment-webhooks/stub", routes.Webhooks.Stub)
+	}
 
 	if routes.Payments != nil {
 		mux.HandleFunc("POST /api/v1/payments", routes.Auth.Require(routes.Payments.Create))
