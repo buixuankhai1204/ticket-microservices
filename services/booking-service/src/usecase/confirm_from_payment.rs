@@ -186,6 +186,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_amount_in_the_event_is_trusted_because_payment_service_verified_it() {
+        let mut booking = held(TimeDelta::minutes(1));
+        booking.subtotal_minor = Some(5_000);
+        let mut ev = payment_for(&booking);
+        ev.amount_minor = 1;
+        let (outcome, journal) = deliver(Some(booking), false, false, &ev).await;
+
+        assert!(!outcome.unwrap());
+        assert!(journal
+            .steps()
+            .contains(&"write_outbox BookingConfirmed".to_string()));
+    }
+
+    #[tokio::test]
     async fn a_duplicate_event_commits_and_changes_nothing() {
         let booking = held(TimeDelta::minutes(1));
         let ev = payment_for(&booking);

@@ -78,7 +78,7 @@ impl BookingResponse {
             hold_seconds_remaining: booking.hold_seconds_remaining(Utc::now()),
             subtotal_minor: booking.subtotal_minor,
             total_minor: booking.total_minor(),
-            payment_required: booking.payment_required(payments_enabled),
+            payment_required: booking.payment_required(payments_enabled, Utc::now()),
             discount: booking.visible_discount().map(DiscountResponse::from),
             created_at: booking.created_at,
             updated_at: booking.updated_at,

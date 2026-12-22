@@ -201,8 +201,12 @@ impl Booking {
         Ok(Some(total))
     }
 
-    pub fn payment_required(&self, payments_enabled: bool) -> bool {
-        payments_enabled && self.total_minor().is_some_and(|total| total > 0)
+    pub fn payment_required(&self, payments_enabled: bool, now: DateTime<Utc>) -> bool {
+        payments_enabled
+            && self.status == BookingStatus::Held
+            && !self.hold_expired(now)
+            && !self.discount_pending()
+            && self.total_minor().is_some_and(|total| total > 0)
     }
 
     pub fn expire_hold(&mut self, now: DateTime<Utc>) -> bool {
@@ -563,9 +567,14 @@ mod tests {
     #[test]
     fn a_booking_needs_payment_only_while_payments_are_on_and_the_total_is_above_zero() {
         let now = Utc::now();
-        assert!(priced_hold(now, Some(1)).payment_required(true));
-        assert!(!priced_hold(now, Some(1)).payment_required(false));
-        assert!(!priced_hold(now, Some(0)).payment_required(true));
-        assert!(!priced_hold(now, None).payment_required(true));
+        assert!(priced_hold(now, Some(1)).payment_required(true, now));
+        assert!(!priced_hold(now, Some(1)).payment_required(false, now));
+        assert!(!priced_hold(now, Some(0)).payment_required(true, now));
+        assert!(!priced_hold(now, None).payment_required(true, now));
+        let later = now + TimeDelta::minutes(11);
+        assert!(!priced_hold(now, Some(1)).payment_required(true, later));
+        let mut confirmed = priced_hold(now, Some(1));
+        confirmed.confirm(now).unwrap();
+        assert!(!confirmed.payment_required(true, now));
     }
 }

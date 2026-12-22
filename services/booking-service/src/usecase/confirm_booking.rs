@@ -3,7 +3,7 @@ use std::sync::Arc;
 use chrono::Utc;
 use uuid::Uuid;
 
-use crate::domain::{Booking, BookingConfirmed, BookingError, BookingStatus, DomainEvent};
+use crate::domain::{Booking, BookingConfirmed, BookingError, DomainEvent};
 use crate::platform::port::{BookingRepository, Transactor};
 
 pub struct ConfirmBookingUseCase {
@@ -42,12 +42,12 @@ impl ConfirmBookingUseCase {
         {
             return Err(BookingError::EventCancelled);
         }
-        if booking.status == BookingStatus::Held && booking.payment_required(self.payments_enabled)
-        {
+        let now = Utc::now();
+        if booking.payment_required(self.payments_enabled, now) {
             return Err(BookingError::PaymentRequired);
         }
 
-        if booking.confirm(Utc::now())? {
+        if booking.confirm(now)? {
             self.booking_repository
                 .update_status(&mut tx, &booking)
                 .await?;
@@ -198,6 +198,19 @@ mod tests {
 
         let (outcome, _) = confirm_on(priced, false, false).await;
         assert_eq!(outcome.unwrap().status, BookingStatus::Confirmed);
+
+        let mut expired = held(TimeDelta::minutes(11));
+        expired.subtotal_minor = Some(1_000);
+        let (outcome, _) = confirm_on(expired, false, true).await;
+        assert!(matches!(outcome, Err(BookingError::HoldExpired)));
+
+        let mut awaiting = held(TimeDelta::minutes(1));
+        awaiting.subtotal_minor = Some(1_000);
+        awaiting
+            .request_discount(Discount::request(20).unwrap(), Utc::now())
+            .unwrap();
+        let (outcome, _) = confirm_on(awaiting, false, true).await;
+        assert!(matches!(outcome, Err(BookingError::DiscountPending)));
 
         let mut free = held(TimeDelta::minutes(1));
         free.subtotal_minor = Some(0);
