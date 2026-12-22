@@ -79,30 +79,31 @@ func vnpayAgainst(srv *httptest.Server, secret string) domain.PaymentProvider {
 
 func TestVNPayQueryStatusMapsProviderAnswersAndRejectsAForgedResponse(t *testing.T) {
 	tests := []struct {
-		name   string
-		fields map[string]string
-		secret string
-		want   domain.ProviderOutcome
-		errNil bool
+		name          string
+		fields        map[string]string
+		secret        string
+		want          domain.ProviderOutcome
+		errNil        bool
+		wantTransient bool
 	}{
-		{"paid", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "00"}, providerKey, domain.OutcomePaid, true},
-		{"still pending", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "01"}, providerKey, domain.OutcomePending, true},
-		{"failed", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "02"}, providerKey, domain.OutcomeFailed, true},
-		{"status 04", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "04"}, providerKey, "", false},
-		{"status 05", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "05"}, providerKey, domain.OutcomePending, true},
-		{"status 06", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "06"}, providerKey, domain.OutcomePending, true},
-		{"status 07", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "07"}, providerKey, "", false},
-		{"status 09", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "09"}, providerKey, "", false},
-		{"unknown status", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "42"}, providerKey, "", false},
-		{"not found yet is pending, never expired", map[string]string{"vnp_ResponseCode": "91"}, providerKey, domain.OutcomePending, true},
-		{"forged signature", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "00"}, providerKey + "x", "", false},
+		{"paid", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "00"}, providerKey, domain.OutcomePaid, true, false},
+		{"still pending", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "01"}, providerKey, domain.OutcomePending, true, false},
+		{"failed", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "02"}, providerKey, domain.OutcomeFailed, true, false},
+		{"status 04", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "04"}, providerKey, "", false, true},
+		{"status 05", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "05"}, providerKey, domain.OutcomePending, true, false},
+		{"status 06", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "06"}, providerKey, domain.OutcomePending, true, false},
+		{"status 07", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "07"}, providerKey, "", false, true},
+		{"status 09", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "09"}, providerKey, "", false, true},
+		{"unknown status", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "42"}, providerKey, "", false, true},
+		{"not found yet is pending, never expired", map[string]string{"vnp_ResponseCode": "91"}, providerKey, domain.OutcomePending, true, false},
+		{"forged signature", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "00"}, providerKey + "x", "", false, false},
 	}
 	for _, tc := range tests {
 		f := &fakeVNPay{responses: []map[string]string{signedResponse(tc.secret, tc.fields)}}
 		srv := httptest.NewServer(f.handler())
 		got, err := vnpayAgainst(srv, providerKey).QueryStatus(context.Background(), domain.StatusQuery{PaymentID: uuid.New(), CreatedAt: time.Now()})
 		srv.Close()
-		if (err == nil) != tc.errNil || got != tc.want {
+		if (err == nil) != tc.errNil || got != tc.want || (err != nil && domain.IsTransientProviderError(err) != tc.wantTransient) {
 			t.Errorf("%s: got %q, %v", tc.name, got, err)
 		}
 		if f.lastBody["vnp_Command"] != "querydr" || f.lastBody["vnp_SecureHash"] == "" {
