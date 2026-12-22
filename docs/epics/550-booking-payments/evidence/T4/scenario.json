@@ -58,7 +58,8 @@
    "expect": 200,
    "save": {
     "seat1": "data.0.id",
-    "seat2": "data.1.id"
+    "seat2": "data.1.id",
+    "seat3": "data.2.id"
    }
   },
   {
@@ -161,23 +162,52 @@
    "within": 90
   },
   {
-   "name": "PaymentSucceeded for the expired hold changes nothing",
-   "method": "GET",
-   "path": "/api/v1/bookings/{{b}}",
+   "name": "owner books a third seat",
+   "method": "POST",
+   "path": "/api/v1/bookings",
    "as": "owner",
-   "expect": 200,
-   "match": {
-    "status": "held"
+   "expect": 202,
+   "save": {
+    "c": "id"
+   },
+   "body": {
+    "event_id": "{{event}}",
+    "seat_ids": [
+     "{{seat3}}"
+    ]
    }
   },
   {
-   "name": "still held on a second read",
+   "name": "third booking is held",
+   "method": "GET",
+   "path": "/api/v1/bookings/{{c}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "status": "held"
+   },
+   "within": 90
+  },
+  {
+   "name": "PaymentSucceeded for the third booking, sent after the expired one, confirms it",
+   "method": "GET",
+   "path": "/api/v1/bookings/{{c}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "status": "confirmed"
+   },
+   "within": 90
+  },
+  {
+   "name": "the expired hold is still held after its PaymentSucceeded was read",
    "method": "GET",
    "path": "/api/v1/bookings/{{b}}",
    "as": "owner",
    "expect": 200,
    "match": {
-    "status": "held"
+    "status": "held",
+    "hold_seconds_remaining": 0
    }
   }
  ]
