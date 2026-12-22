@@ -3,6 +3,7 @@ package kafka
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -44,5 +45,17 @@ func TestBookingPaymentRequestedParsesTheFrozenAmount(t *testing.T) {
 	}
 	if _, err := ParseBookingPaymentRequested([]byte(`{"event_id":"nope"}`)); err == nil {
 		t.Fatal("a bad id parsed")
+	}
+}
+
+func TestABadCurrencyOrAnOverlongValueIsRejectedWithoutEchoingItAll(t *testing.T) {
+	long := strings.Repeat("x", 500)
+	base := `{"event_id":"11111111-1111-1111-1111-111111111111","booking_id":"22222222-2222-2222-2222-222222222222","user_id":"33333333-3333-3333-3333-333333333333","ticketed_event_id":"44444444-4444-4444-4444-444444444444","amount_minor":1,"currency":%q,"hold_expires_at":"2026-12-22T10:10:00Z","occurred_at":"2026-12-22T10:00:00Z"}`
+	if _, err := ParseBookingPaymentRequested([]byte(fmt.Sprintf(base, "vnd"))); err == nil {
+		t.Fatal("a lower-case currency parsed")
+	}
+	_, err := ParseBookingPaymentRequested([]byte(fmt.Sprintf(base, long)))
+	if err == nil || len(err.Error()) > 120 {
+		t.Fatalf("err=%v", err)
 	}
 }

@@ -34,7 +34,10 @@ func (uc *RecordPayableUseCase) Execute(ctx context.Context, ev domain.BookingPa
 		return false, err
 	}
 	if already {
-		return true, tx.Commit(ctx)
+		if err := tx.Commit(ctx); err != nil {
+			return true, &domain.RepositoryError{Err: err}
+		}
+		return true, nil
 	}
 
 	if err := uc.repo.LockBooking(ctx, tx, ev.BookingID); err != nil {

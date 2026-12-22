@@ -3,6 +3,7 @@ package kafka
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -73,6 +74,9 @@ func ParseBookingPaymentRequested(b []byte) (domain.BookingPaymentRequested, err
 	if err != nil {
 		return domain.BookingPaymentRequested{}, err
 	}
+	if len(w.Currency) != 3 || strings.ToUpper(w.Currency) != w.Currency {
+		return domain.BookingPaymentRequested{}, fmt.Errorf("bad currency %q", truncate(w.Currency))
+	}
 	hold, err := parseRFC3339("hold_expires_at", w.HoldExpiresAt)
 	if err != nil {
 		return domain.BookingPaymentRequested{}, err
@@ -122,7 +126,7 @@ func parseUUIDs(fields map[string]string) (map[string]uuid.UUID, error) {
 	for name, s := range fields {
 		id, err := uuid.Parse(s)
 		if err != nil {
-			return nil, fmt.Errorf("bad %s %q: %w", name, s, err)
+			return nil, fmt.Errorf("bad %s %q: %w", name, truncate(s), err)
 		}
 		out[name] = id
 	}
@@ -132,7 +136,14 @@ func parseUUIDs(fields map[string]string) (map[string]uuid.UUID, error) {
 func parseRFC3339(field, s string) (time.Time, error) {
 	t, err := time.Parse(time.RFC3339, s)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("bad %s %q: %w", field, s, err)
+		return time.Time{}, fmt.Errorf("bad %s %q: %w", field, truncate(s), err)
 	}
 	return t, nil
+}
+
+func truncate(s string) string {
+	if len(s) > 64 {
+		return s[:64]
+	}
+	return s
 }

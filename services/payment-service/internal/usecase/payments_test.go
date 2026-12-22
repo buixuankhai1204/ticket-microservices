@@ -133,3 +133,31 @@ func TestAFailedStepRollsBackWithoutCommitting(t *testing.T) {
 		t.Fatal("committed after failure")
 	}
 }
+
+func TestAFailedCommitOnTheDuplicatePathIsARepositoryErrorSoItIsRetried(t *testing.T) {
+	commitFailure := errors.New("connection reset")
+	run := map[string]func(db *FakeDB, repo *MockRepository) error{
+		"record payable": func(db *FakeDB, repo *MockRepository) error {
+			ev := requested()
+			repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), ev.EventID).Return(true, nil)
+			_, err := usecase.NewRecordPayableUseCase(db, repo).Execute(context.Background(), ev)
+			return err
+		},
+		"cancel for booking": func(db *FakeDB, repo *MockRepository) error {
+			ev := cancelled()
+			repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), ev.EventID).Return(true, nil)
+			_, err := usecase.NewCancelForBookingUseCase(db, repo, "VND").Execute(context.Background(), ev)
+			return err
+		},
+	}
+	for name, fn := range run {
+		t.Run(name, func(t *testing.T) {
+			db := &FakeDB{CommitErr: commitFailure}
+			err := fn(db, NewMockRepository(gomock.NewController(t)))
+			var repoErr *domain.RepositoryError
+			if !errors.As(err, &repoErr) || !errors.Is(err, commitFailure) {
+				t.Fatalf("err=%v, want a RepositoryError wrapping the commit failure", err)
+			}
+		})
+	}
+}
