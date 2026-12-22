@@ -66,7 +66,7 @@ sequenceDiagram
     participant BDB as booking DB
 
     VP->>PS: GET /api/v1/payment-webhooks/vnpay (planned)
-    PS->>PDB: txn: verify HMAC and amount → processed_events? → payments succeeded + outbox(PaymentSucceeded) (planned)
+    PS->>PDB: txn: after the HMAC check, a read-only payment lookup for the amount check, then in the write transaction the booking advisory lock → processed_events? → payments succeeded + outbox(PaymentSucceeded) (planned)
     PS-->>VP: 200 OK {RspCode 00} (planned)
     Note over PDB,K: Debezium tails the WAL
     PS->>K: PaymentSucceeded (payment.events, key=booking_id) (planned)
@@ -109,7 +109,7 @@ sequenceDiagram
     end
     W->>SP: browser redirect, customer pays with Visa or another card
     SP->>PS: POST /api/v1/payment-webhooks/stripe (planned)
-    PS->>PDB: txn: verify signature and amount → processed_events? → payments succeeded + outbox(PaymentSucceeded) (planned)
+    PS->>PDB: txn: after the signature check, a read-only payment lookup for the amount check, then in the write transaction the booking advisory lock → processed_events? → payments succeeded + outbox(PaymentSucceeded) (planned)
     PS-->>SP: 200 OK (planned)
     PS->>K: PaymentSucceeded (payment.events, key=booking_id) (planned)
 ```
@@ -132,13 +132,13 @@ sequenceDiagram
     alt signature invalid or unknown payment or amount differs
         PS-->>SP: 400 Bad Request, nothing written (planned)
     else event id already processed
-        PS->>PDB: txn: verify signature → processed_events? → exists, no change (planned)
+        PS->>PDB: txn: after the signature check, the booking advisory lock → processed_events? → exists, no change (planned)
         PS-->>SP: 200 OK (planned)
     else provider reports failed or expired
-        PS->>PDB: txn: verify signature → processed_events? → pending attempt failed with reason (planned)
+        PS->>PDB: txn: after the signature check, the booking advisory lock → processed_events? → pending attempt failed with reason (planned)
         PS-->>SP: 200 OK (planned)
     else success on an attempt that is cancelled or failed
-        PS->>PDB: txn: verify signature → processed_events? → attempt succeeded, and when it was cancelled or the booking is cancelled or another attempt is pending or paid: refund_status pending, no event, otherwise outbox(PaymentSucceeded) (planned)
+        PS->>PDB: txn: after the signature check, the booking advisory lock → processed_events? → attempt succeeded, and when it was cancelled or the booking is cancelled or another attempt is pending or paid: refund_status pending, no event, otherwise outbox(PaymentSucceeded) (planned)
         PS-->>SP: 200 OK (planned)
     end
     W->>PS: GET /api/v1/payments/{id} (planned)
@@ -150,6 +150,15 @@ sequenceDiagram
     W->>PS: POST /api/v1/payments after the booking was cancelled or the hold expired (planned)
     PS-->>W: 409 Conflict, no attempt created and no provider call (planned)
 ```
+
+Webhook handling refinements, approved by the user in chat on 2026-12-22, that the arrows above summarise:
+the signature is always verified before any database read; the amount check reads the payment in its own short
+read-only transaction; the write transaction takes the per-booking advisory lock first (the same lock
+`POST /api/v1/payments` and the cancel consumer take); an event that verifies but names no payment (for example an
+unrelated Stripe event type, or a provider status still in flight) is recorded in `processed_events` and answered 200
+with no state change and no event; VNPay always answers HTTP 200 with a `RspCode` in the body (00 success, 02 already
+confirmed, 97 invalid signature, 01 unknown order, 04 amount mismatch, 99 malformed), and 503 when the provider is
+not configured; Stripe answers 200 or 400.
 
 For VNPay the replay arm answers `RspCode 02` and the event key is `vnp_TxnRef` plus `vnp_TransactionNo`.
 Stripe never tells us a customer walked away, so a new attempt, not an event, ends the older one; if the
@@ -238,7 +247,7 @@ sequenceDiagram
     W->>PS: GET /api/v1/payment-webhooks/stub/{id} (planned)
     PS-->>W: 200 OK {page with signed outcome buttons} (planned)
     W->>PS: POST /api/v1/payment-webhooks/stub {payment_id, outcome, signature} (planned)
-    PS->>PDB: txn: verify stub signature → processed_events? → settle as D2 or D4 (planned)
+    PS->>PDB: txn: after the stub signature check, the booking advisory lock → processed_events? → settle as D2 or D4 (planned)
     PS-->>W: 303 See Other to PAYMENT_RETURN_URL (planned)
     PS->>K: PaymentSucceeded (payment.events, key=booking_id) (planned)
 ```
