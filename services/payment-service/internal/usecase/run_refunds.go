@@ -8,6 +8,12 @@ import (
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/port"
 )
 
+const (
+	refundLockKey       int64 = 550010
+	refundCallTimeout         = 60 * time.Second
+	refundRecordTimeout       = 15 * time.Second
+)
+
 type RefundSettings struct {
 	BatchSize   int
 	MaxAttempts int
@@ -26,19 +32,24 @@ type RefundTally struct {
 type RunRefundsUseCase struct {
 	db        port.Transactor
 	repo      port.Repository
+	locker    port.Locker
 	providers domain.ProviderRegistry
 	settings  RefundSettings
 }
 
-func NewRunRefundsUseCase(db port.Transactor, repo port.Repository, providers domain.ProviderRegistry, settings RefundSettings) *RunRefundsUseCase {
-	return &RunRefundsUseCase{db: db, repo: repo, providers: providers, settings: settings}
+func NewRunRefundsUseCase(db port.Transactor, repo port.Repository, locker port.Locker, providers domain.ProviderRegistry, settings RefundSettings) *RunRefundsUseCase {
+	return &RunRefundsUseCase{db: db, repo: repo, locker: locker, providers: providers, settings: settings}
 }
 
 func (uc *RunRefundsUseCase) Execute(ctx context.Context) (RefundTally, error) {
 	var tally RefundTally
-	now := time.Now().UTC()
+	unlock, acquired, err := uc.locker.TryLock(ctx, refundLockKey)
+	if err != nil || !acquired {
+		return tally, err
+	}
+	defer unlock()
 
-	claimed, requeued, err := uc.claim(ctx, now)
+	claimed, requeued, err := uc.claim(ctx, time.Now().UTC())
 	tally.Requeued = requeued
 	if err != nil {
 		return tally, err
@@ -46,7 +57,11 @@ func (uc *RunRefundsUseCase) Execute(ctx context.Context) (RefundTally, error) {
 	tally.Claimed = len(claimed)
 
 	var firstErr error
-	for _, p := range claimed {
+	for i, p := range claimed {
+		if ctx.Err() != nil {
+			tally.Abandoned += len(claimed) - i
+			break
+		}
 		if err := uc.refundOne(ctx, p, &tally); err != nil && firstErr == nil {
 			firstErr = err
 		}
@@ -61,14 +76,7 @@ func (uc *RunRefundsUseCase) claim(ctx context.Context, now time.Time) ([]domain
 	}
 	defer tx.Rollback(ctx)
 
-	acquired, err := uc.repo.TryRefundLock(ctx, tx)
-	if err != nil {
-		return nil, 0, err
-	}
-	if !acquired {
-		return nil, 0, tx.Commit(ctx)
-	}
-	requeued, err := uc.repo.RequeueStaleRefunds(ctx, tx, now.Add(-uc.settings.StaleAfter), now)
+	requeued, err := uc.repo.RequeueStaleRefunds(ctx, tx, now.Add(-uc.settings.StaleAfter), now, uc.settings.MaxAttempts)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -82,14 +90,34 @@ func (uc *RunRefundsUseCase) claim(ctx context.Context, now time.Time) ([]domain
 	return claimed, requeued, nil
 }
 
+func (uc *RunRefundsUseCase) heartbeat(ctx context.Context, p domain.Payment) (bool, error) {
+	tx, err := uc.db.Begin(ctx)
+	if err != nil {
+		return false, &domain.RepositoryError{Err: err}
+	}
+	defer tx.Rollback(ctx)
+	still, err := uc.repo.HeartbeatRefund(ctx, tx, p.ID, time.Now().UTC())
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, &domain.RepositoryError{Err: err}
+	}
+	return still, nil
+}
+
 func (uc *RunRefundsUseCase) refundOne(ctx context.Context, p domain.Payment, tally *RefundTally) error {
-	ref, callErr := uc.callProvider(ctx, p)
-	if callErr != nil && ctx.Err() != nil {
+	if still, err := uc.heartbeat(ctx, p); err != nil || !still {
 		tally.Abandoned++
-		return nil
+		return err
 	}
 
-	record := context.WithoutCancel(ctx)
+	callCtx, cancelCall := context.WithTimeout(context.WithoutCancel(ctx), refundCallTimeout)
+	ref, callErr := uc.callProvider(callCtx, p)
+	cancelCall()
+
+	record, cancelRecord := context.WithTimeout(context.WithoutCancel(ctx), refundRecordTimeout)
+	defer cancelRecord()
 	now := time.Now().UTC()
 	decision := domain.RefundDecision{}
 	if callErr != nil {
@@ -102,10 +130,11 @@ func (uc *RunRefundsUseCase) refundOne(ctx context.Context, p domain.Payment, ta
 	}
 	defer tx.Rollback(record)
 
+	var recorded bool
 	if callErr == nil {
-		_, err = uc.repo.MarkRefunded(record, tx, p.ID, ref, now)
+		recorded, err = uc.repo.MarkRefunded(record, tx, p.ID, ref, now)
 	} else {
-		_, err = uc.repo.ApplyRefundFailure(record, tx, p.ID, decision, now)
+		recorded, err = uc.repo.ApplyRefundFailure(record, tx, p.ID, decision, now)
 	}
 	if err != nil {
 		return err
@@ -115,6 +144,8 @@ func (uc *RunRefundsUseCase) refundOne(ctx context.Context, p domain.Payment, ta
 	}
 
 	switch {
+	case !recorded:
+		tally.Abandoned++
 	case callErr == nil:
 		tally.Refunded++
 	case decision.Status == domain.RefundFailed:
@@ -126,6 +157,9 @@ func (uc *RunRefundsUseCase) refundOne(ctx context.Context, p domain.Payment, ta
 }
 
 func (uc *RunRefundsUseCase) callProvider(ctx context.Context, p domain.Payment) (string, error) {
+	if p.Method == domain.MethodVNPay && p.PaidAt == nil {
+		return "", &domain.ProviderError{Reason: "paid_at is unknown, VNPay needs the transaction date"}
+	}
 	prov, err := uc.providers.For(p.Method)
 	if err != nil {
 		return "", &domain.ProviderError{Reason: "no provider for method " + string(p.Method)}

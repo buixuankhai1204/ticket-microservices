@@ -63,7 +63,7 @@ type registry struct{ p domain.PaymentProvider }
 func (r registry) For(domain.Method) (domain.PaymentProvider, error) { return r.p, nil }
 
 func refundRunner(f *fixture, p domain.PaymentProvider, max int) *usecase.RunRefundsUseCase {
-	return usecase.NewRunRefundsUseCase(f.pool, postgres.New(), registry{p}, usecase.RefundSettings{BatchSize: 10, MaxAttempts: max, StaleAfter: 5 * time.Minute})
+	return usecase.NewRunRefundsUseCase(f.pool, postgres.New(), postgres.NewAdvisoryLocker(f.pool), registry{p}, usecase.RefundSettings{BatchSize: 10, MaxAttempts: max, StaleAfter: 5 * time.Minute})
 }
 
 func (f *fixture) paidAndCancelled(t *testing.T) uuid.UUID {
@@ -216,14 +216,25 @@ func TestARefundingRowOlderThanFiveMinutesIsReturnedToPendingAndRefunded(t *test
 		`UPDATE payments SET refund_status = 'refunding', updated_at = now() - interval '1 minute' WHERE booking_id = $1`, fresh); err != nil {
 		t.Fatal(err)
 	}
+	hung := f.paidAndCancelled(t)
+	if _, err := f.pool.Exec(context.Background(),
+		`UPDATE payments SET refund_status = 'refunding', refund_attempts = 2, updated_at = now() - interval '6 minutes' WHERE booking_id = $1`, hung); err != nil {
+		t.Fatal(err)
+	}
 	prov := &scriptedRefunds{}
 
 	tally, err := refundRunner(f, prov, 3).Execute(context.Background())
-	if err != nil || tally.Requeued != 1 || tally.Refunded != 1 {
+	if err != nil || tally.Requeued != 2 || tally.Refunded != 1 {
 		t.Fatalf("tally %+v err %v", tally, err)
 	}
-	if f.refundRow(t, stale).status != "refunded" || f.refundRow(t, fresh).status != "refunding" {
-		t.Fatalf("stale %+v fresh %+v", f.refundRow(t, stale), f.refundRow(t, fresh))
+	if got := f.refundRow(t, stale); got.status != "refunded" || got.attempts != 1 {
+		t.Fatalf("stale %+v", got)
+	}
+	if got := f.refundRow(t, fresh); got.status != "refunding" {
+		t.Fatalf("fresh %+v", got)
+	}
+	if got := f.refundRow(t, hung); got.status != "failed" || got.attempts != 3 || got.reason == "" {
+		t.Fatalf("a call that never finished must reach the attempt limit: %+v", got)
 	}
 }
 

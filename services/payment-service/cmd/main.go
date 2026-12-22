@@ -103,7 +103,7 @@ func run(log logger.Logger) error {
 		log,
 	)
 	refundJob := job.NewRefundJob(
-		usecase.NewRunRefundsUseCase(pool, repo, providers, usecase.RefundSettings{
+		usecase.NewRunRefundsUseCase(pool, repo, postgres.NewAdvisoryLocker(pool), providers, usecase.RefundSettings{
 			BatchSize:   cfg.RefundBatchSize,
 			MaxAttempts: cfg.RefundMaxAttempts,
 			StaleAfter:  cfg.RefundStaleAfter,
@@ -111,7 +111,7 @@ func run(log logger.Logger) error {
 		cfg.RefundInterval,
 		log,
 	)
-	job.RegisterFailedRefundsGauge(pool, repo)
+	job.RegisterFailedRefundsGauge(usecase.NewCountFailedRefundsUseCase(pool, repo), log)
 	var jobsWG sync.WaitGroup
 	jobsWG.Add(1)
 	go func() {

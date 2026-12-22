@@ -25,6 +25,18 @@ func (p *refundProvider) Refund(_ context.Context, req domain.RefundRequest) (st
 	return p.ref, p.err
 }
 
+type fakeLocker struct {
+	refuse   bool
+	unlocked int
+}
+
+func (l *fakeLocker) TryLock(context.Context, int64) (func(), bool, error) {
+	if l.refuse {
+		return nil, false, nil
+	}
+	return func() { l.unlocked++ }, true, nil
+}
+
 var refundSettings = usecase.RefundSettings{BatchSize: 10, MaxAttempts: 3, StaleAfter: 5 * time.Minute}
 
 func claimed(attempts int) domain.Payment {
@@ -35,11 +47,25 @@ func claimed(attempts int) domain.Payment {
 }
 
 func refundFixture(t *testing.T, prov *refundProvider) (*FakeDB, *MockRepository, *usecase.RunRefundsUseCase) {
+	db, repo, _, uc := refundFixtureWithLocker(t, prov, &fakeLocker{})
+	return db, repo, uc
+}
+
+func refundFixtureWithLocker(t *testing.T, prov *refundProvider, locker *fakeLocker) (*FakeDB, *MockRepository, *fakeLocker, *usecase.RunRefundsUseCase) {
 	t.Helper()
 	db := &FakeDB{}
 	prov.db = db
 	repo := NewMockRepository(gomock.NewController(t))
-	return db, repo, usecase.NewRunRefundsUseCase(db, repo, fakeRegistry{prov}, refundSettings)
+	return db, repo, locker, usecase.NewRunRefundsUseCase(db, repo, locker, fakeRegistry{prov}, refundSettings)
+}
+
+func expectClaim(repo *MockRepository, claimedRows ...domain.Payment) {
+	repo.EXPECT().RequeueStaleRefunds(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), 3).Return(int64(0), nil)
+	repo.EXPECT().ClaimDueRefunds(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(claimedRows, nil)
+}
+
+func expectHeartbeat(repo *MockRepository, p domain.Payment, still bool) {
+	repo.EXPECT().HeartbeatRefund(gomock.Any(), gomock.Any(), p.ID, gomock.Any()).Return(still, nil)
 }
 
 func TestRefundJobClaimsUnderTheLockCallsTheProviderAfterCommitThenRecordsRefunded(t *testing.T) {
@@ -48,9 +74,9 @@ func TestRefundJobClaimsUnderTheLockCallsTheProviderAfterCommitThenRecordsRefund
 	p := claimed(0)
 
 	gomock.InOrder(
-		repo.EXPECT().TryRefundLock(gomock.Any(), gomock.Any()).Return(true, nil),
-		repo.EXPECT().RequeueStaleRefunds(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(int64(1), nil),
+		repo.EXPECT().RequeueStaleRefunds(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), 3).Return(int64(1), nil),
 		repo.EXPECT().ClaimDueRefunds(gomock.Any(), gomock.Any(), gomock.Any(), 10).Return([]domain.Payment{p}, nil),
+		repo.EXPECT().HeartbeatRefund(gomock.Any(), gomock.Any(), p.ID, gomock.Any()).Return(true, nil),
 		repo.EXPECT().MarkRefunded(gomock.Any(), gomock.Any(), p.ID, "re_1", gomock.Any()).Return(true, nil),
 	)
 
@@ -61,7 +87,7 @@ func TestRefundJobClaimsUnderTheLockCallsTheProviderAfterCommitThenRecordsRefund
 	if len(prov.refundedIn) != 1 || prov.refundedIn[0] {
 		t.Fatalf("provider was called inside a transaction: %v", prov.refundedIn)
 	}
-	want := []string{"begin", "commit", "begin", "commit"}
+	want := []string{"begin", "commit", "begin", "commit", "begin", "commit"}
 	if got := db.Calls(); len(got) != len(want) {
 		t.Fatalf("calls %v, want %v", got, want)
 	}
@@ -69,11 +95,10 @@ func TestRefundJobClaimsUnderTheLockCallsTheProviderAfterCommitThenRecordsRefund
 
 func TestRefundJobDoesNothingWhenAnotherInstanceHoldsTheLock(t *testing.T) {
 	prov := &refundProvider{}
-	db, repo, uc := refundFixture(t, prov)
-	repo.EXPECT().TryRefundLock(gomock.Any(), gomock.Any()).Return(false, nil)
+	db, _, _, uc := refundFixtureWithLocker(t, prov, &fakeLocker{refuse: true})
 
 	tally, err := uc.Execute(context.Background())
-	if err != nil || tally.Claimed != 0 || len(prov.refundedIn) != 0 || !db.Committed() {
+	if err != nil || tally.Claimed != 0 || len(prov.refundedIn) != 0 || db.Begun() {
 		t.Fatalf("tally %+v err %v calls %v", tally, err, db.Calls())
 	}
 }
@@ -95,9 +120,8 @@ func TestRefundJobRecordsEachFailureKindAfterTheProviderAnswers(t *testing.T) {
 			prov := &refundProvider{err: tc.err}
 			_, repo, uc := refundFixture(t, prov)
 			p := claimed(tc.attempts)
-			repo.EXPECT().TryRefundLock(gomock.Any(), gomock.Any()).Return(true, nil)
-			repo.EXPECT().RequeueStaleRefunds(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(int64(0), nil)
-			repo.EXPECT().ClaimDueRefunds(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return([]domain.Payment{p}, nil)
+			expectClaim(repo, p)
+			expectHeartbeat(repo, p, true)
 			repo.EXPECT().ApplyRefundFailure(gomock.Any(), gomock.Any(), p.ID, gomock.Any(), gomock.Any()).DoAndReturn(
 				func(_ context.Context, _ any, _ uuid.UUID, d domain.RefundDecision, _ time.Time) (bool, error) {
 					if d.Status != tc.wantStatus || d.Attempts != tc.attempts+1 {
@@ -114,33 +138,72 @@ func TestRefundJobRecordsEachFailureKindAfterTheProviderAnswers(t *testing.T) {
 	}
 }
 
-func TestRefundJobLeavesTheRowRefundingWhenShutdownInterruptsTheProviderCall(t *testing.T) {
-	prov := &refundProvider{err: context.Canceled}
+func TestRefundJobFinishesAndRecordsTheCallInFlightWhenShutdownArrives(t *testing.T) {
+	prov := &refundProvider{ref: "re_1"}
 	_, repo, uc := refundFixture(t, prov)
 	ctx, cancel := context.WithCancel(context.Background())
-	p := claimed(0)
-	repo.EXPECT().TryRefundLock(gomock.Any(), gomock.Any()).Return(true, nil)
-	repo.EXPECT().RequeueStaleRefunds(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(int64(0), nil)
-	repo.EXPECT().ClaimDueRefunds(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(context.Context, any, time.Time, int) ([]domain.Payment, error) {
+	first, second := claimed(0), claimed(0)
+	repo.EXPECT().RequeueStaleRefunds(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), 3).Return(int64(0), nil)
+	repo.EXPECT().ClaimDueRefunds(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return([]domain.Payment{first, second}, nil)
+	expectHeartbeat(repo, first, true)
+	repo.EXPECT().MarkRefunded(gomock.Any(), gomock.Any(), first.ID, "re_1", gomock.Any()).DoAndReturn(
+		func(ctx context.Context, _ any, _ uuid.UUID, _ string, _ time.Time) (bool, error) {
 			cancel()
-			return []domain.Payment{p}, nil
+			if ctx.Err() != nil {
+				t.Fatal("the result was recorded on a cancelled context")
+			}
+			return true, nil
 		})
 
 	tally, err := uc.Execute(ctx)
-	if err != nil || tally.Abandoned != 1 {
+	if err != nil || tally.Refunded != 1 || tally.Abandoned != 1 || len(prov.refundedIn) != 1 {
 		t.Fatalf("tally %+v err %v", tally, err)
 	}
 }
 
-func TestRefundJobStopsWithoutCallingTheProviderWhenTheClaimFails(t *testing.T) {
-	prov := &refundProvider{}
-	db, repo, uc := refundFixture(t, prov)
-	boom := &domain.RepositoryError{Err: errors.New("down")}
-	repo.EXPECT().TryRefundLock(gomock.Any(), gomock.Any()).Return(true, nil)
-	repo.EXPECT().RequeueStaleRefunds(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(int64(0), boom)
+func TestRefundJobSkipsARowAnotherWorkerTookBackAndOneItCouldNotRecord(t *testing.T) {
+	prov := &refundProvider{ref: "re_1"}
+	_, repo, uc := refundFixture(t, prov)
+	taken, lost := claimed(0), claimed(0)
+	expectClaim(repo, taken, lost)
+	expectHeartbeat(repo, taken, false)
+	expectHeartbeat(repo, lost, true)
+	repo.EXPECT().MarkRefunded(gomock.Any(), gomock.Any(), lost.ID, "re_1", gomock.Any()).Return(false, nil)
 
-	if _, err := uc.Execute(context.Background()); !errors.Is(err, boom) || db.Committed() || len(prov.refundedIn) != 0 {
-		t.Fatalf("err %v calls %v", err, db.Calls())
+	tally, err := uc.Execute(context.Background())
+	if err != nil || tally.Refunded != 0 || tally.Abandoned != 2 || len(prov.refundedIn) != 1 {
+		t.Fatalf("tally %+v err %v", tally, err)
+	}
+}
+
+func TestRefundJobFailsAVNPayRefundWithoutPaidAtInsteadOfGuessingTheDate(t *testing.T) {
+	prov := &refundProvider{ref: "re_1"}
+	_, repo, uc := refundFixture(t, prov)
+	p := claimed(0)
+	p.Method = domain.MethodVNPay
+	expectClaim(repo, p)
+	expectHeartbeat(repo, p, true)
+	repo.EXPECT().ApplyRefundFailure(gomock.Any(), gomock.Any(), p.ID, gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ any, _ uuid.UUID, d domain.RefundDecision, _ time.Time) (bool, error) {
+			if d.Status != domain.RefundFailed {
+				t.Fatalf("decision %+v", d)
+			}
+			return true, nil
+		})
+
+	tally, err := uc.Execute(context.Background())
+	if err != nil || tally.Failed != 1 || len(prov.refundedIn) != 0 {
+		t.Fatalf("tally %+v err %v", tally, err)
+	}
+}
+
+func TestRefundJobStopsWithoutCallingTheProviderWhenTheClaimFailsAndStillUnlocks(t *testing.T) {
+	prov := &refundProvider{}
+	db, repo, locker, uc := refundFixtureWithLocker(t, prov, &fakeLocker{})
+	boom := &domain.RepositoryError{Err: errors.New("down")}
+	repo.EXPECT().RequeueStaleRefunds(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), 3).Return(int64(0), boom)
+
+	if _, err := uc.Execute(context.Background()); !errors.Is(err, boom) || db.Committed() || len(prov.refundedIn) != 0 || locker.unlocked != 1 {
+		t.Fatalf("err %v calls %v unlocked %d", err, db.Calls(), locker.unlocked)
 	}
 }

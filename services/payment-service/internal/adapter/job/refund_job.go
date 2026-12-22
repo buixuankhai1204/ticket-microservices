@@ -4,11 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/logger"
-	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/port"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/usecase"
 )
 
@@ -51,20 +49,20 @@ func (j *RefundJob) tick(ctx context.Context) {
 }
 
 type FailedRefundCounter interface {
-	CountFailedRefunds(ctx context.Context, tx pgx.Tx) (int, error)
+	Execute(ctx context.Context) (int, error)
 }
 
 type failedRefundsCollector struct {
-	db   port.Transactor
-	repo FailedRefundCounter
-	desc *prometheus.Desc
+	counter FailedRefundCounter
+	log     logger.Logger
+	desc    *prometheus.Desc
 }
 
-func RegisterFailedRefundsGauge(db port.Transactor, repo FailedRefundCounter) {
+func RegisterFailedRefundsGauge(counter FailedRefundCounter, log logger.Logger) {
 	prometheus.MustRegister(&failedRefundsCollector{
-		db:   db,
-		repo: repo,
-		desc: prometheus.NewDesc("payment_refunds_failed", "Payments whose refund failed and needs an operator.", nil, nil),
+		counter: counter,
+		log:     log,
+		desc:    prometheus.NewDesc("payment_refunds_failed", "Payments whose refund failed and needs an operator.", nil, nil),
 	})
 }
 
@@ -73,13 +71,9 @@ func (c *failedRefundsCollector) Describe(ch chan<- *prometheus.Desc) { ch <- c.
 func (c *failedRefundsCollector) Collect(ch chan<- prometheus.Metric) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	tx, err := c.db.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	n, err := c.counter.Execute(ctx)
 	if err != nil {
-		return
-	}
-	defer tx.Rollback(ctx)
-	n, err := c.repo.CountFailedRefunds(ctx, tx)
-	if err != nil {
+		c.log.Error("failed refunds gauge unavailable", "err", err.Error())
 		return
 	}
 	ch <- prometheus.MustNewConstMetric(c.desc, prometheus.GaugeValue, float64(n))

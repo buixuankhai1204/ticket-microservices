@@ -33,7 +33,8 @@ func TestDecideRefundFailure(t *testing.T) {
 		{"third transient failure backs off further", 2, transient, domain.RefundPending, 3, now.Add(2 * time.Minute)},
 		{"last allowed attempt exhausts the refund", 4, transient, domain.RefundFailed, 5, time.Time{}},
 		{"permanent rejection fails at once", 0, permanent, domain.RefundFailed, 1, time.Time{}},
-		{"missing provider configuration fails at once", 0, domain.ErrNotConfigured, domain.RefundFailed, 1, time.Time{}},
+		{"a provider not configured yet is retried", 0, domain.ErrNotConfigured, domain.RefundPending, 1, now.Add(30 * time.Second)},
+		{"an unsupported refund fails at once", 0, domain.ErrNotSupported, domain.RefundFailed, 1, time.Time{}},
 		{"an unclassified error is retried", 0, errors.New("boom"), domain.RefundPending, 1, now.Add(30 * time.Second)},
 	}
 	for _, tc := range tests {

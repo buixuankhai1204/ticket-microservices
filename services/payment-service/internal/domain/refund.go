@@ -29,7 +29,7 @@ func RefundBackoff(attempts int) time.Duration {
 }
 
 func RefundFailureIsPermanent(err error) bool {
-	if errors.Is(err, ErrNotConfigured) || errors.Is(err, ErrNotSupported) {
+	if errors.Is(err, ErrNotSupported) {
 		return true
 	}
 	var pe *ProviderError

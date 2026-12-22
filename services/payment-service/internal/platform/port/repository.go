@@ -39,9 +39,9 @@ type Repository interface {
 
 	WriteOutbox(ctx context.Context, tx pgx.Tx, ev domain.OutboxEvent) error
 
-	TryRefundLock(ctx context.Context, tx pgx.Tx) (acquired bool, err error)
+	RequeueStaleRefunds(ctx context.Context, tx pgx.Tx, staleBefore time.Time, now time.Time, maxAttempts int) (requeued int64, err error)
 
-	RequeueStaleRefunds(ctx context.Context, tx pgx.Tx, staleBefore time.Time, now time.Time) (requeued int64, err error)
+	HeartbeatRefund(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) (stillRefunding bool, err error)
 
 	ClaimDueRefunds(ctx context.Context, tx pgx.Tx, now time.Time, limit int) ([]domain.Payment, error)
 

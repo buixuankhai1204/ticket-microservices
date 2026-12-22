@@ -269,26 +269,29 @@ func (r *Repository) WriteOutbox(ctx context.Context, tx pgx.Tx, ev domain.Outbo
 	return nil
 }
 
-const refundLockKey = 550010
-
-func (r *Repository) TryRefundLock(ctx context.Context, tx pgx.Tx) (bool, error) {
-	var ok bool
-	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1)`, refundLockKey).Scan(&ok); err != nil {
-		return false, repoErr("refund advisory lock", err)
-	}
-	return ok, nil
-}
-
-func (r *Repository) RequeueStaleRefunds(ctx context.Context, tx pgx.Tx, staleBefore time.Time, now time.Time) (int64, error) {
+func (r *Repository) RequeueStaleRefunds(ctx context.Context, tx pgx.Tx, staleBefore time.Time, now time.Time, maxAttempts int) (int64, error) {
 	tag, err := tx.Exec(ctx,
-		`UPDATE payments SET refund_status = 'pending', next_refund_at = $2, updated_at = $2
+		`UPDATE payments
+		 SET refund_attempts = refund_attempts + 1,
+		     refund_status = CASE WHEN refund_attempts + 1 >= $3 THEN 'failed' ELSE 'pending' END,
+		     refund_failure_reason = CASE WHEN refund_attempts + 1 >= $3 THEN 'attempts exhausted: the refund call never finished' ELSE refund_failure_reason END,
+		     next_refund_at = CASE WHEN refund_attempts + 1 >= $3 THEN NULL ELSE $2::timestamptz END,
+		     updated_at = $2
 		 WHERE refund_status = 'refunding' AND updated_at < $1`,
-		staleBefore, now,
+		staleBefore, now, maxAttempts,
 	)
 	if err != nil {
 		return 0, repoErr("requeue stale refunds", err)
 	}
 	return tag.RowsAffected(), nil
+}
+
+func (r *Repository) HeartbeatRefund(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx, `UPDATE payments SET updated_at = $2 WHERE id = $1 AND refund_status = 'refunding'`, id, now)
+	if err != nil {
+		return false, repoErr("heartbeat refund", err)
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
 func (r *Repository) ClaimDueRefunds(ctx context.Context, tx pgx.Tx, now time.Time, limit int) ([]domain.Payment, error) {
