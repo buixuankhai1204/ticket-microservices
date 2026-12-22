@@ -1,4 +1,6 @@
 import { Link, useSearchParams } from 'react-router';
+import { holdDeadline } from '@/features/bookings/model/hold';
+import { useCountdown } from '@/features/bookings/model/useCountdown';
 import { describeFailure } from '@/features/bookings/model/messages';
 import { describeAttempt } from '@/features/payments/model/messages';
 import { PaymentMethods } from '@/features/payments/components/PaymentMethods';
@@ -44,6 +46,10 @@ function PaymentOutcome({
 }) {
   const { payment, booking, stoppedFollowing, followAgain } =
     useFollowedPayment(bookingId, paymentId);
+  const holdExpired =
+    useCountdown(
+      booking.data ? holdDeadline(booking.data, booking.dataUpdatedAt) : 0,
+    ) === 0;
 
   if (payment.isPending || booking.isPending) {
     return <LoadingState label="Checking your payment" />;
@@ -140,9 +146,14 @@ function PaymentOutcome({
       {!stillWaiting && (
         <Notice tone="danger">{describeAttempt(attempt)}</Notice>
       )}
+      {holdExpired && (
+        <Notice tone="warning">
+          Your seat hold has expired. The seats are being released.
+        </Notice>
+      )}
       <PaymentMethods
         bookingId={bookingId}
-        holdExpired={false}
+        holdExpired={holdExpired}
         showReason={false}
       />
     </div>

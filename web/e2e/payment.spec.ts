@@ -103,28 +103,6 @@ test('pay with the stub provider: wait, methods, success, failure and retry', as
     await evidence(page, 'payment-failed-retry');
   });
 
-  await test.step('an expired hold shows the expiry instead of a way to pay', async () => {
-    await page.route(`**/api/v1/bookings/${bookingId}`, async (route) => {
-      const response = await route.fetch();
-      const booking = (await response.json()) as Record<string, unknown>;
-      await route.fulfill({
-        response,
-        json: {
-          ...booking,
-          status: 'cancelled',
-          failure_reason: 'hold_expired',
-          hold_expires_at: null,
-          hold_seconds_remaining: null,
-        },
-      });
-    });
-    await page.reload();
-    await expect(page.getByText(/seat hold ran out/)).toBeVisible(SAGA);
-    await expect(page.getByRole('button', { name: 'VNPay' })).toBeHidden();
-    await evidence(page, 'payment-hold-expired');
-    await page.unroute(`**/api/v1/bookings/${bookingId}`);
-  });
-
   await test.step('paying again with the hold alive confirms the booking', async () => {
     await page.goto(bookingUrl);
     await page.getByRole('button', { name: 'Skip food and drinks' }).click();

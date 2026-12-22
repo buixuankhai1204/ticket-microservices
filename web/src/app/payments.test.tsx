@@ -184,6 +184,17 @@ describe('the payment return page', () => {
     ).toBeVisible();
   });
 
+  it('shows the expiry and no way to pay when a held booking has run out of time', async () => {
+    serve(
+      held({ hold_seconds_remaining: 0 }),
+      testPayment({ status: 'failed', failure_reason: 'provider_failed' }),
+    );
+    renderApp('/payments/return');
+
+    expect(await screen.findByText(/seat hold has expired/)).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'VNPay' })).toBeDisabled();
+  });
+
   it('promises a refund when the money arrived after the hold ran out', async () => {
     serve(
       held({ status: 'cancelled', failure_reason: 'hold_expired' }),

@@ -146,4 +146,47 @@ describe('PaymentMethods', () => {
     expect(await screen.findByText(/can no longer be paid/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Card' })).toBeEnabled();
   });
+
+  it('says the provider is not answering on a 502 and lets the customer try again', async () => {
+    listing(paymentPage(testPayment()));
+    server.use(
+      http.post('*/api/v1/payments', () =>
+        HttpResponse.json({ error: 'bad gateway' }, { status: 502 }),
+      ),
+    );
+    renderWithClient(
+      <PaymentMethods bookingId="booking-1" holdExpired={false} />,
+    );
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'VNPay' }));
+
+    expect(
+      await screen.findByText(/payment provider is not answering/),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'VNPay' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Card' })).toBeEnabled();
+  });
+
+  it('shows an error with a retry when the attempts cannot be read', async () => {
+    server.use(
+      http.get('*/api/v1/payments', () =>
+        HttpResponse.json({ error: 'boom' }, { status: 500 }),
+      ),
+    );
+    renderWithClient(
+      <PaymentMethods bookingId="booking-1" holdExpired={false} />,
+    );
+    const user = userEvent.setup();
+
+    expect(await screen.findByRole('alert')).toBeVisible();
+    server.use(
+      http.get('*/api/v1/payments', () =>
+        HttpResponse.json(paymentPage(testPayment())),
+      ),
+    );
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByRole('button', { name: 'VNPay' })).toBeVisible();
+  });
 });
