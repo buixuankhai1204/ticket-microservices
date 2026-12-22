@@ -21,10 +21,10 @@ use crate::usecase::reap_pending_bookings::CLOSED_EVENT_SLOTS_PER_TICK;
 use crate::usecase::{
     AdminGetBookingUseCase, AdminListBookingsUseCase, ApplyDiscountUseCase,
     CancelBookingByAdminUseCase, CancelBookingUseCase, CancelOwnBookingUseCase,
-    CheckInBookingUseCase, ConfirmBookingUseCase, CreateBookingUseCase, GetBookingUseCase,
-    HoldBookingUseCase, ListBookingsUseCase, ReapPendingBookingsUseCase, RecordEventClosureUseCase,
-    RejectDiscountUseCase, ReportBookingHealthUseCase, RequestDiscountUseCase,
-    SummarizeEventBookingsUseCase, WithdrawDiscountUseCase,
+    CheckInBookingUseCase, CheckoutBookingUseCase, ConfirmBookingUseCase, CreateBookingUseCase,
+    GetBookingUseCase, HoldBookingUseCase, ListBookingsUseCase, ReapPendingBookingsUseCase,
+    RecordEventClosureUseCase, RejectDiscountUseCase, ReportBookingHealthUseCase,
+    RequestDiscountUseCase, SummarizeEventBookingsUseCase, WithdrawDiscountUseCase,
 };
 
 pub struct AppConfig {
@@ -40,6 +40,8 @@ pub struct AppConfig {
     pub reaper_interval_secs: u64,
     pub hold_timeout_secs: u32,
     pub admin_user_ids: HashSet<Uuid>,
+    pub payments_enabled: bool,
+    pub payment_currency: String,
 }
 
 pub struct App {
@@ -169,6 +171,12 @@ impl App {
                 Arc::clone(&transactor),
                 Arc::clone(&booking_repository),
             ),
+            checkout_booking: CheckoutBookingUseCase::new(
+                Arc::clone(&transactor),
+                Arc::clone(&booking_repository),
+                config.payment_currency.clone(),
+            ),
+            payments_enabled: config.payments_enabled,
             cancel_own_booking: CancelOwnBookingUseCase::new(
                 Arc::clone(&transactor),
                 Arc::clone(&booking_repository),

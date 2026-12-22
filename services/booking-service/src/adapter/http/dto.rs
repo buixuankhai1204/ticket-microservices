@@ -59,13 +59,14 @@ pub struct BookingResponse {
     pub hold_seconds_remaining: Option<i64>,
     pub subtotal_minor: Option<i64>,
     pub total_minor: Option<i64>,
+    pub payment_required: bool,
     pub discount: Option<DiscountResponse>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
-impl From<&Booking> for BookingResponse {
-    fn from(booking: &Booking) -> Self {
+impl BookingResponse {
+    pub fn new(booking: &Booking, payments_enabled: bool) -> Self {
         Self {
             id: booking.id,
             user_id: booking.user_id,
@@ -77,6 +78,7 @@ impl From<&Booking> for BookingResponse {
             hold_seconds_remaining: booking.hold_seconds_remaining(Utc::now()),
             subtotal_minor: booking.subtotal_minor,
             total_minor: booking.total_minor(),
+            payment_required: booking.payment_required(payments_enabled),
             discount: booking.visible_discount().map(DiscountResponse::from),
             created_at: booking.created_at,
             updated_at: booking.updated_at,
@@ -99,8 +101,16 @@ pub struct PaginatedBookingsResponse {
 }
 
 impl PaginatedBookingsResponse {
-    pub fn new(bookings: &[Booking], pagination: &Pagination, total: i64) -> Self {
-        let data: Vec<BookingResponse> = bookings.iter().map(BookingResponse::from).collect();
+    pub fn new(
+        bookings: &[Booking],
+        pagination: &Pagination,
+        total: i64,
+        payments_enabled: bool,
+    ) -> Self {
+        let data: Vec<BookingResponse> = bookings
+            .iter()
+            .map(|booking| BookingResponse::new(booking, payments_enabled))
+            .collect();
         let has_more = pagination.has_more(data.len(), total);
         Self {
             data,
@@ -124,10 +134,10 @@ pub struct AdminBookingResponse {
     pub checked_in_by: Option<Uuid>,
 }
 
-impl From<&Booking> for AdminBookingResponse {
-    fn from(booking: &Booking) -> Self {
+impl AdminBookingResponse {
+    pub fn new(booking: &Booking, payments_enabled: bool) -> Self {
         Self {
-            booking: BookingResponse::from(booking),
+            booking: BookingResponse::new(booking, payments_enabled),
             cancelled_by: booking.admin.cancelled_by,
             cancel_note: booking.admin.cancel_note.clone(),
             checked_in_at: booking.admin.checked_in_at,
@@ -143,9 +153,16 @@ pub struct PaginatedAdminBookingsResponse {
 }
 
 impl PaginatedAdminBookingsResponse {
-    pub fn new(bookings: &[Booking], pagination: &Pagination, total: i64) -> Self {
-        let data: Vec<AdminBookingResponse> =
-            bookings.iter().map(AdminBookingResponse::from).collect();
+    pub fn new(
+        bookings: &[Booking],
+        pagination: &Pagination,
+        total: i64,
+        payments_enabled: bool,
+    ) -> Self {
+        let data: Vec<AdminBookingResponse> = bookings
+            .iter()
+            .map(|booking| AdminBookingResponse::new(booking, payments_enabled))
+            .collect();
         let has_more = pagination.has_more(data.len(), total);
         Self {
             data,
@@ -246,7 +263,7 @@ mod tests {
         booking.request_discount(discount, now).unwrap();
         booking.apply_discount(request_id, 10).unwrap();
         let shown = |booking: &Booking| {
-            let body = serde_json::to_value(BookingResponse::from(booking)).unwrap();
+            let body = serde_json::to_value(BookingResponse::new(booking, true)).unwrap();
             (body["total_minor"].clone(), body["discount"].clone())
         };
 
