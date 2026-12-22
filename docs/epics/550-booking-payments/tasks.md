@@ -6,18 +6,18 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 
 | ID | Title | Service | Kind | Depends on | Wave | Size | Reviewers | Issue |
 |---|---|---|---|---|---|---|---|---|
-| T1 | Scaffold payment-service and its infrastructure | payment-service | infra | — | 1 | L | scalability-reviewer, security-reviewer, api-contract-reviewer | |
-| T2 | Add the checkout mark to bookings | booking-service | migration | — | 1 | S | migration-reviewer | |
-| T3 | Start checkout with BookingPaymentRequested | booking-service | saga-step | T2 | 2 | M | saga-consistency-reviewer, api-contract-reviewer, concurrency-reviewer | |
-| T4 | Confirm a held booking from PaymentSucceeded | booking-service | consumer | T1, T3 | 3 | M | saga-consistency-reviewer, concurrency-reviewer, api-contract-reviewer | |
-| T5 | Record payable attempts and cancel them on BookingCancelled | payment-service | consumer | T1 | 2 | L | saga-consistency-reviewer, migration-reviewer, concurrency-reviewer, security-reviewer | |
-| T6 | Add the provider port, the VNPay adapter and the stub page | payment-service | endpoint | T1 | 2 | L | security-reviewer | |
-| T7 | Add the Stripe card adapter | payment-service | endpoint | T6 | 3 | M | security-reviewer | |
-| T8 | Create and read payments | payment-service | endpoint | T5, T6, T7 | 4 | M | security-reviewer, api-contract-reviewer, concurrency-reviewer | |
-| T9 | Settle payments from provider webhooks | payment-service | saga-step | T8 | 5 | L | saga-consistency-reviewer, security-reviewer, concurrency-reviewer, api-contract-reviewer | |
-| T10 | Refund paid attempts of cancelled bookings | payment-service | job | T9 | 6 | M | concurrency-reviewer, security-reviewer | |
-| T11 | Reconcile payments stuck pending | payment-service | job | T10 | 7 | M | concurrency-reviewer | |
-| T12 | Add the payment step to the booking page | web | web | T4, T9 | 6 | M | — | |
+| T1 | Scaffold payment-service and its infrastructure | payment-service | infra | — | 1 | L | scalability-reviewer, security-reviewer, api-contract-reviewer | #552 |
+| T2 | Add the checkout mark to bookings | booking-service | migration | — | 1 | S | migration-reviewer | #553 |
+| T3 | Start checkout with BookingPaymentRequested | booking-service | saga-step | T2 | 2 | M | saga-consistency-reviewer, api-contract-reviewer, concurrency-reviewer | #554 |
+| T4 | Confirm a held booking from PaymentSucceeded | booking-service | consumer | T1, T3 | 3 | M | saga-consistency-reviewer, concurrency-reviewer, api-contract-reviewer | #555 |
+| T5 | Record payable attempts and cancel them on BookingCancelled | payment-service | consumer | T1 | 2 | L | saga-consistency-reviewer, migration-reviewer, concurrency-reviewer, security-reviewer | #556 |
+| T6 | Add the provider port, the VNPay adapter and the stub page | payment-service | endpoint | T1 | 2 | L | security-reviewer | #557 |
+| T7 | Add the Stripe card adapter | payment-service | endpoint | T6 | 3 | M | security-reviewer | #558 |
+| T8 | Create and read payments | payment-service | endpoint | T5, T6, T7 | 4 | M | security-reviewer, api-contract-reviewer, concurrency-reviewer | #559 |
+| T9 | Settle payments from provider webhooks | payment-service | saga-step | T8 | 5 | L | saga-consistency-reviewer, security-reviewer, concurrency-reviewer, api-contract-reviewer | #560 |
+| T10 | Refund paid attempts of cancelled bookings | payment-service | job | T9 | 6 | M | concurrency-reviewer, security-reviewer | #561 |
+| T11 | Reconcile payments stuck pending | payment-service | job | T10 | 7 | M | concurrency-reviewer | #562 |
+| T12 | Add the payment step to the booking page | web | web | T4, T9 | 6 | M | — | #563 |
 
 Every task also gets the `verifier` and `code-reviewer`, and the `diagram-conformance-reviewer`
 when it cites diagram steps.
