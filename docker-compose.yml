@@ -510,9 +510,16 @@ services:
       PAYMENT_PUBLIC_URL: ${PAYMENT_PUBLIC_URL:-http://localhost:8000}
       PAYMENT_STUB_SECRET: ${PAYMENT_STUB_SECRET:-}
       PAYMENT_STUB_FAIL_CREATE: ${PAYMENT_STUB_FAIL_CREATE:-false}
+      PAYMENT_TRUST_PROXY_HEADERS: ${PAYMENT_TRUST_PROXY_HEADERS:-false}
+      JWT_PUBLIC_KEY_FILE: /run/jwt-public/jwt-public.pem
+      JWT_ISSUER: ${JWT_ISSUER:-user-service}
+    volumes:
+      - jwt_public_key:/run/jwt-public:ro
     ports:
       - "${HOST_BIND_IP:-127.0.0.1}:${PAYMENT_SERVICE_HOST_PORT:-8088}:8087"
     depends_on:
+      jwt-keys:
+        condition: service_completed_successfully
       postgres-payment:
         condition: service_healthy
       kafka:

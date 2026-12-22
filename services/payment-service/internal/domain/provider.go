@@ -106,3 +106,7 @@ type PaymentProvider interface {
 	QueryStatus(ctx context.Context, q StatusQuery) (ProviderOutcome, error)
 	Refund(ctx context.Context, req RefundRequest) error
 }
+
+type ProviderRegistry interface {
+	For(method Method) (PaymentProvider, error)
+}

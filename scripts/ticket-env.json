@@ -79,7 +79,7 @@
     "postgres-payment": "PAYMENT_DB"
   },
   "admin_vars": ["USER_ADMIN_USER_IDS", "EVENT_ADMIN_USER_IDS", "BOOKING_ADMIN_USER_IDS", "PRODUCT_ADMIN_USER_IDS", "ANALYTICS_ADMIN_USER_IDS", "WEB_ADMIN_USER_IDS"],
-  "settable_vars": ["BOOKING_REAPER_INTERVAL"],
+  "settable_vars": ["BOOKING_REAPER_INTERVAL", "PAYMENT_STUB_FAIL_CREATE"],
   "lean_env": {
     "kafka": {
       "KAFKA_HEAP_OPTS": "-Xmx512m -Xms256m",
