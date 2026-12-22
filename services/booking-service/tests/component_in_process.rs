@@ -81,6 +81,8 @@ async fn service() -> Service {
             reaper_interval_secs: 30,
             hold_timeout_secs: 600,
             admin_user_ids: HashSet::from([admin]),
+            payments_enabled: true,
+            payment_currency: "VND".to_string(),
         },
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -183,6 +185,13 @@ impl Service {
 
     async fn confirm_as(&self, token: Option<&str>, booking: &Value) -> (u16, Value) {
         let path = format!("/api/v1/bookings/{}/confirm", id_of(booking));
+        self.api
+            .send(reqwest::Method::POST, &path, token, None)
+            .await
+    }
+
+    async fn checkout_as(&self, token: Option<&str>, booking: &Value) -> (u16, Value) {
+        let path = format!("/api/v1/bookings/{}/checkout", id_of(booking));
         self.api
             .send(reqwest::Method::POST, &path, token, None)
             .await
@@ -2124,4 +2133,109 @@ async fn a_held_booking_quarantined_before_an_older_binary_held_it_is_still_expi
         (&expired["status"], &expired["failure_reason"]),
         (&json!("cancelled"), &json!("hold_expired"))
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn checkout_publishes_the_frozen_amount_once_and_closes_the_discount_door() {
+    use reqwest::Method;
+
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let stranger = token_for(Uuid::new_v4());
+    let booking = svc.hold_priced(&token, 1_000).await;
+    let free = svc.hold_priced(&token, 0).await;
+    let unpriced = svc.api.create_booking_with_seats(&token, 1).await;
+    let expired = svc.hold_priced(&token, 500).await;
+    svc.expire_hold(&expired).await;
+    let waiting = svc.hold_priced(&token, 700).await;
+    svc.ask_for_discount(&token, &waiting, 10).await;
+
+    let anonymous = svc.checkout_as(None, &booking).await.0;
+    let not_theirs = svc.checkout_as(Some(&stranger), &booking).await.0;
+    let refusals = [
+        svc.checkout_as(Some(&token), &unpriced).await.0,
+        svc.checkout_as(Some(&token), &free).await.0,
+        svc.checkout_as(Some(&token), &expired).await.0,
+        svc.checkout_as(Some(&token), &waiting).await.0,
+    ];
+    let before = published_types(&svc.db.pool).await;
+
+    let (status, body) = svc.checkout_as(Some(&token), &booking).await;
+    let repeated = svc.checkout_as(Some(&token), &booking).await;
+    let after = published(&svc.db.pool).await;
+    let discount = svc
+        .discount_as(Method::POST, Some(&token), &booking, Some(10))
+        .await;
+    let withdraw = svc
+        .discount_as(Method::DELETE, Some(&token), &booking, None)
+        .await;
+    let read = svc.status_of(&token, &booking).await;
+    let free_read = svc.status_of(&token, &free).await;
+
+    assert_eq!((anonymous, not_theirs), (401, 404));
+    assert_eq!(refusals, [409, 409, 409, 409]);
+    assert!(!before.iter().any(|t| t == "BookingPaymentRequested"));
+    assert_eq!(status, 202);
+    assert_eq!(body["payment_required"], true);
+    assert_eq!(body["status"], "held");
+    assert_eq!(repeated.0, 202);
+    let requested: Vec<_> = after
+        .iter()
+        .filter(|event| event.event_type == "BookingPaymentRequested")
+        .collect();
+    assert_eq!(requested.len(), 1);
+    assert_eq!(requested[0].aggregate_type, "booking");
+    assert_eq!(requested[0].payload["booking_id"], id_of(&booking));
+    assert_eq!(requested[0].payload["amount_minor"], 1_000);
+    assert_eq!(requested[0].payload["currency"], "VND");
+    assert!(requested[0].payload["hold_expires_at"].is_string());
+    assert_eq!(discount.0, 409);
+    assert_eq!(withdraw.0, 200);
+    assert_eq!(read["payment_required"], true);
+    assert_eq!(free_read["payment_required"], false);
+    let marked: Option<chrono::DateTime<chrono::Utc>> =
+        sqlx::query_scalar("SELECT payment_requested_at FROM bookings WHERE id = $1")
+            .bind(id_of(&booking).parse::<Uuid>().unwrap())
+            .fetch_one(&svc.db.pool)
+            .await
+            .unwrap();
+    assert!(marked.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn checkout_of_a_cancelled_events_booking_is_refused_and_two_at_once_both_answer_202_and_publish_once(
+) {
+    let svc = service().await;
+    let token = token_for(Uuid::new_v4());
+    let booking = svc.hold_priced(&token, 1_000).await;
+    let closed = svc.hold_priced(&token, 1_000).await;
+    let closure = json!({
+        "event_id": Uuid::new_v4(),
+        "ticketed_event_id": event_of(&closed),
+        "reason": "venue flooded",
+        "cancelled_at": chrono::Utc::now(),
+    });
+    assert_eq!(
+        svc.deliver_json("EventCancelled", &closure).await,
+        Outcome::Applied
+    );
+
+    let refused = svc.checkout_as(Some(&token), &closed).await;
+    let (first, second) = tokio::join!(
+        svc.checkout_as(Some(&token), &booking),
+        svc.checkout_as(Some(&token), &booking)
+    );
+    let mut statuses = [first.0, second.0];
+    statuses.sort();
+    let requested = published(&svc.db.pool)
+        .await
+        .into_iter()
+        .filter(|event| event.event_type == "BookingPaymentRequested")
+        .count();
+
+    assert_eq!(refused, (409, json!({ "error": "event cancelled" })));
+    assert_eq!(statuses, [202, 202]);
+    assert_eq!(requested, 1);
 }

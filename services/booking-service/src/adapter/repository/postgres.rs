@@ -23,7 +23,7 @@ macro_rules! booking_columns {
         "SELECT id, user_id, event_id, seat_ids, status, failure_reason, hold_expires_at, \
          subtotal_minor, discount_request_id, discount_status, discount_stars, \
          discount_percent, discount_minor, discount_reason, cancelled_by, cancel_note, \
-         checked_in_at, checked_in_by, created_at, updated_at, reap_quarantined_at \
+         checked_in_at, checked_in_by, created_at, updated_at, reap_quarantined_at, payment_requested_at \
          FROM bookings "
     };
 }
@@ -122,6 +122,7 @@ struct BookingRow {
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     reap_quarantined_at: Option<DateTime<Utc>>,
+    payment_requested_at: Option<DateTime<Utc>>,
 }
 
 impl BookingRow {
@@ -170,6 +171,7 @@ impl TryFrom<BookingRow> for Booking {
             row.updated_at,
         );
         booking.reap_quarantined = reap_quarantined;
+        booking.payment_requested_at = row.payment_requested_at;
         Ok(booking)
     }
 }
@@ -492,6 +494,23 @@ impl BookingRepository for PostgresBookingRepository {
         .execute(&mut *conn)
         .await
         .map_err(database_error)?;
+
+        Ok(())
+    }
+
+    async fn update_payment_requested(
+        &self,
+        tx: &mut Tx,
+        booking: &Booking,
+    ) -> Result<(), BookingError> {
+        let conn = tx.conn();
+        sqlx::query("UPDATE bookings SET payment_requested_at = $1, updated_at = $2 WHERE id = $3")
+            .bind(booking.payment_requested_at)
+            .bind(booking.updated_at)
+            .bind(booking.id)
+            .execute(&mut *conn)
+            .await
+            .map_err(database_error)?;
 
         Ok(())
     }

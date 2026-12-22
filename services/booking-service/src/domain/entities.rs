@@ -76,6 +76,7 @@ pub struct Booking {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub reap_quarantined: bool,
+    pub payment_requested_at: Option<DateTime<Utc>>,
 }
 
 impl Booking {
@@ -112,6 +113,7 @@ impl Booking {
             created_at: now,
             updated_at: now,
             reap_quarantined: false,
+            payment_requested_at: None,
         })
     }
 
@@ -144,6 +146,7 @@ impl Booking {
             created_at,
             updated_at,
             reap_quarantined: false,
+            payment_requested_at: None,
         }
     }
 
@@ -174,6 +177,32 @@ impl Booking {
             BookingStatus::Pending => Err(BookingError::NotAwaitingConfirmation),
             BookingStatus::Cancelled => Err(BookingError::AlreadyTerminal),
         }
+    }
+
+    pub fn checkout(&mut self, now: DateTime<Utc>) -> Result<Option<i64>, BookingError> {
+        if self.status != BookingStatus::Held {
+            return Err(BookingError::NotHeld);
+        }
+        if self.hold_expired(now) {
+            return Err(BookingError::HoldExpired);
+        }
+        if self.payment_requested_at.is_some() {
+            return Ok(None);
+        }
+        if self.discount_pending() {
+            return Err(BookingError::DiscountPending);
+        }
+        let total = self.total_minor().filter(|total| *total > 0);
+        let Some(total) = total else {
+            return Err(BookingError::NoPrice);
+        };
+        self.payment_requested_at = Some(now);
+        self.updated_at = now;
+        Ok(Some(total))
+    }
+
+    pub fn payment_required(&self, payments_enabled: bool) -> bool {
+        payments_enabled && self.total_minor().is_some_and(|total| total > 0)
     }
 
     pub fn expire_hold(&mut self, now: DateTime<Utc>) -> bool {
@@ -465,5 +494,78 @@ mod tests {
             booking.check_in(event, admin, later),
             Err(CheckInRefusal::NotConfirmed)
         );
+    }
+    fn priced_hold(now: DateTime<Utc>, subtotal: Option<i64>) -> Booking {
+        let mut booking = pending();
+        booking.hold(now, TimeDelta::minutes(10)).unwrap();
+        booking.subtotal_minor = subtotal;
+        booking
+    }
+
+    #[test]
+    fn checkout_returns_the_payable_total_once_then_none_and_refuses_discount_changes() {
+        let now = Utc::now();
+        let mut booking = priced_hold(now, Some(1_000));
+        assert_eq!(booking.checkout(now).unwrap(), Some(1_000));
+        assert_eq!(booking.payment_requested_at, Some(now));
+        assert_eq!(booking.checkout(now).unwrap(), None);
+        assert!(matches!(
+            booking.request_discount(Discount::request(5).unwrap(), now),
+            Err(BookingError::CheckoutStarted)
+        ));
+        assert_eq!(booking.withdraw_discount().unwrap(), None);
+        let mut with_answer = priced_hold(now, Some(1_000));
+        with_answer.payment_requested_at = Some(now);
+        let mut rejected = Discount::request(5).unwrap();
+        rejected.status = crate::domain::DiscountStatus::Rejected;
+        with_answer.discount = Some(rejected);
+        assert_eq!(with_answer.withdraw_discount().unwrap(), None);
+        let mut applied = Discount::request(5).unwrap();
+        applied.status = crate::domain::DiscountStatus::Applied;
+        with_answer.discount = Some(applied);
+        assert!(matches!(
+            with_answer.withdraw_discount(),
+            Err(BookingError::CheckoutStarted)
+        ));
+
+        let at_expiry = now + TimeDelta::minutes(10);
+        assert!(matches!(
+            priced_hold(now, Some(1_000)).checkout(at_expiry),
+            Err(BookingError::HoldExpired)
+        ));
+        assert!(matches!(
+            pending().checkout(now),
+            Err(BookingError::NotHeld)
+        ));
+        assert!(matches!(
+            confirmed_booking().checkout(now),
+            Err(BookingError::NotHeld)
+        ));
+        assert!(matches!(
+            priced_hold(now, None).checkout(now),
+            Err(BookingError::NoPrice)
+        ));
+        assert!(matches!(
+            priced_hold(now, Some(0)).checkout(now),
+            Err(BookingError::NoPrice)
+        ));
+
+        let mut awaiting = priced_hold(now, Some(1_000));
+        awaiting
+            .request_discount(Discount::request(5).unwrap(), now)
+            .unwrap();
+        assert!(matches!(
+            awaiting.checkout(now),
+            Err(BookingError::DiscountPending)
+        ));
+    }
+
+    #[test]
+    fn a_booking_needs_payment_only_while_payments_are_on_and_the_total_is_above_zero() {
+        let now = Utc::now();
+        assert!(priced_hold(now, Some(1)).payment_required(true));
+        assert!(!priced_hold(now, Some(1)).payment_required(false));
+        assert!(!priced_hold(now, Some(0)).payment_required(true));
+        assert!(!priced_hold(now, None).payment_required(true));
     }
 }
