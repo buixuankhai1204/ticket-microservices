@@ -76,6 +76,8 @@ async fn main() {
         reaper_interval_secs: env_parse("BOOKING_REAPER_INTERVAL", 30),
         hold_timeout_secs: env_parse("BOOKING_HOLD_TIMEOUT", 600),
         admin_user_ids,
+        payments_enabled: env_parse("PAYMENTS_ENABLED", false),
+        payment_currency: env::var("PAYMENT_CURRENCY").unwrap_or_else(|_| "VND".to_string()),
     };
     let reaper_interval_secs = config.reaper_interval_secs;
     let health_interval_secs: u64 = env_parse("BOOKING_HEALTH_INTERVAL", 60);

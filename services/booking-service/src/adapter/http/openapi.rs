@@ -14,6 +14,7 @@ use super::handlers;
     paths(
         handlers::create_booking,
         handlers::cancel_own_booking,
+        handlers::checkout_booking,
         handlers::confirm_booking,
         handlers::get_booking,
         handlers::list_bookings,

@@ -98,6 +98,9 @@ impl Booking {
         if self.status != BookingStatus::Held {
             return Err(BookingError::NotHeld);
         }
+        if self.payment_requested_at.is_some() {
+            return Err(BookingError::CheckoutStarted);
+        }
         if self.hold_expired(now) {
             return Err(BookingError::HoldExpired);
         }
@@ -140,6 +143,9 @@ impl Booking {
     pub fn withdraw_discount(&mut self) -> Result<Option<Uuid>, BookingError> {
         if self.status != BookingStatus::Held {
             return Err(BookingError::NotHeld);
+        }
+        if self.payment_requested_at.is_some() {
+            return Err(BookingError::CheckoutStarted);
         }
         Ok(self
             .discount

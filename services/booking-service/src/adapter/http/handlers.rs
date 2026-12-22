@@ -14,9 +14,9 @@ use crate::domain::{Booking, BookingError, BookingFilter, Pagination, DEFAULT_LI
 use crate::platform::db::DbPool;
 use crate::usecase::{
     AdminGetBookingUseCase, AdminListBookingsUseCase, CancelBookingByAdminUseCase,
-    CancelOwnBookingUseCase, CheckInBookingUseCase, ConfirmBookingUseCase, CreateBookingInput,
-    CreateBookingUseCase, GetBookingUseCase, ListBookingsUseCase, RequestDiscountUseCase,
-    SummarizeEventBookingsUseCase, WithdrawDiscountUseCase,
+    CancelOwnBookingUseCase, CheckInBookingUseCase, CheckoutBookingUseCase, ConfirmBookingUseCase,
+    CreateBookingInput, CreateBookingUseCase, GetBookingUseCase, ListBookingsUseCase,
+    RequestDiscountUseCase, SummarizeEventBookingsUseCase, WithdrawDiscountUseCase,
 };
 
 use super::auth::{AdminUser, AuthUser};
@@ -28,6 +28,8 @@ use super::dto::{
 
 pub struct AppState {
     pub confirm_booking: ConfirmBookingUseCase,
+    pub checkout_booking: CheckoutBookingUseCase,
+    pub payments_enabled: bool,
     pub cancel_own_booking: CancelOwnBookingUseCase,
     pub get_booking: GetBookingUseCase,
     pub list_bookings: ListBookingsUseCase,
@@ -63,6 +65,7 @@ fn map_error(err: BookingError) -> (StatusCode, Json<ErrorResponse>) {
         | BookingError::NotHeld
         | BookingError::NoPrice
         | BookingError::DiscountPending
+        | BookingError::CheckoutStarted
         | BookingError::DiscountAlreadyApplied
         | BookingError::SeatLimitReached { .. } => StatusCode::CONFLICT,
         BookingError::InvalidDiscountPercent(_)
@@ -111,7 +114,10 @@ pub async fn create_booking(
         .await
         .map_err(map_error)?;
 
-    Ok((StatusCode::ACCEPTED, Json(BookingResponse::from(&booking))))
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(BookingResponse::new(&booking, state.payments_enabled)),
+    ))
 }
 
 #[utoipa::path(
@@ -138,7 +144,7 @@ pub async fn get_booking(
         .execute(user_id, id)
         .await
         .map_err(map_error)?;
-    Ok(Json(BookingResponse::from(&booking)))
+    Ok(Json(BookingResponse::new(&booking, state.payments_enabled)))
 }
 
 #[utoipa::path(
@@ -165,7 +171,7 @@ pub async fn cancel_own_booking(
         .execute(user_id, id)
         .await
         .map_err(map_error)?;
-    Ok(Json(BookingResponse::from(&booking)))
+    Ok(Json(BookingResponse::new(&booking, state.payments_enabled)))
 }
 
 #[utoipa::path(
@@ -193,7 +199,38 @@ pub async fn confirm_booking(
         .execute(user_id, id)
         .await
         .map_err(map_error)?;
-    Ok(Json(BookingResponse::from(&booking)))
+    Ok(Json(BookingResponse::new(&booking, state.payments_enabled)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/bookings/{id}/checkout",
+    params(
+        ("id" = Uuid, Path, description = "Booking ID"),
+    ),
+    responses(
+        (status = 202, description = "Checkout started: the frozen amount is published to the payment service", body = BookingResponse),
+        (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
+        (status = 404, description = "Booking not found or not the caller's", body = ErrorResponse),
+        (status = 409, description = "The booking is not held, its hold expired, a discount is pending, it has no amount above zero, checkout already started, or the event is cancelled (`event cancelled`)", body = ErrorResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn checkout_booking(
+    State(state): State<Arc<AppState>>,
+    AuthUser(user_id): AuthUser,
+    Path(id): Path<Uuid>,
+) -> Result<(StatusCode, Json<BookingResponse>), (StatusCode, Json<ErrorResponse>)> {
+    let booking = state
+        .checkout_booking
+        .execute(user_id, id)
+        .await
+        .map_err(map_error)?;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(BookingResponse::new(&booking, state.payments_enabled)),
+    ))
 }
 
 #[utoipa::path(
@@ -208,7 +245,7 @@ pub async fn confirm_booking(
         (status = 400, description = "Stars are not between 1 and 1000", body = ErrorResponse),
         (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
         (status = 404, description = "Booking not found", body = ErrorResponse),
-        (status = 409, description = "The booking is not held, its hold expired, it has no price, or a discount is already pending or applied", body = ErrorResponse),
+        (status = 409, description = "The booking is not held, its hold expired, it has no price, a discount is already pending or applied, or checkout already started", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse),
     ),
     security(("bearer_auth" = []))
@@ -224,7 +261,10 @@ pub async fn request_discount(
         .execute(user_id, id, req.stars)
         .await
         .map_err(map_error)?;
-    Ok((StatusCode::ACCEPTED, Json(BookingResponse::from(&booking))))
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(BookingResponse::new(&booking, state.payments_enabled)),
+    ))
 }
 
 #[utoipa::path(
@@ -237,7 +277,7 @@ pub async fn request_discount(
         (status = 200, description = "The discount is removed; repeating the call changes nothing", body = BookingResponse),
         (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
         (status = 404, description = "Booking not found", body = ErrorResponse),
-        (status = 409, description = "The booking is not held", body = ErrorResponse),
+        (status = 409, description = "The booking is not held or checkout already started", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse),
     ),
     security(("bearer_auth" = []))
@@ -252,7 +292,7 @@ pub async fn withdraw_discount(
         .execute(user_id, id)
         .await
         .map_err(map_error)?;
-    Ok(Json(BookingResponse::from(&booking)))
+    Ok(Json(BookingResponse::new(&booking, state.payments_enabled)))
 }
 
 #[derive(Debug, Deserialize)]
@@ -297,6 +337,7 @@ pub async fn list_bookings(
         &bookings,
         &pagination,
         total,
+        state.payments_enabled,
     )))
 }
 
@@ -397,6 +438,7 @@ pub async fn admin_list_bookings(
         &bookings,
         &pagination,
         total,
+        state.payments_enabled,
     )))
 }
 
@@ -461,7 +503,10 @@ pub async fn admin_get_booking(
         .execute(id)
         .await
         .map_err(map_error)?;
-    Ok(Json(AdminBookingResponse::from(&booking)))
+    Ok(Json(AdminBookingResponse::new(
+        &booking,
+        state.payments_enabled,
+    )))
 }
 
 #[utoipa::path(
@@ -496,7 +541,10 @@ pub async fn admin_cancel_booking(
         .await;
     log_admin_write(admin_id, "cancel_booking", id, &outcome);
     let booking = outcome.map_err(map_error)?;
-    Ok(Json(AdminBookingResponse::from(&booking)))
+    Ok(Json(AdminBookingResponse::new(
+        &booking,
+        state.payments_enabled,
+    )))
 }
 
 #[utoipa::path(
@@ -531,7 +579,9 @@ pub async fn check_in_booking(
         .await;
     log_admin_write(admin_id, "check_in_booking", id, &outcome);
     match outcome {
-        Ok(booking) => Ok(Json(AdminBookingResponse::from(&booking)).into_response()),
+        Ok(booking) => {
+            Ok(Json(AdminBookingResponse::new(&booking, state.payments_enabled)).into_response())
+        }
         Err(BookingError::CheckInRefused(refusal)) => Ok((
             StatusCode::CONFLICT,
             Json(CheckInRefusedResponse::from(refusal)),
