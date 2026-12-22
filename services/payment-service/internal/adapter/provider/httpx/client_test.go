@@ -96,3 +96,13 @@ func TestASlowProviderTimesOutAsTransient(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestAnInvalidRequestIsPermanentAndDoesNotCountTowardTheBreaker(t *testing.T) {
+	c := New(fast(Options{MaxAttempts: 3, BreakerThreshold: 1}))
+	for i := 0; i < 3; i++ {
+		_, err := c.Do(context.Background(), "BAD METHOD", "http://127.0.0.1:1", nil, nil)
+		if err == nil || domain.IsTransientProviderError(err) {
+			t.Fatalf("attempt %d: got %v", i, err)
+		}
+	}
+}

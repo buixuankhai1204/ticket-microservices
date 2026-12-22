@@ -23,15 +23,17 @@ const (
 	DefaultPayURL = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
 	DefaultAPIURL = "https://sandbox.vnpayment.vn/merchant_webapi/api/transaction"
 
-	version        = "2.1.0"
-	timeLayout     = "20060102150405"
-	successCode    = "00"
-	notFoundCode   = "91"
-	duplicateCode  = "94"
-	systemErrCode  = "99"
-	amountFactor   = 100
-	secureHashKey  = "vnp_SecureHash"
-	secureHashType = "vnp_SecureHashType"
+	version          = "2.1.0"
+	timeLayout       = "20060102150405"
+	successCode      = "00"
+	notFoundCode     = "91"
+	duplicateCode    = "94"
+	systemErrCode    = "99"
+	refundedStatus   = "05"
+	refundSentStatus = "06"
+	amountFactor     = 100
+	secureHashKey    = "vnp_SecureHash"
+	secureHashType   = "vnp_SecureHashType"
 )
 
 var vnLocation = time.FixedZone("ICT", 7*60*60)
@@ -151,6 +153,9 @@ func orderInfo(req domain.SessionRequest) string {
 }
 
 func (p *Provider) ExpireSession(context.Context, string) error {
+	if !p.configured() {
+		return domain.ErrNotConfigured
+	}
 	return nil
 }
 
@@ -253,10 +258,7 @@ func (p *Provider) call(ctx context.Context, payload map[string]string, hashFiel
 	return out, nil
 }
 
-func (p *Provider) QueryStatus(ctx context.Context, q domain.StatusQuery) (domain.ProviderOutcome, error) {
-	if !p.configured() {
-		return "", domain.ErrNotConfigured
-	}
+func (p *Provider) queryTransaction(ctx context.Context, q domain.StatusQuery) (apiResponse, error) {
 	now := p.cfg.Now().In(vnLocation).Format(timeLayout)
 	payload := map[string]string{
 		"vnp_RequestId":       strings.ReplaceAll(uuid.NewString(), "-", ""),
@@ -269,17 +271,24 @@ func (p *Provider) QueryStatus(ctx context.Context, q domain.StatusQuery) (domai
 		"vnp_CreateDate":      now,
 		"vnp_IpAddr":          "127.0.0.1",
 	}
-	out, err := p.call(ctx, payload, []string{
+	return p.call(ctx, payload, []string{
 		"vnp_RequestId", "vnp_Version", "vnp_Command", "vnp_TmnCode", "vnp_TxnRef",
 		"vnp_TransactionDate", "vnp_CreateDate", "vnp_IpAddr", "vnp_OrderInfo",
 	})
+}
+
+func (p *Provider) QueryStatus(ctx context.Context, q domain.StatusQuery) (domain.ProviderOutcome, error) {
+	if !p.configured() {
+		return "", domain.ErrNotConfigured
+	}
+	out, err := p.queryTransaction(ctx, q)
 	if err != nil {
 		return "", err
 	}
 	switch out.ResponseCode {
 	case successCode:
 	case notFoundCode:
-		return domain.OutcomeExpired, nil
+		return domain.OutcomePending, nil
 	case systemErrCode:
 		return "", &domain.ProviderError{Transient: true, Reason: "provider system error"}
 	default:
@@ -323,8 +332,10 @@ func (p *Provider) Refund(ctx context.Context, req domain.RefundRequest) error {
 		return err
 	}
 	switch out.ResponseCode {
-	case successCode, duplicateCode:
+	case successCode:
 		return nil
+	case duplicateCode:
+		return p.confirmRefund(ctx, req)
 	case systemErrCode:
 		return &domain.ProviderError{Transient: true, Reason: "provider system error"}
 	default:
@@ -334,4 +345,15 @@ func (p *Provider) Refund(ctx context.Context, req domain.RefundRequest) error {
 
 func requestID(id uuid.UUID, kind string) string {
 	return strings.ReplaceAll(id.String(), "-", "")[:31] + kind
+}
+
+func (p *Provider) confirmRefund(ctx context.Context, req domain.RefundRequest) error {
+	out, err := p.queryTransaction(ctx, domain.StatusQuery{PaymentID: req.PaymentID, CreatedAt: req.PaidAt})
+	if err != nil {
+		return err
+	}
+	if out.ResponseCode == successCode && (out.TransactionStatus == refundedStatus || out.TransactionStatus == refundSentStatus) {
+		return nil
+	}
+	return &domain.ProviderError{Transient: true, Reason: "duplicate refund request, outcome not confirmed"}
 }

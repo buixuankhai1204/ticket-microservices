@@ -1,3 +1,11 @@
-{"title":"T6: stub payment page","steps":[
-{"name":"stub page is served in stub mode","method":"GET","path":"/api/v1/payment-webhooks/stub/11111111-1111-1111-1111-111111111111","expect":200}
-]}
+{
+ "title": "T6: stub page 200 through Kong at http://127.0.0.1:38000 in task environment 550-booking-payments-t6 (stub mode on)",
+ "steps": [
+  {
+   "name": "stub page is served in stub mode",
+   "method": "GET",
+   "path": "/api/v1/payment-webhooks/stub/11111111-1111-1111-1111-111111111111",
+   "expect": 200
+  }
+ ]
+}

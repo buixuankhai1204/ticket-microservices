@@ -14,6 +14,8 @@ import (
 
 const maxBody = 1 << 20
 
+var errBuildRequest = errors.New("build request")
+
 type Options struct {
 	Timeout          time.Duration
 	MaxAttempts      int
@@ -107,6 +109,8 @@ func (c *Client) Do(ctx context.Context, method, url string, headers map[string]
 		case err == nil:
 			c.record(false)
 			last = &domain.ProviderError{Transient: true, Reason: "status " + http.StatusText(resp.Status)}
+		case errors.Is(err, errBuildRequest):
+			return Response{}, &domain.ProviderError{Reason: "invalid request"}
 		case ctx.Err() != nil:
 			return Response{}, &domain.ProviderError{Transient: true, Reason: "request cancelled"}
 		default:
@@ -125,7 +129,7 @@ func (c *Client) Do(ctx context.Context, method, url string, headers map[string]
 func (c *Client) once(ctx context.Context, method, url string, headers map[string]string, body []byte) (Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
 	if err != nil {
-		return Response{}, err
+		return Response{}, errBuildRequest
 	}
 	for k, v := range headers {
 		req.Header.Set(k, v)

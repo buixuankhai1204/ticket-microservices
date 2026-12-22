@@ -88,7 +88,7 @@ func TestVNPayQueryStatusMapsProviderAnswersAndRejectsAForgedResponse(t *testing
 		{"paid", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "00"}, providerKey, domain.OutcomePaid, true},
 		{"still pending", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "01"}, providerKey, domain.OutcomePending, true},
 		{"failed", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "02"}, providerKey, domain.OutcomeFailed, true},
-		{"no transaction", map[string]string{"vnp_ResponseCode": "91"}, providerKey, domain.OutcomeExpired, true},
+		{"not found yet is pending, never expired", map[string]string{"vnp_ResponseCode": "91"}, providerKey, domain.OutcomePending, true},
 		{"forged signature", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "00"}, providerKey + "x", "", false},
 	}
 	for _, tc := range tests {
@@ -132,5 +132,30 @@ func TestVNPayRefundRetriesATransientFailureAndTreatsARejectionAsPermanent(t *te
 	defer srv2.Close()
 	if err := vnpayAgainst(srv2, providerKey).Refund(context.Background(), req); !domain.IsTransientProviderError(err) {
 		t.Errorf("system error should be transient: %v", err)
+	}
+}
+
+func TestVNPayRefundDuplicateRequestIsSuccessOnlyWhenTheRefundIsConfirmed(t *testing.T) {
+	req := domain.RefundRequest{PaymentID: uuid.New(), ProviderRef: "14000001", Amount: 10000, PaidAt: time.Now()}
+	duplicate := signedResponse(providerKey, map[string]string{"vnp_ResponseCode": "94"})
+	tests := []struct {
+		name      string
+		query     map[string]string
+		wantError bool
+	}{
+		{"original refund never completed", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "00"}, true},
+		{"original refund completed", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "05"}, false},
+	}
+	for _, tc := range tests {
+		f := &fakeVNPay{status: []int{503, 200, 200}, responses: []map[string]string{duplicate, duplicate, signedResponse(providerKey, tc.query)}}
+		srv := httptest.NewServer(f.handler())
+		err := vnpayAgainst(srv, providerKey).Refund(context.Background(), req)
+		srv.Close()
+		if tc.wantError != (err != nil) || (tc.wantError && !domain.IsTransientProviderError(err)) {
+			t.Errorf("%s: got %v", tc.name, err)
+		}
+		if f.calls.Load() != 3 {
+			t.Errorf("%s: calls %d, want 3", tc.name, f.calls.Load())
+		}
 	}
 }
