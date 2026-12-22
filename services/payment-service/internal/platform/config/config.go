@@ -24,6 +24,7 @@ type Config struct {
 	KafkaBookingEventsTopic  string
 	KafkaPaymentEventsTopic  string
 	KafkaConsumerMaxAttempts int
+	KafkaGroupSuffix         string
 
 	Env          string
 	ProviderMode string
@@ -87,6 +88,8 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	if len(cfg.KafkaBrokers) == 0 {
 		return Config{}, fmt.Errorf("KAFKA_BROKERS must be set")
 	}
+
+	cfg.KafkaGroupSuffix = getenv("KAFKA_GROUP_SUFFIX")
 
 	if v := getenv("KAFKA_BOOKING_EVENTS_TOPIC"); v != "" {
 		cfg.KafkaBookingEventsTopic = v
