@@ -87,6 +87,9 @@ func TestAStubPaymentSettledThroughTheGatewayPublishesPaymentSucceededOnItsTopic
 	eventID := decode(t, raw)["event"].(map[string]any)["id"].(string)
 
 	status, raw, _ = e2eCall(t, http.MethodGet, base+"/api/v1/events/"+eventID+"/seats?limit=10", nil, "")
+	if status != http.StatusOK {
+		t.Fatalf("list seats %d %s", status, raw)
+	}
 	seat := decode(t, raw)["data"].([]any)[0].(map[string]any)["id"].(string)
 	status, raw, _ = e2eCall(t, http.MethodPost, base+"/api/v1/bookings", map[string]any{"event_id": eventID, "seat_ids": []string{seat}}, user)
 	if status != http.StatusAccepted {
@@ -142,5 +145,10 @@ func TestAStubPaymentSettledThroughTheGatewayPublishesPaymentSucceededOnItsTopic
 			return json.Unmarshal(m.Value, &body) == nil && body["payment_id"] == payment["id"] && body["method"] == "card" && body["amount_minor"] == float64(5000)
 		}
 		return false
+	})
+
+	common.Eventually(t, 60*time.Second, "the booking is confirmed by the PaymentSucceeded consumer", func() bool {
+		_, raw, _ := e2eCall(t, http.MethodGet, base+"/api/v1/bookings/"+booking, nil, user)
+		return decode(t, raw)["status"] == "confirmed"
 	})
 }

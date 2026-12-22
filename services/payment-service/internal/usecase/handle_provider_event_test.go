@@ -198,3 +198,21 @@ func TestAFailureInsideTheTransactionRollsBackAndSurfaces(t *testing.T) {
 		t.Fatalf("calls %v", calls)
 	}
 }
+
+func TestASettlementThatMatchesNoAttemptRollsBackBeforeTheOutboxRow(t *testing.T) {
+	p := pendingAttempt()
+	ev := domain.WebhookEvent{Key: "evt_1", PaymentID: p.ID, Outcome: domain.OutcomePaid, Amount: p.AmountMinor}
+	db := &FakeDB{}
+	repo := NewMockRepository(gomock.NewController(t))
+	repo.EXPECT().GetPayment(gomock.Any(), gomock.Any(), p.ID).Return(p, nil)
+	repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), p.BookingID).Return(nil)
+	repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
+	repo.EXPECT().ListAttemptsForBooking(gomock.Any(), gomock.Any(), p.BookingID).Return([]domain.Payment{p}, nil)
+	repo.EXPECT().SettleAttempt(gomock.Any(), gomock.Any(), p.ID, false, gomock.Any()).Return(false, nil)
+
+	_, err := run(t, db, repo, &scriptedProvider{ask: p.ID, event: ev})
+	calls := db.Calls()
+	if err == nil || calls[len(calls)-1] != "rollback" {
+		t.Fatalf("err=%v calls=%v", err, calls)
+	}
+}

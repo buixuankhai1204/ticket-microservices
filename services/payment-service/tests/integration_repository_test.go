@@ -313,6 +313,9 @@ func TestSettleAttemptStoresARefundDebtAndFailPendingOnlyTouchesAPendingAttempt(
 		t.Fatal(err)
 	}
 	f.setStatus(t, booking, "cancelled")
+	if _, err := f.pool.Exec(ctx, `UPDATE payments SET failure_reason = 'superseded' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := f.inTx(t, func(tx pgx.Tx) error {
 		if ok, err := repo.FailPendingAttempt(ctx, tx, id, "provider_failed", time.Now().UTC()); err != nil || ok {
@@ -329,7 +332,7 @@ func TestSettleAttemptStoresARefundDebtAndFailPendingOnlyTouchesAPendingAttempt(
 		t.Fatal(err)
 	}
 	got := f.rows(t, booking)
-	if got[0].status != "succeeded" || got[0].refund != "pending" || got[0].reason != "" {
+	if got[0].status != "succeeded" || got[0].refund != "pending" || got[0].reason != "superseded" {
 		t.Fatalf("rows %+v", got)
 	}
 	var due *time.Time

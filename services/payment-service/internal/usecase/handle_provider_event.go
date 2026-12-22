@@ -112,6 +112,7 @@ func (uc *HandleProviderEventUseCase) recordIgnored(ctx context.Context, key str
 
 func (uc *HandleProviderEventUseCase) settle(ctx context.Context, ev domain.WebhookEvent, looked domain.Payment) (HandleProviderEventResult, error) {
 	now := time.Now().UTC()
+	published := domain.NewPaymentSucceeded(looked, now)
 	tx, err := uc.db.Begin(ctx)
 	if err != nil {
 		return HandleProviderEventResult{}, &domain.RepositoryError{Err: err}
@@ -128,7 +129,7 @@ func (uc *HandleProviderEventUseCase) settle(ctx context.Context, ev domain.Webh
 	result := HandleProviderEventResult{Status: WebhookReplayed, PaymentID: ev.PaymentID}
 	if !already {
 		result.Status = WebhookApplied
-		if err := uc.apply(ctx, tx, ev, looked.BookingID, now); err != nil {
+		if err := uc.apply(ctx, tx, ev, looked.BookingID, published, now); err != nil {
 			return HandleProviderEventResult{}, err
 		}
 	}
@@ -138,7 +139,7 @@ func (uc *HandleProviderEventUseCase) settle(ctx context.Context, ev domain.Webh
 	return result, nil
 }
 
-func (uc *HandleProviderEventUseCase) apply(ctx context.Context, tx pgx.Tx, ev domain.WebhookEvent, bookingID uuid.UUID, now time.Time) error {
+func (uc *HandleProviderEventUseCase) apply(ctx context.Context, tx pgx.Tx, ev domain.WebhookEvent, bookingID uuid.UUID, published domain.PaymentSucceeded, now time.Time) error {
 	attempts, err := uc.repo.ListAttemptsForBooking(ctx, tx, bookingID)
 	if err != nil {
 		return err
@@ -156,16 +157,24 @@ func (uc *HandleProviderEventUseCase) apply(ctx context.Context, tx pgx.Tx, ev d
 	plan := domain.PlanSettlement(*attempt, attempts, ev.Outcome)
 	switch plan.Action {
 	case domain.SettleFail:
-		_, err = uc.repo.FailPendingAttempt(ctx, tx, attempt.ID, plan.Reason, now)
-		return err
+		return requireUpdated(uc.repo.FailPendingAttempt(ctx, tx, attempt.ID, plan.Reason, now))
 	case domain.SettleSucceedForRefund:
-		_, err = uc.repo.SettleAttempt(ctx, tx, attempt.ID, true, now)
-		return err
+		return requireUpdated(uc.repo.SettleAttempt(ctx, tx, attempt.ID, true, now))
 	case domain.SettleSucceed:
-		if _, err := uc.repo.SettleAttempt(ctx, tx, attempt.ID, false, now); err != nil {
+		if err := requireUpdated(uc.repo.SettleAttempt(ctx, tx, attempt.ID, false, now)); err != nil {
 			return err
 		}
-		return uc.repo.WriteOutbox(ctx, tx, domain.NewPaymentSucceeded(*attempt, now))
+		return uc.repo.WriteOutbox(ctx, tx, published)
+	}
+	return nil
+}
+
+func requireUpdated(updated bool, err error) error {
+	if err != nil {
+		return err
+	}
+	if !updated {
+		return &domain.RepositoryError{Err: errors.New("settlement matched no attempt in a settleable state")}
 	}
 	return nil
 }

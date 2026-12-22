@@ -133,6 +133,10 @@ def live():
     unknown = "00000000-0000-4000-8000-000000000001"
     steps = [
         login(),
+        {"name": "booking A is still held", "method": "GET", "path": f"/api/v1/bookings/{books['A']}", "as": "owner",
+         "expect": 200, "match": {"status": "held"}},
+        {"name": "booking B is still held", "method": "GET", "path": f"/api/v1/bookings/{books['B']}", "as": "owner",
+         "expect": 200, "match": {"status": "held"}},
         ipn("VNPay IPN with a bad signature answers 97", forged, "97"),
         ipn("VNPay IPN for an unknown payment answers 01", vnpay_query(vn, unknown, AMOUNT), "01"),
         ipn("VNPay IPN with a differing amount answers 04", vnpay_query(vn, ids["A"], AMOUNT - 1), "04"),

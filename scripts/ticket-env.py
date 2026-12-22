@@ -108,7 +108,8 @@ def save_state(state, **changes):
     state.update(changes)
     state["updated_at"] = utcnow().isoformat(timespec="seconds")
     env_dir(state["id"]).mkdir(parents=True, exist_ok=True)
-    write_json(env_dir(state["id"]) / "state.json", state)
+    saved = {k: v for k, v in state.items() if k != "secret_settings"}
+    write_json(env_dir(state["id"]) / "state.json", saved)
 
 
 def all_states():
@@ -247,6 +248,7 @@ def compose_config(state):
     env.update({f"{k}_HOST_PORT": str(p) for k, p in ports_for(state["slot"]).items()})
     env.update({var: state["admin_id"] for var in MANIFEST["admin_vars"]})
     env.update(state.get("settings", {}))
+    env.update(state.get("secret_settings", {}))
     r = run(["docker", "compose", "--env-file", os.devnull, "-f", f"{checkout}/docker-compose.yml",
              "--project-directory", checkout, "config", "--format", "json"], capture_output=True, env=env)
     if r.returncode != 0:
@@ -619,7 +621,10 @@ def cmd_up(a):
                      "services": [], "extras": [], "gateway": True, "branch": None, "pushed": False}
         state["services"] = closure(state["services"] + parse_list(a.services))
         state["extras"] = sorted({*state["extras"], *(a.with_ or [])})
-        state["settings"] = {**state.get("settings", {}), **parse_settings(a.set_)}
+        given = parse_settings(a.set_)
+        secret = {k: v for k, v in given.items() if k in MANIFEST["secret_vars"]}
+        state["settings"] = {**state.get("settings", {}), **{k: v for k, v in given.items() if k not in secret}}
+        state["secret_settings"] = secret
         if a.gateway is not None:
             state["gateway"] = a.gateway
         state["checkout"] = str(checkout)

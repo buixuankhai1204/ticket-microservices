@@ -225,7 +225,8 @@ func (r *Repository) ListPayments(ctx context.Context, tx pgx.Tx, userID uuid.UU
 func (r *Repository) SettleAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, forRefund bool, now time.Time) (bool, error) {
 	tag, err := tx.Exec(ctx,
 		`UPDATE payments
-		 SET status = 'succeeded', failure_reason = NULL, updated_at = $3,
+		 SET status = 'succeeded', updated_at = $3,
+		     failure_reason = CASE WHEN $2 THEN failure_reason ELSE NULL END,
 		     refund_status = CASE WHEN $2 THEN 'pending' ELSE 'none' END,
 		     next_refund_at = CASE WHEN $2 THEN $3::timestamptz ELSE NULL END
 		 WHERE id = $1 AND status IN ('payable', 'pending', 'failed', 'cancelled', 'expired')`,

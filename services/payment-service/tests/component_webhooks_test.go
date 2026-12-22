@@ -443,3 +443,23 @@ func TestSuccessAndCancellationRacingEndSucceededWithTheRefundOwedOrNotAtAll(t *
 		}
 	}
 }
+
+func TestAFailedAttemptCancelledWithTheBookingStillStoresALatePaymentForRefundWithoutAnEvent(t *testing.T) {
+	f := newWebhookFixture(t)
+	s := f.pending(t, "card")
+	if res := postStub(t, f.stubSrv, s.payment, "fail", f.stubSign(s.payment, "fail")); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("fail %d", res.StatusCode)
+	}
+	f.cancelBooking(t, s)
+	if status, _ := f.row(t, s.payment); status != "cancelled" {
+		t.Fatalf("the cancellation left %s", status)
+	}
+
+	f.succeed(t, s)
+	if status, refund := f.row(t, s.payment); status != "succeeded" || refund != "pending" {
+		t.Fatalf("late success: %s %s", status, refund)
+	}
+	if f.published(t) != 0 {
+		t.Fatalf("published %v", f.tap.Types())
+	}
+}

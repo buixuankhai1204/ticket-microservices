@@ -41,6 +41,8 @@ func TestPlanSettlementDecidesWhatEachOutcomeDoesToEachAttemptState(t *testing.T
 		{"success on a failed attempt while another is pending is refunded", with(domain.StatusFailed, ""), []domain.Payment{older(domain.StatusPending, "")}, domain.OutcomePaid, domain.SettleSucceedForRefund, ""},
 		{"success on an expired attempt while another succeeded is refunded", with(domain.StatusExpired, ""), []domain.Payment{older(domain.StatusSucceeded, "")}, domain.OutcomePaid, domain.SettleSucceedForRefund, ""},
 		{"success on a failed attempt next to a superseded one settles normally", with(domain.StatusFailed, ""), []domain.Payment{older(domain.StatusCancelled, domain.FailureSuperseded)}, domain.OutcomePaid, domain.SettleSucceed, ""},
+		{"success on a pending attempt while another attempt already succeeded is refunded", with(domain.StatusPending, ""), []domain.Payment{older(domain.StatusSucceeded, "")}, domain.OutcomePaid, domain.SettleSucceedForRefund, ""},
+		{"success on a payable attempt that never had a session is refunded", with(domain.StatusPayable, ""), nil, domain.OutcomePaid, domain.SettleSucceedForRefund, ""},
 		{"failure on a pending attempt", with(domain.StatusPending, ""), nil, domain.OutcomeFailed, domain.SettleFail, domain.FailureProviderFailed},
 		{"expiry on a pending attempt", with(domain.StatusPending, ""), nil, domain.OutcomeExpired, domain.SettleFail, domain.FailureProviderExpired},
 		{"failure on a succeeded attempt changes nothing", with(domain.StatusSucceeded, ""), nil, domain.OutcomeFailed, domain.SettleNone, ""},
