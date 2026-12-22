@@ -1,0 +1,166 @@
+{
+ "title": "T3: start checkout",
+ "steps": [
+  {
+   "name": "register owner",
+   "method": "POST",
+   "path": "/api/v1/auth/register",
+   "body": {
+    "email": "e2e-{{uid}}@example.com",
+    "password": "Passw0rd-{{uid}}"
+   },
+   "expect": 201
+  },
+  {
+   "name": "log in owner",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "body": {
+    "email": "e2e-{{uid}}@example.com",
+    "password": "Passw0rd-{{uid}}"
+   },
+   "expect": 200,
+   "save": {
+    "owner": "token"
+   }
+  },
+  {
+   "name": "register another user",
+   "method": "POST",
+   "path": "/api/v1/auth/register",
+   "body": {
+    "email": "e2e-other-{{uid}}@example.com",
+    "password": "Passw0rd-{{uid}}"
+   },
+   "expect": 201
+  },
+  {
+   "name": "log in another user",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "body": {
+    "email": "e2e-other-{{uid}}@example.com",
+    "password": "Passw0rd-{{uid}}"
+   },
+   "expect": 200,
+   "save": {
+    "other": "token"
+   }
+  },
+  {
+   "name": "admin publishes an event",
+   "method": "POST",
+   "path": "/api/v1/events",
+   "as": "admin",
+   "expect": 201,
+   "save": {
+    "event": "event.id"
+   },
+   "body": {
+    "name": "T3 checkout {{uid}}",
+    "description": "checkout evidence",
+    "venue": "Test Arena",
+    "starts_at": "2031-01-01T19:00:00Z",
+    "ends_at": "2031-01-01T22:00:00Z",
+    "layout": {
+     "sections": [
+      {
+       "name": "A",
+       "rows": 1,
+       "seats_per_row": 4,
+       "price_minor": 5000
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "list seats",
+   "method": "GET",
+   "path": "/api/v1/events/{{event}}/seats?limit=10",
+   "expect": 200,
+   "save": {
+    "seat1": "data.0.id",
+    "seat2": "data.1.id"
+   }
+  },
+  {
+   "name": "owner books a seat",
+   "method": "POST",
+   "path": "/api/v1/bookings",
+   "as": "owner",
+   "expect": 202,
+   "save": {
+    "booking": "id"
+   },
+   "body": {
+    "event_id": "{{event}}",
+    "seat_ids": [
+     "{{seat1}}"
+    ]
+   }
+  },
+  {
+   "name": "checkout before the hold is refused",
+   "method": "POST",
+   "path": "/api/v1/bookings/{{booking}}/checkout",
+   "as": "owner",
+   "expect": 409,
+   "match": {
+    "error": "booking is not held"
+   }
+  },
+  {
+   "name": "booking is held",
+   "method": "GET",
+   "path": "/api/v1/bookings/{{booking}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "status": "held"
+   },
+   "within": 90
+  },
+  {
+   "name": "another user cannot start checkout",
+   "method": "POST",
+   "path": "/api/v1/bookings/{{booking}}/checkout",
+   "as": "other",
+   "expect": 404
+  },
+  {
+   "name": "owner starts checkout",
+   "method": "POST",
+   "path": "/api/v1/bookings/{{booking}}/checkout",
+   "as": "owner",
+   "expect": 202,
+   "match": {
+    "status": "held",
+    "total_minor": 5000
+   }
+  },
+  {
+   "name": "checkout again is refused",
+   "method": "POST",
+   "path": "/api/v1/bookings/{{booking}}/checkout",
+   "as": "owner",
+   "expect": 409,
+   "match": {
+    "error": "checkout already started"
+   }
+  },
+  {
+   "name": "a discount after checkout is refused",
+   "method": "POST",
+   "path": "/api/v1/bookings/{{booking}}/discount",
+   "as": "owner",
+   "expect": 409,
+   "match": {
+    "error": "checkout already started"
+   },
+   "body": {
+    "stars": 10
+   }
+  }
+ ]
+}
