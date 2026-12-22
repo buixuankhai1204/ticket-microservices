@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use booking_service::adapter::http::build_router;
 use booking_service::adapter::messaging::kafka::consumer::{
     ApplyDiscountHandler, CancelBookingHandler, EventCancelledHandler, HandlerError,
-    HoldBookingHandler, RejectDiscountHandler, SagaHandler,
+    HoldBookingHandler, PaymentSucceededHandler, RejectDiscountHandler, SagaHandler,
 };
 use booking_service::adapter::repository::postgres::PostgresBookingRepository;
 use booking_service::app::{App, AppConfig};
@@ -18,8 +18,8 @@ use booking_service::platform::port::{
 };
 use booking_service::usecase::ReapPendingBookingsUseCase;
 use booking_service::usecase::{
-    ApplyDiscountUseCase, CancelBookingUseCase, HoldBookingUseCase, RecordEventClosureUseCase,
-    RejectDiscountUseCase,
+    ApplyDiscountUseCase, CancelBookingUseCase, ConfirmFromPaymentUseCase, HoldBookingUseCase,
+    RecordEventClosureUseCase, RejectDiscountUseCase,
 };
 use common::{
     eventually, install_outbox_tap, jwt_keys, published, published_types, seat_reservation_failed,
@@ -52,6 +52,7 @@ struct Service {
     apply: ApplyDiscountHandler,
     reject: RejectDiscountHandler,
     close: EventCancelledHandler,
+    paid: PaymentSucceededHandler,
     server: JoinHandle<()>,
 }
 
@@ -62,6 +63,10 @@ impl Drop for Service {
 }
 
 async fn service() -> Service {
+    service_with(false).await
+}
+
+async fn service_with(payments_enabled: bool) -> Service {
     let admin = Uuid::new_v4();
     let db = TestDb::migrated().await;
     install_outbox_tap(&db.pool).await;
@@ -75,13 +80,14 @@ async fn service() -> Service {
             seat_reservation_topic: "unused".to_string(),
             membership_events_topic: "unused".to_string(),
             event_events_topic: "unused".to_string(),
+            payment_events_topic: "unused".to_string(),
             consumer_group_suffix: String::new(),
             consumer_max_attempts: 3,
             pending_timeout_secs: 120,
             reaper_interval_secs: 30,
             hold_timeout_secs: 600,
             admin_user_ids: HashSet::from([admin]),
-            payments_enabled: true,
+            payments_enabled,
             payment_currency: "VND".to_string(),
         },
     );
@@ -124,7 +130,14 @@ async fn service() -> Service {
         "",
     );
     let close = EventCancelledHandler::new(
-        Arc::new(RecordEventClosureUseCase::new(transactor, repository)),
+        Arc::new(RecordEventClosureUseCase::new(
+            transactor.clone(),
+            repository.clone(),
+        )),
+        "",
+    );
+    let paid = PaymentSucceededHandler::new(
+        Arc::new(ConfirmFromPaymentUseCase::new(transactor, repository)),
         "",
     );
     Service {
@@ -137,6 +150,7 @@ async fn service() -> Service {
         apply,
         reject,
         close,
+        paid,
         server,
     }
 }
@@ -161,6 +175,7 @@ impl Service {
             "StarsRedeemed" => run(&self.apply, payload).await,
             "StarRedemptionRejected" => run(&self.reject, payload).await,
             "EventCancelled" => run(&self.close, payload).await,
+            "PaymentSucceeded" => run(&self.paid, payload).await,
             _ => Outcome::Ignored,
         }
     }
@@ -558,6 +573,71 @@ async fn a_held_booking_reports_the_total_seat_reserved_carried_and_nulls_when_i
     assert_eq!(amounts(&page["data"][1]), known);
     let (confirmed, body) = svc.confirm_as(Some(&token), &priced).await;
     assert_eq!((confirmed, amounts(&body)), (200, known));
+}
+
+fn payment_succeeded(booking: &Value) -> Value {
+    json!({
+        "event_id": Uuid::new_v4(),
+        "payment_id": Uuid::new_v4(),
+        "booking_id": booking["id"],
+        "user_id": booking["user_id"],
+        "amount_minor": 1_000,
+        "currency": "VND",
+        "method": "vnpay",
+        "occurred_at": "2030-05-01T12:00:00Z",
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires Docker (or TEST_DATABASE_URL)"]
+async fn a_priced_booking_is_confirmed_only_by_a_payment_once_and_a_late_payment_changes_nothing() {
+    let svc = service_with(true).await;
+    let token = token_for(Uuid::new_v4());
+    let booking = svc.hold_priced(&token, 1_000).await;
+    let paid = payment_succeeded(&booking);
+
+    let (plain, refusal) = svc.confirm_as(Some(&token), &booking).await;
+    let held = svc.status_of(&token, &booking).await;
+    let first = svc.deliver_json("PaymentSucceeded", &paid).await;
+    let confirmed = svc.status_of(&token, &booking).await;
+    let again = svc.deliver_json("PaymentSucceeded", &paid).await;
+    let second_payment = svc
+        .deliver_json("PaymentSucceeded", &payment_succeeded(&booking))
+        .await;
+    let (repeat, _) = svc.confirm_as(Some(&token), &booking).await;
+
+    assert_eq!(
+        (plain, &refusal["error"]),
+        (409, &json!("payment_required"))
+    );
+    assert_eq!(held["status"], "held");
+    assert_eq!(
+        (first, again, second_payment),
+        (Outcome::Applied, Outcome::Duplicate, Outcome::Applied)
+    );
+    assert_eq!(confirmed["status"], "confirmed");
+    assert_eq!(repeat, 200);
+    assert_eq!(
+        published_types(&svc.db.pool).await,
+        ["BookingRequested", "BookingHeld", "BookingConfirmed"]
+    );
+
+    let late = svc.hold_priced(&token, 1_000).await;
+    svc.expire_hold(&late).await;
+    let outcome = svc
+        .deliver_json("PaymentSucceeded", &payment_succeeded(&late))
+        .await;
+    let still_held = svc.status_of(&token, &late).await;
+    let unknown = svc
+        .deliver_json(
+            "PaymentSucceeded",
+            &payment_succeeded(&json!({"id": Uuid::new_v4(), "user_id": Uuid::new_v4()})),
+        )
+        .await;
+
+    assert_eq!((outcome, unknown), (Outcome::Applied, Outcome::Applied));
+    assert_eq!(still_held["status"], "held");
+    assert_eq!(published_types(&svc.db.pool).await.len(), 5);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2140,7 +2220,7 @@ async fn a_held_booking_quarantined_before_an_older_binary_held_it_is_still_expi
 async fn checkout_publishes_the_frozen_amount_once_and_closes_the_discount_door() {
     use reqwest::Method;
 
-    let svc = service().await;
+    let svc = service_with(true).await;
     let token = token_for(Uuid::new_v4());
     let stranger = token_for(Uuid::new_v4());
     let booking = svc.hold_priced(&token, 1_000).await;

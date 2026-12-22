@@ -5,11 +5,11 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use booking_service::adapter::messaging::kafka::consumer::{
-    EventCancelledHandler, HandlerError, SagaConsumer, SagaHandler,
+    EventCancelledHandler, HandlerError, PaymentSucceededHandler, SagaConsumer, SagaHandler,
 };
 use booking_service::adapter::repository::postgres::PostgresBookingRepository;
 use booking_service::platform::port::PgTransactor;
-use booking_service::usecase::RecordEventClosureUseCase;
+use booking_service::usecase::{ConfirmFromPaymentUseCase, RecordEventClosureUseCase};
 use common::{
     committed_offset, create_topic_with_max_message_bytes, create_topics, eventually,
     kafka_brokers, produce, read_all, set_max_message_bytes, unique,
@@ -358,6 +358,66 @@ async fn the_event_cancelled_consumer_skips_a_reschedule_and_dead_letters_poison
         Some("parse: missing event_type header")
     );
     assert_eq!(dead[1].payload, cancelled.as_bytes());
+    assert_eq!(dead[0].header("x-dlq-source-topic"), Some(topic.as_str()));
+    shutdown.cancel();
+    let _ = join.await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Docker (or TEST_KAFKA_BROKERS)"]
+async fn the_payment_succeeded_consumer_skips_other_types_and_dead_letters_poison_while_its_group_is_its_own(
+) {
+    let brokers = kafka_brokers().await;
+    let topic = unique("payment.events");
+    let dlq = format!("{topic}.dlq");
+    create_topics(&brokers, &[&topic, &dlq]).await;
+    let unreachable = PgPoolOptions::new()
+        .connect_lazy("postgres://nobody@127.0.0.1:1/none")
+        .unwrap();
+    let handler = PaymentSucceededHandler::new(
+        Arc::new(ConfirmFromPaymentUseCase::new(
+            Arc::new(PgTransactor::new(unreachable)),
+            Arc::new(PostgresBookingRepository::new()),
+        )),
+        &format!("-{}", unique("it")),
+    );
+    let group = handler.group_id().to_string();
+    assert!(group.starts_with("booking-service-PaymentSucceeded-"));
+    let consumer = SagaConsumer::new(&brokers, &topic, 3, handler).expect("create consumer");
+    let shutdown = CancellationToken::new();
+    let join = tokio::spawn(consumer.run(shutdown.clone()));
+    let paid = serde_json::json!({
+        "event_id": uuid::Uuid::new_v4(),
+        "booking_id": uuid::Uuid::new_v4(),
+    })
+    .to_string();
+
+    produce(
+        &brokers,
+        &topic,
+        "failed",
+        Some(paid.as_bytes()),
+        Some("PaymentFailed"),
+    )
+    .await;
+    produce(
+        &brokers,
+        &topic,
+        "poison",
+        Some(br#"{"event_id":"#),
+        Some("PaymentSucceeded"),
+    )
+    .await;
+
+    eventually(
+        Duration::from_secs(60),
+        "offset 2 to be committed",
+        || async { (committed_offset(&brokers, &group, &topic).await == 2).then_some(()) },
+    )
+    .await;
+    let dead = read_all(&brokers, &dlq).await;
+    assert_eq!(dead.len(), 1);
+    assert_eq!(dead[0].key, b"poison");
     assert_eq!(dead[0].header("x-dlq-source-topic"), Some(topic.as_str()));
     shutdown.cancel();
     let _ = join.await;

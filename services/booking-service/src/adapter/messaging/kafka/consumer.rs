@@ -11,12 +11,12 @@ use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 
 use crate::domain::{
-    BookingError, EventCancelled, SeatReservationFailed, SeatReserved, StarRedemptionRejected,
-    StarsRedeemed,
+    BookingError, EventCancelled, PaymentSucceeded, SeatReservationFailed, SeatReserved,
+    StarRedemptionRejected, StarsRedeemed,
 };
 use crate::usecase::{
-    ApplyDiscountUseCase, CancelBookingUseCase, HoldBookingUseCase, RecordEventClosureUseCase,
-    RejectDiscountUseCase,
+    ApplyDiscountUseCase, CancelBookingUseCase, ConfirmFromPaymentUseCase, HoldBookingUseCase,
+    RecordEventClosureUseCase, RejectDiscountUseCase,
 };
 
 pub enum HandlerError {
@@ -463,6 +463,37 @@ impl SagaHandler for EventCancelledHandler {
     }
 
     async fn handle(&self, ev: &EventCancelled) -> Result<bool, HandlerError> {
+        self.use_case.execute(ev).await.map_err(classify)
+    }
+}
+
+pub struct PaymentSucceededHandler {
+    use_case: Arc<ConfirmFromPaymentUseCase>,
+    group: String,
+}
+
+impl PaymentSucceededHandler {
+    pub fn new(use_case: Arc<ConfirmFromPaymentUseCase>, group_suffix: &str) -> Self {
+        Self {
+            use_case,
+            group: format!("booking-service-PaymentSucceeded{group_suffix}"),
+        }
+    }
+}
+
+#[async_trait]
+impl SagaHandler for PaymentSucceededHandler {
+    type Event = PaymentSucceeded;
+
+    fn group_id(&self) -> &str {
+        &self.group
+    }
+
+    fn event_type(&self) -> &str {
+        "PaymentSucceeded"
+    }
+
+    async fn handle(&self, ev: &PaymentSucceeded) -> Result<bool, HandlerError> {
         self.use_case.execute(ev).await.map_err(classify)
     }
 }

@@ -3,22 +3,25 @@ use std::sync::Arc;
 use chrono::Utc;
 use uuid::Uuid;
 
-use crate::domain::{Booking, BookingConfirmed, BookingError, DomainEvent};
+use crate::domain::{Booking, BookingConfirmed, BookingError, BookingStatus, DomainEvent};
 use crate::platform::port::{BookingRepository, Transactor};
 
 pub struct ConfirmBookingUseCase {
     transactor: Arc<dyn Transactor>,
     booking_repository: Arc<dyn BookingRepository>,
+    payments_enabled: bool,
 }
 
 impl ConfirmBookingUseCase {
     pub fn new(
         transactor: Arc<dyn Transactor>,
         booking_repository: Arc<dyn BookingRepository>,
+        payments_enabled: bool,
     ) -> Self {
         Self {
             transactor,
             booking_repository,
+            payments_enabled,
         }
     }
 
@@ -38,6 +41,10 @@ impl ConfirmBookingUseCase {
             .await?
         {
             return Err(BookingError::EventCancelled);
+        }
+        if booking.status == BookingStatus::Held && booking.payment_required(self.payments_enabled)
+        {
+            return Err(BookingError::PaymentRequired);
         }
 
         if booking.confirm(Utc::now())? {
@@ -71,12 +78,13 @@ mod tests {
     use crate::platform::port::MockBookingRepository;
 
     async fn confirm(stored: Booking) -> (Result<Booking, BookingError>, Journal) {
-        confirm_on(stored, false).await
+        confirm_on(stored, false, false).await
     }
 
     async fn confirm_on(
         stored: Booking,
         event_closed: bool,
+        payments_enabled: bool,
     ) -> (Result<Booking, BookingError>, Journal) {
         let journal = Journal::default();
         let mut repo = MockBookingRepository::new();
@@ -112,7 +120,11 @@ mod tests {
             Ok(())
         });
 
-        let use_case = ConfirmBookingUseCase::new(Arc::new(transactor(&journal)), Arc::new(repo));
+        let use_case = ConfirmBookingUseCase::new(
+            Arc::new(transactor(&journal)),
+            Arc::new(repo),
+            payments_enabled,
+        );
         (use_case.execute(owner, id).await, journal)
     }
 
@@ -161,7 +173,7 @@ mod tests {
     #[tokio::test]
     async fn a_held_booking_of_a_closed_event_is_refused_under_its_row_lock_and_nothing_is_written()
     {
-        let (outcome, journal) = confirm_on(held(TimeDelta::minutes(1)), true).await;
+        let (outcome, journal) = confirm_on(held(TimeDelta::minutes(1)), true, false).await;
 
         assert!(matches!(outcome, Err(BookingError::EventCancelled)));
         assert_eq!(
@@ -173,6 +185,24 @@ mod tests {
                 "is_event_closed"
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_priced_held_booking_needs_payment_when_payments_are_on_and_a_free_one_does_not() {
+        let mut priced = held(TimeDelta::minutes(1));
+        priced.subtotal_minor = Some(1_000);
+
+        let (outcome, journal) = confirm_on(priced.clone(), false, true).await;
+        assert!(matches!(outcome, Err(BookingError::PaymentRequired)));
+        assert!(!journal.steps().contains(&"commit".to_string()));
+
+        let (outcome, _) = confirm_on(priced, false, false).await;
+        assert_eq!(outcome.unwrap().status, BookingStatus::Confirmed);
+
+        let mut free = held(TimeDelta::minutes(1));
+        free.subtotal_minor = Some(0);
+        let (outcome, _) = confirm_on(free, false, true).await;
+        assert_eq!(outcome.unwrap().status, BookingStatus::Confirmed);
     }
 
     #[tokio::test]

@@ -66,6 +66,7 @@ fn map_error(err: BookingError) -> (StatusCode, Json<ErrorResponse>) {
         | BookingError::NoPrice
         | BookingError::DiscountPending
         | BookingError::CheckoutStarted
+        | BookingError::PaymentRequired
         | BookingError::DiscountAlreadyApplied
         | BookingError::SeatLimitReached { .. } => StatusCode::CONFLICT,
         BookingError::InvalidDiscountPercent(_)
@@ -184,7 +185,7 @@ pub async fn cancel_own_booking(
         (status = 200, description = "The held booking is confirmed; repeating the call on an open event changes nothing", body = BookingResponse),
         (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
         (status = 404, description = "Booking not found", body = ErrorResponse),
-        (status = 409, description = "The seats are not reserved yet, the hold expired, a discount is pending, the booking is cancelled, or the event is cancelled (`event cancelled`) whatever the booking's status", body = ErrorResponse),
+        (status = 409, description = "The seats are not reserved yet, the hold expired, a discount is pending, the booking is cancelled, the event is cancelled (`event cancelled`) whatever the booking's status, or a priced held booking needs payment (`payment_required`)", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse),
     ),
     security(("bearer_auth" = []))
