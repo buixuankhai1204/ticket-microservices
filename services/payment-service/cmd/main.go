@@ -14,6 +14,7 @@ import (
 	httpadapter "github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/http"
 	kafkaconsumer "github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/messaging/kafka"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/repository/postgres"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/app"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/config"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/db"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/logger"
@@ -76,8 +77,13 @@ func run(log logger.Logger) error {
 		}(c)
 	}
 
-	router := httpadapter.NewRouter(
+	var stubPage *httpadapter.StubPageHandler
+	if providers := app.NewProviders(cfg); providers.Stub != nil {
+		stubPage = httpadapter.NewStubPageHandler(providers.Stub)
+	}
+	router := httpadapter.NewRouterWithStub(
 		httpadapter.NewHealthHandler(pool),
+		stubPage,
 		httpadapter.RequestID(),
 		httpadapter.AccessLog(log),
 		httpadapter.Metrics(),

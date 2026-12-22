@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"strconv"
@@ -35,6 +37,12 @@ type Config struct {
 	StripeWebhookSecret string
 	VNPayTmnCode        string
 	VNPayHashSecret     string
+	VNPayPayURL         string
+	VNPayAPIURL         string
+
+	PublicURL      string
+	StubSecret     string
+	StubFailCreate bool
 }
 
 func Load() (Config, error) {
@@ -118,6 +126,18 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	cfg.StripeWebhookSecret = getenv("STRIPE_WEBHOOK_SECRET")
 	cfg.VNPayTmnCode = getenv("VNPAY_TMN_CODE")
 	cfg.VNPayHashSecret = getenv("VNPAY_HASH_SECRET")
+	cfg.VNPayPayURL = getenv("VNPAY_PAY_URL")
+	cfg.VNPayAPIURL = getenv("VNPAY_API_URL")
+
+	cfg.PublicURL = getenv("PAYMENT_PUBLIC_URL")
+	if cfg.PublicURL == "" {
+		cfg.PublicURL = "http://localhost:8000"
+	}
+	cfg.StubSecret = getenv("PAYMENT_STUB_SECRET")
+	if cfg.StubSecret == "" {
+		cfg.StubSecret = randomSecret()
+	}
+	cfg.StubFailCreate = strings.EqualFold(strings.TrimSpace(getenv("PAYMENT_STUB_FAIL_CREATE")), "true")
 
 	if err := cfg.validateProviderMode(); err != nil {
 		return Config{}, err
@@ -152,4 +172,12 @@ func (c Config) validateLiveSecrets() error {
 
 func (c Config) isProduction() bool {
 	return strings.EqualFold(strings.TrimSpace(c.Env), EnvProduction)
+}
+
+func randomSecret() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
 }
