@@ -49,7 +49,6 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		KafkaPaymentEventsTopic:  "payment.events",
 		KafkaConsumerMaxAttempts: 20,
 		Env:                      "development",
-		ProviderMode:             ProviderModeLive,
 		Currency:                 "VND",
 	}
 
@@ -97,11 +96,15 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		cfg.KafkaConsumerMaxAttempts = n
 	}
 
-	if v := getenv("PAYMENT_ENV"); v != "" {
+	if v := strings.TrimSpace(getenv("PAYMENT_ENV")); v != "" {
 		cfg.Env = v
 	}
-	if v := getenv("PAYMENT_PROVIDER_MODE"); v != "" {
-		cfg.ProviderMode = v
+	cfg.ProviderMode = strings.TrimSpace(getenv("PAYMENT_PROVIDER_MODE"))
+	if cfg.ProviderMode == "" {
+		cfg.ProviderMode = ProviderModeStub
+		if cfg.isProduction() {
+			cfg.ProviderMode = ProviderModeLive
+		}
 	}
 	if v := getenv("PAYMENT_CURRENCY"); v != "" {
 		cfg.Currency = v
@@ -123,12 +126,27 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 func (c Config) validateProviderMode() error {
 	switch c.ProviderMode {
 	case ProviderModeStub:
-		if c.Env == EnvProduction {
+		if c.isProduction() {
 			return fmt.Errorf("PAYMENT_PROVIDER_MODE=stub is refused when PAYMENT_ENV=production")
 		}
 	case ProviderModeLive:
+		return c.validateLiveSecrets()
 	default:
 		return fmt.Errorf("invalid PAYMENT_PROVIDER_MODE %q: want stub or live", c.ProviderMode)
 	}
 	return nil
+}
+
+func (c Config) validateLiveSecrets() error {
+	if (c.StripeSecretKey != "") != (c.StripeWebhookSecret != "") {
+		return fmt.Errorf("STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET must both be set when Stripe is configured")
+	}
+	if c.VNPayTmnCode != "" && c.VNPayHashSecret == "" {
+		return fmt.Errorf("VNPAY_HASH_SECRET must be set when VNPAY_TMN_CODE is set")
+	}
+	return nil
+}
+
+func (c Config) isProduction() bool {
+	return strings.EqualFold(strings.TrimSpace(c.Env), EnvProduction)
 }

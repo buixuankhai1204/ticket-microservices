@@ -14,7 +14,7 @@ Payment tables, consumers, handlers and provider adapters arrive in later tasks 
 | `DATABASE_URL`, `DB_MAX_CONNS` | Postgres |
 | `KAFKA_BROKERS`, `KAFKA_BOOKING_EVENTS_TOPIC`, `KAFKA_PAYMENT_EVENTS_TOPIC`, `KAFKA_CONSUMER_MAX_ATTEMPTS` | Kafka |
 | `PAYMENT_ENV` | `production` refuses `PAYMENT_PROVIDER_MODE=stub` at startup |
-| `PAYMENT_PROVIDER_MODE` | `live` (default) or `stub` |
+| `PAYMENT_PROVIDER_MODE` | `stub` (default outside production) or `live` (default in production) |
 | `PAYMENT_CURRENCY`, `PAYMENT_RETURN_URL` | currency (default `VND`), where the provider sends the customer back |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET` | provider secrets, read only from the environment and never logged |
 

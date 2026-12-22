@@ -23,9 +23,13 @@ func TestStubProviderModeIsRefusedInProduction(t *testing.T) {
 		wantErr string
 	}{
 		{"stub in production", map[string]string{"PAYMENT_PROVIDER_MODE": "stub", "PAYMENT_ENV": "production"}, "PAYMENT_PROVIDER_MODE=stub is refused when PAYMENT_ENV=production"},
+		{"stub in capitalised production", map[string]string{"PAYMENT_PROVIDER_MODE": "stub", "PAYMENT_ENV": " Production "}, "refused"},
 		{"unknown mode", map[string]string{"PAYMENT_PROVIDER_MODE": "sandbox"}, "invalid PAYMENT_PROVIDER_MODE"},
 		{"stub in development", map[string]string{"PAYMENT_PROVIDER_MODE": "stub", "PAYMENT_ENV": "development"}, ""},
 		{"live in production", map[string]string{"PAYMENT_PROVIDER_MODE": "live", "PAYMENT_ENV": "production"}, ""},
+		{"stripe key without webhook secret", map[string]string{"PAYMENT_PROVIDER_MODE": "live", "STRIPE_SECRET_KEY": "sk"}, "STRIPE_WEBHOOK_SECRET"},
+		{"stripe webhook secret without key", map[string]string{"PAYMENT_PROVIDER_MODE": "live", "STRIPE_WEBHOOK_SECRET": "wh"}, "STRIPE_SECRET_KEY"},
+		{"vnpay code without hash secret", map[string]string{"PAYMENT_PROVIDER_MODE": "live", "VNPAY_TMN_CODE": "T"}, "VNPAY_HASH_SECRET"},
 		{"production defaults to live", map[string]string{"PAYMENT_ENV": "production"}, ""},
 	}
 	for _, tc := range tests {
@@ -51,5 +55,16 @@ func TestProviderSecretsComeFromTheEnvironment(t *testing.T) {
 	}
 	if cfg.StripeSecretKey != "sk_test_1" || cfg.StripeWebhookSecret != "whsec_1" || cfg.VNPayTmnCode != "TMN1" || cfg.VNPayHashSecret != "hash1" {
 		t.Errorf("secrets not read from the environment: %+v", cfg)
+	}
+}
+
+func TestProviderModeDefaultsToStubOutsideProductionAndLiveInIt(t *testing.T) {
+	dev, err := LoadFrom(env(nil))
+	if err != nil || dev.ProviderMode != ProviderModeStub {
+		t.Errorf("development: mode %q err %v, want stub", dev.ProviderMode, err)
+	}
+	prod, err := LoadFrom(env(map[string]string{"PAYMENT_ENV": "Production"}))
+	if err != nil || prod.ProviderMode != ProviderModeLive {
+		t.Errorf("production: mode %q err %v, want live", prod.ProviderMode, err)
 	}
 }
