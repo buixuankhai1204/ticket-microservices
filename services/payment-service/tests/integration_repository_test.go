@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -226,5 +227,113 @@ func TestTheOnlyLiveAttemptIndexRefusesASecondPendingAttempt(t *testing.T) {
 				t.Fatalf("second pending attempt err=%v, want unique violation", err)
 			}
 		}
+	}
+}
+
+func (f *fixture) inTx(t *testing.T, fn func(tx pgx.Tx) error) error {
+	t.Helper()
+	tx, err := f.pool.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit(context.Background())
+}
+
+func TestSettlingWritesTheOutboxRowAndDeletesItInTheSameTransactionAndARollbackLeavesNothing(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	repo := postgres.New()
+	tap := common.TapOutbox(t, f.pool)
+	booking := uuid.New()
+	if _, err := f.payable.Execute(ctx, requestedFor(booking)); err != nil {
+		t.Fatal(err)
+	}
+	var id uuid.UUID
+	if err := f.pool.QueryRow(ctx, `SELECT id FROM payments WHERE booking_id = $1`, booking).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `UPDATE payments SET status = 'pending', method = 'card' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	attempts := func(tx pgx.Tx) []domain.Payment {
+		list, err := repo.ListAttemptsForBooking(ctx, tx, booking)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+
+	rolledBack := errors.New("rolled back")
+	err := f.inTx(t, func(tx pgx.Tx) error {
+		p := attempts(tx)[0]
+		if ok, err := repo.SettleAttempt(ctx, tx, id, false, time.Now().UTC()); err != nil || !ok {
+			t.Fatalf("settle ok=%v err=%v", ok, err)
+		}
+		if err := repo.WriteOutbox(ctx, tx, domain.NewPaymentSucceeded(p, time.Now().UTC())); err != nil {
+			t.Fatal(err)
+		}
+		return rolledBack
+	})
+	if !errors.Is(err, rolledBack) || len(tap.Events()) != 0 || f.rows(t, booking)[0].status != "pending" {
+		t.Fatalf("rollback left state: err=%v events=%d rows=%+v", err, len(tap.Events()), f.rows(t, booking))
+	}
+
+	if err := f.inTx(t, func(tx pgx.Tx) error {
+		p := attempts(tx)[0]
+		if ok, err := repo.SettleAttempt(ctx, tx, id, false, time.Now().UTC()); err != nil || !ok {
+			t.Fatalf("settle ok=%v err=%v", ok, err)
+		}
+		return repo.WriteOutbox(ctx, tx, domain.NewPaymentSucceeded(p, time.Now().UTC()))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := f.pool.QueryRow(ctx, `SELECT COUNT(*) FROM outbox_events`).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 0 || len(tap.Events()) != 1 || f.rows(t, booking)[0].status != "succeeded" {
+		t.Fatalf("left=%d events=%d rows=%+v", left, len(tap.Events()), f.rows(t, booking))
+	}
+}
+
+func TestSettleAttemptStoresARefundDebtAndFailPendingOnlyTouchesAPendingAttempt(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	repo := postgres.New()
+	booking := uuid.New()
+	if _, err := f.payable.Execute(ctx, requestedFor(booking)); err != nil {
+		t.Fatal(err)
+	}
+	var id uuid.UUID
+	if err := f.pool.QueryRow(ctx, `SELECT id FROM payments WHERE booking_id = $1`, booking).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	f.setStatus(t, booking, "cancelled")
+
+	if err := f.inTx(t, func(tx pgx.Tx) error {
+		if ok, err := repo.FailPendingAttempt(ctx, tx, id, "provider_failed", time.Now().UTC()); err != nil || ok {
+			t.Fatalf("a cancelled attempt was failed: ok=%v err=%v", ok, err)
+		}
+		if ok, err := repo.SettleAttempt(ctx, tx, id, true, time.Now().UTC()); err != nil || !ok {
+			t.Fatalf("settle ok=%v err=%v", ok, err)
+		}
+		if ok, err := repo.SettleAttempt(ctx, tx, id, true, time.Now().UTC()); err != nil || ok {
+			t.Fatalf("a succeeded attempt was settled again: ok=%v err=%v", ok, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := f.rows(t, booking)
+	if got[0].status != "succeeded" || got[0].refund != "pending" || got[0].reason != "" {
+		t.Fatalf("rows %+v", got)
+	}
+	var due *time.Time
+	if err := f.pool.QueryRow(ctx, `SELECT next_refund_at FROM payments WHERE id = $1`, id).Scan(&due); err != nil || due == nil {
+		t.Fatalf("next_refund_at %v err=%v", due, err)
 	}
 }

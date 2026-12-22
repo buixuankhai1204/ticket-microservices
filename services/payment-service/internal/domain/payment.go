@@ -32,6 +32,8 @@ const (
 	FailureBookingCancelled    = "booking_cancelled"
 	FailureProviderUnavailable = "provider_unavailable"
 	FailureSuperseded          = "superseded"
+	FailureProviderFailed      = "provider_failed"
+	FailureProviderExpired     = "provider_expired"
 )
 
 type Payment struct {

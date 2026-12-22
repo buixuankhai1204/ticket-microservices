@@ -160,3 +160,39 @@ func ReadAll(t testing.TB, topic string) []segkafka.Message {
 	}
 	return out
 }
+
+func ReadAllPartitions(t testing.TB, topic string) []segkafka.Message {
+	t.Helper()
+	meta, err := adminClient(t).Metadata(context.Background(), &segkafka.MetadataRequest{Topics: []string{topic}})
+	if err != nil || len(meta.Topics) != 1 {
+		t.Fatalf("metadata for %s: %v", topic, err)
+	}
+	var out []segkafka.Message
+	for _, p := range meta.Topics[0].Partitions {
+		resp, err := adminClient(t).ListOffsets(context.Background(), &segkafka.ListOffsetsRequest{
+			Topics: map[string][]segkafka.OffsetRequest{topic: {segkafka.LastOffsetOf(p.ID)}},
+		})
+		if err != nil || len(resp.Topics[topic]) != 1 {
+			t.Fatalf("list offsets for %s/%d: %v", topic, p.ID, err)
+		}
+		n := resp.Topics[topic][0].LastOffset
+		if n == 0 {
+			continue
+		}
+		r := segkafka.NewReader(segkafka.ReaderConfig{Brokers: Brokers(t), Topic: topic, Partition: p.ID, MinBytes: 1, MaxBytes: 1 << 20})
+		_ = r.SetOffset(segkafka.FirstOffset)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		for read := int64(0); read < n; read++ {
+			m, err := r.ReadMessage(ctx)
+			if err != nil {
+				cancel()
+				r.Close()
+				t.Fatalf("read %s/%d: %v", topic, p.ID, err)
+			}
+			out = append(out, m)
+		}
+		cancel()
+		r.Close()
+	}
+	return out
+}
