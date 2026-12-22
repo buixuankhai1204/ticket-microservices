@@ -13,6 +13,8 @@ import (
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/domain"
 )
 
+var testKey = uuid.NewString()
+
 func found() domain.AmountLookup {
 	return func(uuid.UUID) (int64, bool) { return 5000, true }
 }
@@ -23,7 +25,7 @@ func form(id uuid.UUID, outcome, sig string) domain.WebhookRequest {
 }
 
 func TestSignedOutcomesMapToProviderOutcomes(t *testing.T) {
-	p := New(Config{Secret: "s"})
+	p := New(Config{Secret: testKey})
 	id := uuid.New()
 	for outcome, want := range map[string]domain.ProviderOutcome{
 		OutcomeSucceed: domain.OutcomePaid, OutcomeFail: domain.OutcomeFailed, OutcomeExpire: domain.OutcomeExpired,
@@ -36,7 +38,7 @@ func TestSignedOutcomesMapToProviderOutcomes(t *testing.T) {
 }
 
 func TestAnOutcomeSignedForAnotherOutcomeOrWithAnEmptySecretIsRefused(t *testing.T) {
-	p := New(Config{Secret: "s"})
+	p := New(Config{Secret: testKey})
 	id := uuid.New()
 	if _, err := p.ParseWebhook(form(id, OutcomeSucceed, p.Sign(id, OutcomeFail)), found()); !errors.Is(err, domain.ErrInvalidSignature) {
 		t.Errorf("swapped outcome: %v", err)
@@ -49,11 +51,11 @@ func TestAnOutcomeSignedForAnotherOutcomeOrWithAnEmptySecretIsRefused(t *testing
 
 func TestForcedCreateFailureIsTransientAndOtherwiseTheSessionPointsAtTheStubPage(t *testing.T) {
 	id := uuid.New()
-	_, err := New(Config{Secret: "s", FailCreate: true}).CreateSession(context.Background(), domain.SessionRequest{PaymentID: id})
+	_, err := New(Config{Secret: testKey, FailCreate: true}).CreateSession(context.Background(), domain.SessionRequest{PaymentID: id})
 	if !domain.IsTransientProviderError(err) {
 		t.Fatalf("got %v", err)
 	}
-	s, err := New(Config{Secret: "s", PublicURL: "http://kong:8000/"}).CreateSession(context.Background(), domain.SessionRequest{PaymentID: id, ExpiresAt: time.Now()})
+	s, err := New(Config{Secret: testKey, PublicURL: "http://kong:8000/"}).CreateSession(context.Background(), domain.SessionRequest{PaymentID: id, ExpiresAt: time.Now()})
 	if err != nil || !strings.HasSuffix(s.RedirectURL, "/api/v1/payment-webhooks/stub/"+id.String()) || strings.Contains(s.RedirectURL, "8000//") {
 		t.Fatalf("got %+v, %v", s, err)
 	}

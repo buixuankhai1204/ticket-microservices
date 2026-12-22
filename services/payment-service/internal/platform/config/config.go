@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"strconv"
@@ -133,7 +135,7 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	}
 	cfg.StubSecret = getenv("PAYMENT_STUB_SECRET")
 	if cfg.StubSecret == "" {
-		cfg.StubSecret = "stub-secret"
+		cfg.StubSecret = randomSecret()
 	}
 	cfg.StubFailCreate = strings.EqualFold(strings.TrimSpace(getenv("PAYMENT_STUB_FAIL_CREATE")), "true")
 
@@ -170,4 +172,12 @@ func (c Config) validateLiveSecrets() error {
 
 func (c Config) isProduction() bool {
 	return strings.EqualFold(strings.TrimSpace(c.Env), EnvProduction)
+}
+
+func randomSecret() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
 }

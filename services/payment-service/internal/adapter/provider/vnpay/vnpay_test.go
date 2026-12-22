@@ -2,6 +2,10 @@ package vnpay
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha512"
+	"encoding/hex"
 	"errors"
 	"net/url"
 	"strings"
@@ -13,11 +17,25 @@ import (
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/domain"
 )
 
+var secret = randomKey()
+
+func randomKey() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func independentHash(key, data string) string {
+	m := hmac.New(sha512.New, []byte(key))
+	m.Write([]byte(data))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+var vectorHash = independentHash(secret, vectorQuery)
+
 const (
-	secret      = "SECRETKEY"
 	vectorID    = "11111111-1111-1111-1111-111111111111"
 	vectorQuery = "vnp_Amount=1000000&vnp_ResponseCode=00&vnp_TransactionNo=14000001&vnp_TransactionStatus=00&vnp_TxnRef=" + vectorID
-	vectorHash  = "426e53ffc6bc1225cb1ec3280bee39206ee4a46b56e3791b48858dfdc437a7531be32362fc15b1d32c29a9725e5fb91c8bbf51d8e7d523ceab383bcc36f2af19"
 )
 
 func newProvider(hashSecret string) *Provider {
@@ -62,7 +80,7 @@ func TestParseWebhookRefusals(t *testing.T) {
 	}{
 		{"tampered amount", secret, strings.Replace(vectorQuery, "1000000", "100", 1) + "&vnp_SecureHash=" + vectorHash, 10000, domain.ErrInvalidSignature},
 		{"no signature", secret, vectorQuery, 10000, domain.ErrInvalidSignature},
-		{"wrong secret", "OTHER", vectorQuery + "&vnp_SecureHash=" + vectorHash, 10000, domain.ErrInvalidSignature},
+		{"wrong secret", randomKey(), vectorQuery + "&vnp_SecureHash=" + vectorHash, 10000, domain.ErrInvalidSignature},
 		{"amount differs from the payment", secret, vectorQuery + "&vnp_SecureHash=" + vectorHash, 20000, domain.ErrAmountMismatch},
 		{"empty secret never verifies", "", vectorQuery + "&vnp_SecureHash=" + vectorHash, 10000, domain.ErrNotConfigured},
 	}

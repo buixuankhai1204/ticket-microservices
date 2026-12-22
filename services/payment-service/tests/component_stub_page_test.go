@@ -3,6 +3,8 @@
 package tests
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,9 +20,15 @@ import (
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/config"
 )
 
+var componentKey = func() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}()
+
 func serve(t *testing.T, mode string) *httptest.Server {
 	t.Helper()
-	cfg := config.Config{ProviderMode: mode, StubSecret: "component-secret", PublicURL: "http://kong"}
+	cfg := config.Config{ProviderMode: mode, StubSecret: componentKey, PublicURL: "http://kong"}
 	providers := app.NewProviders(cfg)
 	var page *httpadapter.StubPageHandler
 	if providers.Stub != nil {
@@ -50,7 +58,7 @@ func TestStubPageServesSignedOutcomesThatTheStubProviderAccepts(t *testing.T) {
 	}
 
 	body := url.Values{"payment_id": {id.String()}, "outcome": {"succeed"}, "signature": {string(m[1])}}.Encode()
-	provider := app.NewProviders(config.Config{ProviderMode: config.ProviderModeStub, StubSecret: "component-secret"}).Stub
+	provider := app.NewProviders(config.Config{ProviderMode: config.ProviderModeStub, StubSecret: componentKey}).Stub
 	ev, err := provider.ParseWebhook(domain.WebhookRequest{Body: []byte(body)}, func(uuid.UUID) (int64, bool) { return 1, true })
 	if err != nil || ev.Outcome != domain.OutcomePaid {
 		t.Fatalf("page signature rejected: %+v %v", ev, err)
