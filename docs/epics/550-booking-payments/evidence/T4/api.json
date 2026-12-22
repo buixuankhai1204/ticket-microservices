@@ -1,0 +1,499 @@
+[
+  {
+    "name": "register owner",
+    "method": "POST",
+    "route": "/api/v1/auth/register",
+    "path": "/api/v1/auth/register",
+    "as": "anonymous",
+    "expect": 201,
+    "status": 201,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "email": "e2e-820c96a5@example.com",
+      "password": "<redacted>"
+    },
+    "response": {
+      "id": "c5285588-93f1-4f95-987e-63161d5669a2",
+      "email": "e2e-820c96a5@example.com"
+    }
+  },
+  {
+    "name": "log in owner",
+    "method": "POST",
+    "route": "/api/v1/auth/login",
+    "path": "/api/v1/auth/login",
+    "as": "anonymous",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "email": "e2e-820c96a5@example.com",
+      "password": "<redacted>"
+    },
+    "response": {
+      "token": "<redacted>"
+    }
+  },
+  {
+    "name": "admin publishes an event",
+    "method": "POST",
+    "route": "/api/v1/events",
+    "path": "/api/v1/events",
+    "as": "admin",
+    "expect": 201,
+    "status": 201,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "name": "T4 confirm 820c96a5",
+      "description": "payment confirm evidence",
+      "venue": "Test Arena",
+      "starts_at": "2031-01-01T19:00:00Z",
+      "ends_at": "2031-01-01T22:00:00Z",
+      "layout": {
+        "sections": [
+          {
+            "name": "A",
+            "rows": 1,
+            "seats_per_row": 4,
+            "price_minor": 5000
+          }
+        ]
+      }
+    },
+    "response": {
+      "event": {
+        "id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+        "name": "T4 confirm 820c96a5",
+        "description": "payment confirm evidence",
+        "venue": "Test Arena",
+        "starts_at": "2031-01-01T19:00:00Z",
+        "ends_at": "2031-01-01T22:00:00Z",
+        "created_at": "2026-12-22T10:50:31.557606216Z",
+        "status": "on_sale",
+        "cancel_reason": null
+      },
+      "seat_count": 4
+    }
+  },
+  {
+    "name": "list seats",
+    "method": "GET",
+    "route": "/api/v1/events/{{event}}/seats?limit=10",
+    "path": "/api/v1/events/0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4/seats?limit=10",
+    "as": "anonymous",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "data": [
+        {
+          "id": "bdd188b6-5b64-4370-b235-3455769cc4d5",
+          "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+          "section": "A",
+          "row": "1",
+          "number": "1",
+          "status": "available",
+          "price_minor": 5000
+        },
+        {
+          "id": "3bb5d22a-948c-45cf-b2cf-8d1b6cfc06cd",
+          "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+          "section": "A",
+          "row": "1",
+          "number": "2",
+          "status": "available",
+          "price_minor": 5000
+        },
+        {
+          "id": "8d0bf69f-6629-4d64-91aa-791147eadb28",
+          "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+          "section": "A",
+          "row": "1",
+          "number": "3",
+          "status": "available",
+          "price_minor": 5000
+        },
+        {
+          "id": "7d17ce58-769a-4cb7-bf28-8385cf92de56",
+          "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+          "section": "A",
+          "row": "1",
+          "number": "4",
+          "status": "available",
+          "price_minor": 5000
+        }
+      ],
+      "pagination": {
+        "limit": 10,
+        "offset": 0,
+        "total": 4,
+        "has_more": false
+      }
+    }
+  },
+  {
+    "name": "owner books a seat",
+    "method": "POST",
+    "route": "/api/v1/bookings",
+    "path": "/api/v1/bookings",
+    "as": "user",
+    "expect": 202,
+    "status": 202,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+      "seat_ids": [
+        "bdd188b6-5b64-4370-b235-3455769cc4d5"
+      ]
+    },
+    "response": {
+      "id": "ab2866c0-efb2-43f0-9b53-cdf610d3c029",
+      "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
+      "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+      "seat_ids": [
+        "bdd188b6-5b64-4370-b235-3455769cc4d5"
+      ],
+      "status": "pending",
+      "failure_reason": null,
+      "hold_expires_at": null,
+      "hold_seconds_remaining": null,
+      "subtotal_minor": null,
+      "total_minor": null,
+      "payment_required": false,
+      "discount": null,
+      "created_at": "2026-12-22T10:50:31.709791342Z",
+      "updated_at": "2026-12-22T10:50:31.709791342Z"
+    }
+  },
+  {
+    "name": "booking is held and priced",
+    "method": "GET",
+    "route": "/api/v1/bookings/{{a}}",
+    "path": "/api/v1/bookings/ab2866c0-efb2-43f0-9b53-cdf610d3c029",
+    "as": "user",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "id": "ab2866c0-efb2-43f0-9b53-cdf610d3c029",
+      "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
+      "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+      "seat_ids": [
+        "bdd188b6-5b64-4370-b235-3455769cc4d5"
+      ],
+      "status": "held",
+      "failure_reason": null,
+      "hold_expires_at": "2026-12-22T10:51:02.506203Z",
+      "hold_seconds_remaining": 28,
+      "subtotal_minor": 5000,
+      "total_minor": 5000,
+      "payment_required": true,
+      "discount": null,
+      "created_at": "2026-12-22T10:50:31.709791Z",
+      "updated_at": "2026-12-22T10:50:32.506203Z"
+    }
+  },
+  {
+    "name": "a plain confirm is refused when payment is required",
+    "method": "POST",
+    "route": "/api/v1/bookings/{{a}}/confirm",
+    "path": "/api/v1/bookings/ab2866c0-efb2-43f0-9b53-cdf610d3c029/confirm",
+    "as": "user",
+    "expect": 409,
+    "status": 409,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "error": "payment_required"
+    }
+  },
+  {
+    "name": "PaymentSucceeded confirms the held booking",
+    "method": "GET",
+    "route": "/api/v1/bookings/{{a}}",
+    "path": "/api/v1/bookings/ab2866c0-efb2-43f0-9b53-cdf610d3c029",
+    "as": "user",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "id": "ab2866c0-efb2-43f0-9b53-cdf610d3c029",
+      "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
+      "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+      "seat_ids": [
+        "bdd188b6-5b64-4370-b235-3455769cc4d5"
+      ],
+      "status": "confirmed",
+      "failure_reason": null,
+      "hold_expires_at": null,
+      "hold_seconds_remaining": null,
+      "subtotal_minor": 5000,
+      "total_minor": 5000,
+      "payment_required": true,
+      "discount": null,
+      "created_at": "2026-12-22T10:50:31.709791Z",
+      "updated_at": "2026-12-22T10:50:38.009093Z"
+    }
+  },
+  {
+    "name": "confirm again answers 200",
+    "method": "POST",
+    "route": "/api/v1/bookings/{{a}}/confirm",
+    "path": "/api/v1/bookings/ab2866c0-efb2-43f0-9b53-cdf610d3c029/confirm",
+    "as": "user",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "id": "ab2866c0-efb2-43f0-9b53-cdf610d3c029",
+      "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
+      "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+      "seat_ids": [
+        "bdd188b6-5b64-4370-b235-3455769cc4d5"
+      ],
+      "status": "confirmed",
+      "failure_reason": null,
+      "hold_expires_at": null,
+      "hold_seconds_remaining": null,
+      "subtotal_minor": 5000,
+      "total_minor": 5000,
+      "payment_required": true,
+      "discount": null,
+      "created_at": "2026-12-22T10:50:31.709791Z",
+      "updated_at": "2026-12-22T10:50:38.009093Z"
+    }
+  },
+  {
+    "name": "owner books a second seat",
+    "method": "POST",
+    "route": "/api/v1/bookings",
+    "path": "/api/v1/bookings",
+    "as": "user",
+    "expect": 202,
+    "status": 202,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+      "seat_ids": [
+        "3bb5d22a-948c-45cf-b2cf-8d1b6cfc06cd"
+      ]
+    },
+    "response": {
+      "id": "9484614d-ba65-44cb-a782-baf7969011e9",
+      "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
+      "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+      "seat_ids": [
+        "3bb5d22a-948c-45cf-b2cf-8d1b6cfc06cd"
+      ],
+      "status": "pending",
+      "failure_reason": null,
+      "hold_expires_at": null,
+      "hold_seconds_remaining": null,
+      "subtotal_minor": null,
+      "total_minor": null,
+      "payment_required": false,
+      "discount": null,
+      "created_at": "2026-12-22T10:50:39.783000345Z",
+      "updated_at": "2026-12-22T10:50:39.783000345Z"
+    }
+  },
+  {
+    "name": "second booking is held",
+    "method": "GET",
+    "route": "/api/v1/bookings/{{b}}",
+    "path": "/api/v1/bookings/9484614d-ba65-44cb-a782-baf7969011e9",
+    "as": "user",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "id": "9484614d-ba65-44cb-a782-baf7969011e9",
+      "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
+      "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+      "seat_ids": [
+        "3bb5d22a-948c-45cf-b2cf-8d1b6cfc06cd"
+      ],
+      "status": "held",
+      "failure_reason": null,
+      "hold_expires_at": "2026-12-22T10:51:11.535155Z",
+      "hold_seconds_remaining": 29,
+      "subtotal_minor": 5000,
+      "total_minor": 5000,
+      "payment_required": true,
+      "discount": null,
+      "created_at": "2026-12-22T10:50:39.783Z",
+      "updated_at": "2026-12-22T10:50:41.535155Z"
+    }
+  },
+  {
+    "name": "second hold runs out",
+    "method": "GET",
+    "route": "/api/v1/bookings/{{b}}",
+    "path": "/api/v1/bookings/9484614d-ba65-44cb-a782-baf7969011e9",
+    "as": "user",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "id": "9484614d-ba65-44cb-a782-baf7969011e9",
+      "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
+      "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+      "seat_ids": [
+        "3bb5d22a-948c-45cf-b2cf-8d1b6cfc06cd"
+      ],
+      "status": "held",
+      "failure_reason": null,
+      "hold_expires_at": "2026-12-22T10:51:11.535155Z",
+      "hold_seconds_remaining": 0,
+      "subtotal_minor": 5000,
+      "total_minor": 5000,
+      "payment_required": true,
+      "discount": null,
+      "created_at": "2026-12-22T10:50:39.783Z",
+      "updated_at": "2026-12-22T10:50:41.535155Z"
+    }
+  },
+  {
+    "name": "owner books a third seat",
+    "method": "POST",
+    "route": "/api/v1/bookings",
+    "path": "/api/v1/bookings",
+    "as": "user",
+    "expect": 202,
+    "status": 202,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+      "seat_ids": [
+        "8d0bf69f-6629-4d64-91aa-791147eadb28"
+      ]
+    },
+    "response": {
+      "id": "7db50460-d8e8-49ec-8459-47da7e3108af",
+      "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
+      "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+      "seat_ids": [
+        "8d0bf69f-6629-4d64-91aa-791147eadb28"
+      ],
+      "status": "pending",
+      "failure_reason": null,
+      "hold_expires_at": null,
+      "hold_seconds_remaining": null,
+      "subtotal_minor": null,
+      "total_minor": null,
+      "payment_required": false,
+      "discount": null,
+      "created_at": "2026-12-22T10:51:12.004251888Z",
+      "updated_at": "2026-12-22T10:51:12.004251888Z"
+    }
+  },
+  {
+    "name": "third booking is held",
+    "method": "GET",
+    "route": "/api/v1/bookings/{{c}}",
+    "path": "/api/v1/bookings/7db50460-d8e8-49ec-8459-47da7e3108af",
+    "as": "user",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "id": "7db50460-d8e8-49ec-8459-47da7e3108af",
+      "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
+      "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+      "seat_ids": [
+        "8d0bf69f-6629-4d64-91aa-791147eadb28"
+      ],
+      "status": "held",
+      "failure_reason": null,
+      "hold_expires_at": "2026-12-22T10:51:42.662353Z",
+      "hold_seconds_remaining": 28,
+      "subtotal_minor": 5000,
+      "total_minor": 5000,
+      "payment_required": true,
+      "discount": null,
+      "created_at": "2026-12-22T10:51:12.004251Z",
+      "updated_at": "2026-12-22T10:51:12.662353Z"
+    }
+  },
+  {
+    "name": "PaymentSucceeded for the third booking, sent after the expired one, confirms it",
+    "method": "GET",
+    "route": "/api/v1/bookings/{{c}}",
+    "path": "/api/v1/bookings/7db50460-d8e8-49ec-8459-47da7e3108af",
+    "as": "user",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "id": "7db50460-d8e8-49ec-8459-47da7e3108af",
+      "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
+      "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+      "seat_ids": [
+        "8d0bf69f-6629-4d64-91aa-791147eadb28"
+      ],
+      "status": "confirmed",
+      "failure_reason": null,
+      "hold_expires_at": null,
+      "hold_seconds_remaining": null,
+      "subtotal_minor": 5000,
+      "total_minor": 5000,
+      "payment_required": true,
+      "discount": null,
+      "created_at": "2026-12-22T10:51:12.004251Z",
+      "updated_at": "2026-12-22T10:51:17.746273Z"
+    }
+  },
+  {
+    "name": "the expired hold is still held after its PaymentSucceeded was read",
+    "method": "GET",
+    "route": "/api/v1/bookings/{{b}}",
+    "path": "/api/v1/bookings/9484614d-ba65-44cb-a782-baf7969011e9",
+    "as": "user",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "id": "9484614d-ba65-44cb-a782-baf7969011e9",
+      "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
+      "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+      "seat_ids": [
+        "3bb5d22a-948c-45cf-b2cf-8d1b6cfc06cd"
+      ],
+      "status": "held",
+      "failure_reason": null,
+      "hold_expires_at": "2026-12-22T10:51:11.535155Z",
+      "hold_seconds_remaining": 0,
+      "subtotal_minor": 5000,
+      "total_minor": 5000,
+      "payment_required": true,
+      "discount": null,
+      "created_at": "2026-12-22T10:50:39.783Z",
+      "updated_at": "2026-12-22T10:50:41.535155Z"
+    }
+  }
+]

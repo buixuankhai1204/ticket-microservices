@@ -567,5 +567,8 @@ mod tests {
         assert!(!priced_hold(now, Some(1)).payment_required(false));
         assert!(!priced_hold(now, Some(0)).payment_required(true));
         assert!(!priced_hold(now, None).payment_required(true));
+        let mut confirmed = priced_hold(now, Some(1));
+        confirmed.confirm(now).unwrap();
+        assert!(confirmed.payment_required(true));
     }
 }

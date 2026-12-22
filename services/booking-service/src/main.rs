@@ -87,6 +87,8 @@ async fn main() {
             .unwrap_or_else(|_| "membership.events".to_string()),
         event_events_topic: env::var("KAFKA_EVENT_EVENTS_TOPIC")
             .unwrap_or_else(|_| "event.events".to_string()),
+        payment_events_topic: env::var("KAFKA_PAYMENT_EVENTS_TOPIC")
+            .unwrap_or_else(|_| "payment.events".to_string()),
         consumer_group_suffix: env::var("KAFKA_GROUP_SUFFIX").unwrap_or_default(),
         consumer_max_attempts: env_parse("KAFKA_CONSUMER_MAX_ATTEMPTS", 20),
         pending_timeout_secs: env_parse("BOOKING_PENDING_TIMEOUT", 120),
@@ -117,6 +119,9 @@ async fn main() {
     let event_cancelled_consumer = application
         .event_cancelled_consumer()
         .expect("failed to create EventCancelled consumer");
+    let payment_succeeded_consumer = application
+        .payment_succeeded_consumer()
+        .expect("failed to create PaymentSucceeded consumer");
     let App {
         state,
         reaper,
@@ -133,6 +138,7 @@ async fn main() {
         tokio::spawn(apply_discount_consumer.run(shutdown.clone())),
         tokio::spawn(reject_discount_consumer.run(shutdown.clone())),
         tokio::spawn(event_cancelled_consumer.run(shutdown.clone())),
+        tokio::spawn(payment_succeeded_consumer.run(shutdown.clone())),
         tokio::spawn(reaper.run(shutdown.clone(), Duration::from_secs(reaper_interval_secs))),
         tokio::spawn(run_booking_health_reporter(
             health_reporter,

@@ -1,0 +1,214 @@
+{
+ "title": "T4: confirm a held booking from PaymentSucceeded",
+ "steps": [
+  {
+   "name": "register owner",
+   "method": "POST",
+   "path": "/api/v1/auth/register",
+   "body": {
+    "email": "e2e-{{uid}}@example.com",
+    "password": "{{uid}}{{uid}}"
+   },
+   "expect": 201
+  },
+  {
+   "name": "log in owner",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "body": {
+    "email": "e2e-{{uid}}@example.com",
+    "password": "{{uid}}{{uid}}"
+   },
+   "expect": 200,
+   "save": {
+    "owner": "token"
+   }
+  },
+  {
+   "name": "admin publishes an event",
+   "method": "POST",
+   "path": "/api/v1/events",
+   "as": "admin",
+   "expect": 201,
+   "save": {
+    "event": "event.id"
+   },
+   "body": {
+    "name": "T4 confirm {{uid}}",
+    "description": "payment confirm evidence",
+    "venue": "Test Arena",
+    "starts_at": "2031-01-01T19:00:00Z",
+    "ends_at": "2031-01-01T22:00:00Z",
+    "layout": {
+     "sections": [
+      {
+       "name": "A",
+       "rows": 1,
+       "seats_per_row": 4,
+       "price_minor": 5000
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "list seats",
+   "method": "GET",
+   "path": "/api/v1/events/{{event}}/seats?limit=10",
+   "expect": 200,
+   "save": {
+    "seat1": "data.0.id",
+    "seat2": "data.1.id",
+    "seat3": "data.2.id"
+   }
+  },
+  {
+   "name": "owner books a seat",
+   "method": "POST",
+   "path": "/api/v1/bookings",
+   "as": "owner",
+   "expect": 202,
+   "save": {
+    "a": "id"
+   },
+   "body": {
+    "event_id": "{{event}}",
+    "seat_ids": [
+     "{{seat1}}"
+    ]
+   }
+  },
+  {
+   "name": "booking is held and priced",
+   "method": "GET",
+   "path": "/api/v1/bookings/{{a}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "status": "held",
+    "total_minor": 5000,
+    "payment_required": true
+   },
+   "within": 90
+  },
+  {
+   "name": "a plain confirm is refused when payment is required",
+   "method": "POST",
+   "path": "/api/v1/bookings/{{a}}/confirm",
+   "as": "owner",
+   "expect": 409,
+   "match": {
+    "error": "payment_required"
+   }
+  },
+  {
+   "name": "PaymentSucceeded confirms the held booking",
+   "method": "GET",
+   "path": "/api/v1/bookings/{{a}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "status": "confirmed"
+   },
+   "within": 90
+  },
+  {
+   "name": "confirm again answers 200",
+   "method": "POST",
+   "path": "/api/v1/bookings/{{a}}/confirm",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "status": "confirmed"
+   }
+  },
+  {
+   "name": "owner books a second seat",
+   "method": "POST",
+   "path": "/api/v1/bookings",
+   "as": "owner",
+   "expect": 202,
+   "save": {
+    "b": "id"
+   },
+   "body": {
+    "event_id": "{{event}}",
+    "seat_ids": [
+     "{{seat2}}"
+    ]
+   }
+  },
+  {
+   "name": "second booking is held",
+   "method": "GET",
+   "path": "/api/v1/bookings/{{b}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "status": "held"
+   },
+   "within": 90
+  },
+  {
+   "name": "second hold runs out",
+   "method": "GET",
+   "path": "/api/v1/bookings/{{b}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "status": "held",
+    "hold_seconds_remaining": 0
+   },
+   "within": 90
+  },
+  {
+   "name": "owner books a third seat",
+   "method": "POST",
+   "path": "/api/v1/bookings",
+   "as": "owner",
+   "expect": 202,
+   "save": {
+    "c": "id"
+   },
+   "body": {
+    "event_id": "{{event}}",
+    "seat_ids": [
+     "{{seat3}}"
+    ]
+   }
+  },
+  {
+   "name": "third booking is held",
+   "method": "GET",
+   "path": "/api/v1/bookings/{{c}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "status": "held"
+   },
+   "within": 90
+  },
+  {
+   "name": "PaymentSucceeded for the third booking, sent after the expired one, confirms it",
+   "method": "GET",
+   "path": "/api/v1/bookings/{{c}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "status": "confirmed"
+   },
+   "within": 90
+  },
+  {
+   "name": "the expired hold is still held after its PaymentSucceeded was read",
+   "method": "GET",
+   "path": "/api/v1/bookings/{{b}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "status": "held",
+    "hold_seconds_remaining": 0
+   }
+  }
+ ]
+}
