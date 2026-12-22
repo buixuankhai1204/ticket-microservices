@@ -86,6 +86,22 @@ class Rendering(unittest.TestCase):
         self.assertNotIn(secret, saved)
         self.assertEqual(given["PAYMENT_STUB_FAIL_CREATE"], "true")
 
+    def test_up_keeps_secret_settings_out_of_state_json_and_remembers_them_in_a_private_file(self):
+        secret = "run-time-value"
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, TICKET_ENV_HOME=home):
+            first = state("payment", env_id="u")
+            tool.merge_settings(first, tool.parse_settings(["PAYMENT_STUB_SECRET=" + secret, "PAYMENT_STUB_FAIL_CREATE=true"]))
+            self.assertEqual(first["settings"], {"PAYMENT_STUB_FAIL_CREATE": "true"})
+            self.assertEqual(first["secret_settings"], {"PAYMENT_STUB_SECRET": secret})
+            tool.save_state(first)
+            self.assertNotIn(secret, (Path(home) / "u" / "state.json").read_text())
+            self.assertEqual((Path(home) / "u" / "secrets.json").stat().st_mode & 0o777, 0o600)
+
+            later = tool.load_state("u")
+            tool.merge_settings(later, tool.parse_settings(["BOOKING_REAPER_INTERVAL=2"]))
+            self.assertEqual(later["secret_settings"], {"PAYMENT_STUB_SECRET": secret})
+            self.assertEqual(later["settings"], {"PAYMENT_STUB_FAIL_CREATE": "true", "BOOKING_REAPER_INTERVAL": "2"})
+
 
 class Rules(unittest.TestCase):
     def test_slots_never_share_a_port(self):

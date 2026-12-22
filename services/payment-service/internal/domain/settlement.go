@@ -40,8 +40,6 @@ func PlanSettlement(attempt Payment, attempts []Payment, outcome ProviderOutcome
 
 func planSuccess(attempt Payment, attempts []Payment) Settlement {
 	switch attempt.Status {
-	case StatusSucceeded:
-		return Settlement{}
 	case StatusPending:
 		if hasOtherSucceeded(attempt, attempts) {
 			return Settlement{Action: SettleSucceedForRefund}
