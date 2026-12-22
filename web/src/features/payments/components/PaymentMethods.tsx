@@ -122,6 +122,11 @@ export function PaymentMethods({
 
   return (
     <div className="flex flex-col items-start gap-3">
+      {holdExpired && (
+        <Notice tone="warning">
+          Your seat hold has expired. The seats are being released.
+        </Notice>
+      )}
       {showReason && reason && !holdExpired && (
         <Notice tone="warning">{reason}</Notice>
       )}

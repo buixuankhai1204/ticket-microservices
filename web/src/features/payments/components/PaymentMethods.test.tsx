@@ -91,6 +91,7 @@ describe('PaymentMethods', () => {
 
     expect(await screen.findByRole('button', { name: 'VNPay' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Card' })).toBeDisabled();
+    expect(screen.getByText(/seat hold has expired/)).toBeVisible();
     expect(screen.queryByText(/did not go through/)).toBeNull();
   });
 

@@ -146,11 +146,6 @@ function PaymentOutcome({
       {!stillWaiting && (
         <Notice tone="danger">{describeAttempt(attempt)}</Notice>
       )}
-      {holdExpired && (
-        <Notice tone="warning">
-          Your seat hold has expired. The seats are being released.
-        </Notice>
-      )}
       <PaymentMethods
         bookingId={bookingId}
         holdExpired={holdExpired}

@@ -36,5 +36,5 @@ npm --prefix "$root/web" run test:e2e -- "$@"
 
 ticket_env up "$env_id" --checkout "$root" --services web,product,payment "${settings[@]}" \
   --set "PAYMENT_PUBLIC_URL=$E2E_BASE_URL" --set "PAYMENT_RETURN_URL=$E2E_BASE_URL/payments/return" \
-  --set BOOKING_HOLD_TIMEOUT=45
+  --set BOOKING_HOLD_TIMEOUT=90
 E2E_SHORT_HOLD=1 npm --prefix "$root/web" run test:e2e -- payment-expiry.spec.ts
