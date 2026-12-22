@@ -80,7 +80,7 @@ func TestCreatePaymentStartsThePayableInOneTransactionThenCallsTheProviderAfterC
 				}
 				return nil
 			}),
-		repo.EXPECT().SetProviderRef(gomock.Any(), gomock.Any(), payable.ID, "ref-"+payable.ID.String(), gomock.Any()).Return(nil),
+		repo.EXPECT().SetProviderRef(gomock.Any(), gomock.Any(), payable.ID, "ref-"+payable.ID.String(), gomock.Any()).Return(true, nil),
 	)
 
 	res, err := uc.Execute(context.Background(), usecase.CreatePaymentInput{UserID: user, BookingID: payable.BookingID, Method: "card", ClientIP: "10.0.0.1"})
@@ -150,7 +150,7 @@ func TestCreatePaymentMarksTheAttemptFailedWhenTheProviderIsDown(t *testing.T) {
 	repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 	repo.EXPECT().ListAttemptsForBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return([]domain.Payment{payable}, nil)
 	repo.EXPECT().StartAttempt(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
-	repo.EXPECT().MarkAttemptFailed(gomock.Any(), gomock.Any(), payable.ID, domain.FailureProviderUnavailable, gomock.Any()).Return(nil)
+	repo.EXPECT().MarkAttemptFailed(gomock.Any(), gomock.Any(), payable.ID, domain.FailureProviderUnavailable, gomock.Any()).Return(true, nil)
 
 	_, err := uc.Execute(context.Background(), usecase.CreatePaymentInput{UserID: user, BookingID: payable.BookingID, Method: "card"})
 	if !errors.Is(err, domain.ErrProviderUnavailable) {
@@ -193,7 +193,7 @@ func TestCreatePaymentSupersedesAPendingAttemptAndExpiresItsSessionBestEffort(t 
 						}
 						return true, nil
 					}),
-				repo.EXPECT().SetProviderRef(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil),
+				repo.EXPECT().SetProviderRef(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil),
 			)
 
 			res, err := uc.Execute(context.Background(), usecase.CreatePaymentInput{UserID: user, BookingID: old.BookingID, Method: "card"})
@@ -204,5 +204,61 @@ func TestCreatePaymentSupersedesAPendingAttemptAndExpiresItsSessionBestEffort(t 
 				t.Fatalf("expired %v", provider.expired)
 			}
 		})
+	}
+}
+
+func TestCreatePaymentExpiresTheNewSessionAndAnswersConflictWhenTheAttemptLostTheRace(t *testing.T) {
+	db, repo, provider, uc := checkoutFixture(t)
+	user := uuid.New()
+	payable := payableAttempt(user, time.Now().Add(10*time.Minute))
+
+	repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+	repo.EXPECT().ListAttemptsForBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return([]domain.Payment{payable}, nil)
+	repo.EXPECT().StartAttempt(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+	repo.EXPECT().SetProviderRef(gomock.Any(), gomock.Any(), payable.ID, gomock.Any(), gomock.Any()).Return(false, nil)
+
+	res, err := uc.Execute(context.Background(), usecase.CreatePaymentInput{UserID: user, BookingID: payable.BookingID, Method: "card"})
+	if !errors.Is(err, domain.ErrCheckoutConflict) || res.RedirectURL != "" {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+	if len(provider.expired) != 1 || provider.expired[0] != "ref-"+payable.ID.String() {
+		t.Fatalf("expired %v", provider.expired)
+	}
+	if !db.Committed() {
+		t.Fatal("reserve transaction was not committed")
+	}
+}
+
+func TestCreatePaymentExpiresTheNewSessionAndMarksTheAttemptFailedWhenStoringTheRefFails(t *testing.T) {
+	_, repo, provider, uc := checkoutFixture(t)
+	user := uuid.New()
+	payable := payableAttempt(user, time.Now().Add(10*time.Minute))
+
+	repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+	repo.EXPECT().ListAttemptsForBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return([]domain.Payment{payable}, nil)
+	repo.EXPECT().StartAttempt(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+	repo.EXPECT().SetProviderRef(gomock.Any(), gomock.Any(), payable.ID, gomock.Any(), gomock.Any()).Return(false, &domain.RepositoryError{Err: errors.New("down")})
+	repo.EXPECT().MarkAttemptFailed(gomock.Any(), gomock.Any(), payable.ID, domain.FailureProviderUnavailable, gomock.Any()).Return(true, nil)
+
+	_, err := uc.Execute(context.Background(), usecase.CreatePaymentInput{UserID: user, BookingID: payable.BookingID, Method: "card"})
+	var repoErr *domain.RepositoryError
+	if !errors.As(err, &repoErr) || len(provider.expired) != 1 {
+		t.Fatalf("err %v expired %v", err, provider.expired)
+	}
+}
+
+func TestCreatePaymentRefusesWhenTheNextAttemptRowWasNotInserted(t *testing.T) {
+	_, repo, provider, uc := checkoutFixture(t)
+	user := uuid.New()
+	failed := payableAttempt(user, time.Now().Add(10*time.Minute))
+	failed.Status = domain.StatusFailed
+
+	repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+	repo.EXPECT().ListAttemptsForBooking(gomock.Any(), gomock.Any(), gomock.Any()).Return([]domain.Payment{failed}, nil)
+	repo.EXPECT().InsertPayment(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
+
+	_, err := uc.Execute(context.Background(), usecase.CreatePaymentInput{UserID: user, BookingID: failed.BookingID, Method: "card"})
+	if !errors.Is(err, domain.ErrCheckoutConflict) || len(provider.created) != 0 {
+		t.Fatalf("err %v created %d", err, len(provider.created))
 	}
 }

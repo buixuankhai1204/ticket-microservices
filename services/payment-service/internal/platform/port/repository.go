@@ -29,9 +29,9 @@ type Repository interface {
 
 	CancelAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) error
 
-	SetProviderRef(ctx context.Context, tx pgx.Tx, id uuid.UUID, providerRef string, now time.Time) error
+	SetProviderRef(ctx context.Context, tx pgx.Tx, id uuid.UUID, providerRef string, now time.Time) (updated bool, err error)
 
-	MarkAttemptFailed(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) error
+	MarkAttemptFailed(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) (updated bool, err error)
 
 	GetPayment(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Payment, error)
 

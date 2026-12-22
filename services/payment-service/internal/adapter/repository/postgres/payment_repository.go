@@ -149,25 +149,27 @@ func (r *Repository) CancelAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID,
 	return nil
 }
 
-func (r *Repository) SetProviderRef(ctx context.Context, tx pgx.Tx, id uuid.UUID, providerRef string, now time.Time) error {
-	if _, err := tx.Exec(ctx,
+func (r *Repository) SetProviderRef(ctx context.Context, tx pgx.Tx, id uuid.UUID, providerRef string, now time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx,
 		`UPDATE payments SET provider_ref = $2, updated_at = $3 WHERE id = $1 AND status = 'pending'`,
 		id, providerRef, now,
-	); err != nil {
-		return repoErr("set provider ref", err)
+	)
+	if err != nil {
+		return false, repoErr("set provider ref", err)
 	}
-	return nil
+	return tag.RowsAffected() == 1, nil
 }
 
-func (r *Repository) MarkAttemptFailed(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) error {
-	if _, err := tx.Exec(ctx,
+func (r *Repository) MarkAttemptFailed(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx,
 		`UPDATE payments SET status = 'failed', failure_reason = $2, updated_at = $3
 		 WHERE id = $1 AND status = 'pending' AND provider_ref IS NULL`,
 		id, reason, now,
-	); err != nil {
-		return repoErr("mark attempt failed", err)
+	)
+	if err != nil {
+		return false, repoErr("mark attempt failed", err)
 	}
-	return nil
+	return tag.RowsAffected() == 1, nil
 }
 
 func (r *Repository) GetPayment(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Payment, error) {

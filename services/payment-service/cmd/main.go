@@ -87,6 +87,7 @@ func run(log logger.Logger) error {
 		usecase.NewGetPaymentUseCase(pool, repo),
 		usecase.NewListPaymentsUseCase(pool, repo),
 		log,
+		cfg.TrustProxyHeaders,
 	)
 	router := httpadapter.NewRouterWithRoutes(
 		httpadapter.Routes{

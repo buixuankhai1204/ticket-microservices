@@ -66,19 +66,39 @@ func (uc *CreatePaymentUseCase) Execute(ctx context.Context, in CreatePaymentInp
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 	defer cancel()
 	if err != nil {
-		markErr := uc.inTx(settleCtx, func(tx pgx.Tx) error {
-			return uc.repo.MarkAttemptFailed(settleCtx, tx, attempt.ID, domain.FailureProviderUnavailable, time.Now().UTC())
-		})
+		markErr := uc.markFailed(settleCtx, attempt.ID)
 		return CreatePaymentResult{}, errors.Join(domain.ErrProviderUnavailable, markErr)
 	}
 
-	if err := uc.inTx(settleCtx, func(tx pgx.Tx) error {
-		return uc.repo.SetProviderRef(settleCtx, tx, attempt.ID, session.ProviderRef, time.Now().UTC())
-	}); err != nil {
-		return CreatePaymentResult{}, err
+	var stored bool
+	setErr := uc.inTx(settleCtx, func(tx pgx.Tx) error {
+		var err error
+		stored, err = uc.repo.SetProviderRef(settleCtx, tx, attempt.ID, session.ProviderRef, time.Now().UTC())
+		return err
+	})
+	if setErr != nil {
+		expireSession(settleCtx, provider, session.ProviderRef)
+		return CreatePaymentResult{}, errors.Join(setErr, uc.markFailed(settleCtx, attempt.ID))
+	}
+	if !stored {
+		expireSession(settleCtx, provider, session.ProviderRef)
+		return CreatePaymentResult{}, domain.ErrCheckoutConflict
 	}
 	attempt.ProviderRef = session.ProviderRef
 	return CreatePaymentResult{Payment: attempt, RedirectURL: session.RedirectURL}, nil
+}
+
+func (uc *CreatePaymentUseCase) markFailed(ctx context.Context, id uuid.UUID) error {
+	return uc.inTx(ctx, func(tx pgx.Tx) error {
+		_, err := uc.repo.MarkAttemptFailed(ctx, tx, id, domain.FailureProviderUnavailable, time.Now().UTC())
+		return err
+	})
+}
+
+func expireSession(ctx context.Context, provider domain.PaymentProvider, ref string) {
+	expireCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+	defer cancel()
+	_ = provider.ExpireSession(expireCtx, ref)
 }
 
 func (uc *CreatePaymentUseCase) reserveAttempt(ctx context.Context, in CreatePaymentInput, method domain.Method, now time.Time) (domain.Payment, *domain.Payment, error) {
@@ -113,8 +133,12 @@ func (uc *CreatePaymentUseCase) reserveAttempt(ctx context.Context, in CreatePay
 				return domain.Payment{}, nil, err
 			}
 		}
-		if _, err := uc.repo.InsertPayment(ctx, tx, *plan.Insert); err != nil {
+		inserted, err := uc.repo.InsertPayment(ctx, tx, *plan.Insert)
+		if err != nil {
 			return domain.Payment{}, nil, err
+		}
+		if !inserted {
+			return domain.Payment{}, nil, domain.ErrCheckoutConflict
 		}
 		attempt = *plan.Insert
 	}
@@ -148,7 +172,5 @@ func (uc *CreatePaymentUseCase) expireSuperseded(ctx context.Context, old *domai
 	if err != nil {
 		return
 	}
-	expireCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
-	defer cancel()
-	_ = provider.ExpireSession(expireCtx, old.ProviderRef)
+	expireSession(ctx, provider, old.ProviderRef)
 }

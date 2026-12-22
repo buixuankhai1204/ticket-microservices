@@ -38,12 +38,17 @@ func newPaymentsFixture(t *testing.T) *paymentsFixture {
 
 func (f *paymentsFixture) serve(t *testing.T, failCreate bool) *httptest.Server {
 	t.Helper()
-	providers := provider.NewFactory(config.Config{ProviderMode: config.ProviderModeStub, StubSecret: componentKey, PublicURL: "http://kong", StubFailCreate: failCreate})
+	return f.serveWith(t, provider.NewFactory(config.Config{ProviderMode: config.ProviderModeStub, StubSecret: componentKey, PublicURL: "http://kong", StubFailCreate: failCreate}))
+}
+
+func (f *paymentsFixture) serveWith(t *testing.T, providers domain.ProviderRegistry) *httptest.Server {
+	t.Helper()
 	handler := httpadapter.NewPaymentHandler(
 		usecase.NewCreatePaymentUseCase(f.pool, f.repo, providers, "http://return"),
 		usecase.NewGetPaymentUseCase(f.pool, f.repo),
 		usecase.NewListPaymentsUseCase(f.pool, f.repo),
 		common.SilentLogger{},
+		false,
 	)
 	srv := httptest.NewServer(httpadapter.NewRouterWithRoutes(httpadapter.Routes{
 		Health:   httpadapter.NewHealthHandler(f.pool),
@@ -255,5 +260,81 @@ func TestPaymentRoutesRequireABearerToken(t *testing.T) {
 	srv := f.serve(t, false)
 	if status, _ := call(t, srv, uuid.Nil, http.MethodGet, "/api/v1/payments", nil); status != http.StatusUnauthorized {
 		t.Fatalf("status %d", status)
+	}
+}
+
+type gatedProvider struct {
+	domain.PaymentProvider
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+	mu      sync.Mutex
+	expired []string
+}
+
+func (g *gatedProvider) CreateSession(ctx context.Context, req domain.SessionRequest) (domain.Session, error) {
+	first := false
+	g.once.Do(func() { first = true })
+	if first {
+		close(g.entered)
+		<-g.release
+	}
+	return g.PaymentProvider.CreateSession(ctx, req)
+}
+
+func (g *gatedProvider) ExpireSession(_ context.Context, ref string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.expired = append(g.expired, ref)
+	return nil
+}
+
+func (g *gatedProvider) expiredRefs() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]string(nil), g.expired...)
+}
+
+type gatedRegistry struct{ p domain.PaymentProvider }
+
+func (r gatedRegistry) For(domain.Method) (domain.PaymentProvider, error) { return r.p, nil }
+
+func TestCheckoutThatLosesTheRaceToASecondOneAnswers409AndExpiresItsSession(t *testing.T) {
+	f := newPaymentsFixture(t)
+	stubbed, err := provider.NewFactory(config.Config{ProviderMode: config.ProviderModeStub, StubSecret: componentKey, PublicURL: "http://kong"}).For(domain.MethodCard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := &gatedProvider{PaymentProvider: stubbed, entered: make(chan struct{}), release: make(chan struct{})}
+	srv := f.serveWith(t, gatedRegistry{gate})
+	user := uuid.New()
+	booking := f.seedPayable(t, user, time.Now().Add(10*time.Minute))
+
+	type result struct {
+		status int
+		body   map[string]any
+	}
+	first := make(chan result, 1)
+	go func() {
+		status, body := call(t, srv, user, http.MethodPost, "/api/v1/payments", map[string]string{"booking_id": booking.String(), "method": "card"})
+		first <- result{status, body}
+	}()
+	<-gate.entered
+
+	status, second := call(t, srv, user, http.MethodPost, "/api/v1/payments", map[string]string{"booking_id": booking.String(), "method": "card"})
+	if status != http.StatusCreated || second["attempt"] != float64(2) {
+		t.Fatalf("second %d %v", status, second)
+	}
+	close(gate.release)
+
+	got := <-first
+	if got.status != http.StatusConflict || got.body["redirect_url"] != nil {
+		t.Fatalf("first %d %v", got.status, got.body)
+	}
+	if refs := gate.expiredRefs(); len(refs) != 1 {
+		t.Fatalf("expired sessions %v", refs)
+	}
+	if attempts := f.attempts(t, booking); attempts[1] != "cancelled" || attempts[2] != "pending" {
+		t.Fatalf("attempts %v", attempts)
 	}
 }

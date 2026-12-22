@@ -510,6 +510,7 @@ services:
       PAYMENT_PUBLIC_URL: ${PAYMENT_PUBLIC_URL:-http://localhost:8000}
       PAYMENT_STUB_SECRET: ${PAYMENT_STUB_SECRET:-}
       PAYMENT_STUB_FAIL_CREATE: ${PAYMENT_STUB_FAIL_CREATE:-false}
+      PAYMENT_TRUST_PROXY_HEADERS: "true"
       JWT_PUBLIC_KEY_FILE: /run/jwt-public/jwt-public.pem
       JWT_ISSUER: ${JWT_ISSUER:-user-service}
     volumes:

@@ -47,6 +47,8 @@ type Config struct {
 
 	JWTPublicKey *rsa.PublicKey
 	JWTIssuer    string
+
+	TrustProxyHeaders bool
 }
 
 func Load() (Config, error) {
@@ -152,6 +154,8 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	if v := getenv("JWT_ISSUER"); v != "" {
 		cfg.JWTIssuer = v
 	}
+
+	cfg.TrustProxyHeaders = strings.EqualFold(strings.TrimSpace(getenv("PAYMENT_TRUST_PROXY_HEADERS")), "true")
 
 	if err := cfg.validateProviderMode(); err != nil {
 		return Config{}, err

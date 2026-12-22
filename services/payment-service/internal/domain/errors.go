@@ -12,6 +12,7 @@ var (
 	ErrBookingCancelled    = errors.New("the booking was cancelled")
 	ErrHoldExpired         = errors.New("the seat hold has expired")
 	ErrAlreadyPaid         = errors.New("the booking is already paid")
+	ErrCheckoutConflict    = errors.New("the payment attempt changed while the checkout was in progress")
 	ErrProviderUnavailable = errors.New("payment provider unavailable")
 )
 

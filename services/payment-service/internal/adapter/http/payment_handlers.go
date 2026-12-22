@@ -18,14 +18,15 @@ import (
 const maxBodyBytes = 1 << 20
 
 type PaymentHandler struct {
-	create *usecase.CreatePaymentUseCase
-	get    *usecase.GetPaymentUseCase
-	list   *usecase.ListPaymentsUseCase
-	log    logger.Logger
+	create            *usecase.CreatePaymentUseCase
+	get               *usecase.GetPaymentUseCase
+	list              *usecase.ListPaymentsUseCase
+	log               logger.Logger
+	trustProxyHeaders bool
 }
 
-func NewPaymentHandler(create *usecase.CreatePaymentUseCase, get *usecase.GetPaymentUseCase, list *usecase.ListPaymentsUseCase, log logger.Logger) *PaymentHandler {
-	return &PaymentHandler{create: create, get: get, list: list, log: log}
+func NewPaymentHandler(create *usecase.CreatePaymentUseCase, get *usecase.GetPaymentUseCase, list *usecase.ListPaymentsUseCase, log logger.Logger, trustProxyHeaders bool) *PaymentHandler {
+	return &PaymentHandler{create: create, get: get, list: list, log: log, trustProxyHeaders: trustProxyHeaders}
 }
 
 func (h *PaymentHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +56,7 @@ func (h *PaymentHandler) Create(w http.ResponseWriter, r *http.Request) {
 		UserID:    userID,
 		BookingID: bookingID,
 		Method:    req.Method,
-		ClientIP:  clientIP(r),
+		ClientIP:  clientIP(r, h.trustProxyHeaders),
 	})
 	if err != nil {
 		h.writeDomainError(w, r, err)
@@ -137,12 +138,11 @@ func parsePagination(w http.ResponseWriter, rawLimit, rawOffset string) (domain.
 	return p, true
 }
 
-func clientIP(r *http.Request) string {
-	if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" {
-		return v
-	}
-	if v, _, _ := strings.Cut(r.Header.Get("X-Forwarded-For"), ","); strings.TrimSpace(v) != "" {
-		return strings.TrimSpace(v)
+func clientIP(r *http.Request, trustProxyHeaders bool) string {
+	if trustProxyHeaders {
+		if v := forwardedIP(r); v != "" {
+			return v
+		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -151,13 +151,23 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
+func forwardedIP(r *http.Request) string {
+	if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" {
+		return v
+	}
+	if v, _, _ := strings.Cut(r.Header.Get("X-Forwarded-For"), ","); strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v)
+	}
+	return ""
+}
+
 func (h *PaymentHandler) writeDomainError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, domain.ErrInvalidMethod), errors.Is(err, domain.ErrInvalidPagination):
 		writeError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, domain.ErrBookingCancelled), errors.Is(err, domain.ErrHoldExpired), errors.Is(err, domain.ErrAlreadyPaid):
+	case errors.Is(err, domain.ErrBookingCancelled), errors.Is(err, domain.ErrHoldExpired), errors.Is(err, domain.ErrAlreadyPaid), errors.Is(err, domain.ErrCheckoutConflict):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrProviderUnavailable):
 		h.log.Error("payment provider call failed", "request_id", RequestIDFromContext(r.Context()), "err", err.Error())
