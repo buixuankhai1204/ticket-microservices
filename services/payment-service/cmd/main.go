@@ -7,13 +7,17 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
 	httpadapter "github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/http"
+	kafkaconsumer "github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/messaging/kafka"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/repository/postgres"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/config"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/db"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/logger"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/usecase"
 )
 
 func main() {
@@ -42,6 +46,34 @@ func run(log logger.Logger) error {
 
 	if err := db.Migrate(ctx, pool); err != nil {
 		return err
+	}
+
+	repo := postgres.New()
+	recordPayable := usecase.NewRecordPayableUseCase(pool, repo)
+	cancelForBooking := usecase.NewCancelForBookingUseCase(pool, repo, cfg.Currency)
+
+	bookingKafkaCfg := kafkaconsumer.Config{
+		Brokers:     cfg.KafkaBrokers,
+		Topic:       cfg.KafkaBookingEventsTopic,
+		MaxAttempts: cfg.KafkaConsumerMaxAttempts,
+	}
+	consumers := []consumerRunner{
+		kafkaconsumer.NewConsumer(bookingKafkaCfg, kafkaconsumer.WithGroupSuffix(kafkaconsumer.BookingPaymentRequestedSpec(recordPayable), cfg.KafkaGroupSuffix), log),
+		kafkaconsumer.NewConsumer(bookingKafkaCfg, kafkaconsumer.WithGroupSuffix(kafkaconsumer.BookingCancelledSpec(cancelForBooking), cfg.KafkaGroupSuffix), log),
+	}
+	for _, c := range consumers {
+		defer func(c consumerRunner) { _ = c.Close() }(c)
+	}
+
+	var consumersWG sync.WaitGroup
+	for _, c := range consumers {
+		consumersWG.Add(1)
+		go func(c consumerRunner) {
+			defer consumersWG.Done()
+			if err := c.Run(ctx); err != nil {
+				log.Error("kafka consumer exited with error", "err", err.Error())
+			}
+		}(c)
 	}
 
 	router := httpadapter.NewRouter(
@@ -74,5 +106,15 @@ func run(log logger.Logger) error {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
 	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return err
+	}
+
+	consumersWG.Wait()
+	return nil
+}
+
+type consumerRunner interface {
+	Run(context.Context) error
+	Close() error
 }
