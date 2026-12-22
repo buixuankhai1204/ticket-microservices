@@ -13,7 +13,7 @@
 | booking is held | `GET /api/v1/bookings/{{booking}}` | user | 200 | 200 | ✅ |
 | another user cannot start checkout | `POST /api/v1/bookings/{{booking}}/checkout` | user | 404 | 404 | ✅ |
 | owner starts checkout | `POST /api/v1/bookings/{{booking}}/checkout` | user | 202 | 202 | ✅ |
-| checkout again answers 202 and publishes nothing more | `POST /api/v1/bookings/{{booking}}/checkout` | user | 202 | 202 | ✅ |
+| checkout again answers 202 | `POST /api/v1/bookings/{{booking}}/checkout` | user | 202 | 202 | ✅ |
 | a discount after checkout is refused | `POST /api/v1/bookings/{{booking}}/discount` | user | 409 | 409 | ✅ |
 
 <details>
@@ -22,12 +22,12 @@
 ```json
 {
   "request": {
-    "email": "e2e-5bd88efa@example.com",
+    "email": "e2e-b79d246c@example.com",
     "password": "<redacted>"
   },
   "response": {
-    "id": "9db538a6-df4d-4173-a8ed-f71340d218d4",
-    "email": "e2e-5bd88efa@example.com"
+    "id": "e7ce4c5a-afb6-4e17-8be7-f4d9992c6499",
+    "email": "e2e-b79d246c@example.com"
   }
 }
 ```
@@ -40,7 +40,7 @@
 ```json
 {
   "request": {
-    "email": "e2e-5bd88efa@example.com",
+    "email": "e2e-b79d246c@example.com",
     "password": "<redacted>"
   },
   "response": {
@@ -57,12 +57,12 @@
 ```json
 {
   "request": {
-    "email": "e2e-other-5bd88efa@example.com",
+    "email": "e2e-other-b79d246c@example.com",
     "password": "<redacted>"
   },
   "response": {
-    "id": "88275e15-b1b8-4d68-a2e7-a0d55e291467",
-    "email": "e2e-other-5bd88efa@example.com"
+    "id": "877bdfb6-6f91-433c-8dea-ef28d60489c3",
+    "email": "e2e-other-b79d246c@example.com"
   }
 }
 ```
@@ -75,7 +75,7 @@
 ```json
 {
   "request": {
-    "email": "e2e-other-5bd88efa@example.com",
+    "email": "e2e-other-b79d246c@example.com",
     "password": "<redacted>"
   },
   "response": {
@@ -92,7 +92,7 @@
 ```json
 {
   "request": {
-    "name": "T3 checkout 5bd88efa",
+    "name": "T3 checkout b79d246c",
     "description": "checkout evidence",
     "venue": "Test Arena",
     "starts_at": "2031-01-01T19:00:00Z",
@@ -110,13 +110,13 @@
   },
   "response": {
     "event": {
-      "id": "5cc83f58-0f8b-43e7-bf56-27cb1c921aa5",
-      "name": "T3 checkout 5bd88efa",
+      "id": "62686204-5365-4b85-b5ee-671ea2f56726",
+      "name": "T3 checkout b79d246c",
       "description": "checkout evidence",
       "venue": "Test Arena",
       "starts_at": "2031-01-01T19:00:00Z",
       "ends_at": "2031-01-01T22:00:00Z",
-      "created_at": "2026-12-22T08:55:45.92006646Z",
+      "created_at": "2026-12-22T09:05:33.127007426Z",
       "status": "on_sale",
       "cancel_reason": null
     },
@@ -128,7 +128,7 @@
 </details>
 
 <details>
-<summary>list seats: GET /api/v1/events/5cc83f58-0f8b-43e7-bf56-27cb1c921aa5/seats?limit=10 → 200</summary>
+<summary>list seats: GET /api/v1/events/62686204-5365-4b85-b5ee-671ea2f56726/seats?limit=10 → 200</summary>
 
 ```json
 {
@@ -136,8 +136,8 @@
   "response": {
     "data": [
       {
-        "id": "3150340a-244f-424c-ba33-d8f37727192f",
-        "event_id": "5cc83f58-0f8b-43e7-bf56-27cb1c921aa5",
+        "id": "824a8490-3b40-4764-b70c-509fd85e9677",
+        "event_id": "62686204-5365-4b85-b5ee-671ea2f56726",
         "section": "A",
         "row": "1",
         "number": "1",
@@ -145,8 +145,8 @@
         "price_minor": 5000
       },
       {
-        "id": "54ddd9ef-b6ea-459f-b2e7-4f52c906ff5c",
-        "event_id": "5cc83f58-0f8b-43e7-bf56-27cb1c921aa5",
+        "id": "1c8aacb8-a1dc-4a7a-948e-7d573abb4d09",
+        "event_id": "62686204-5365-4b85-b5ee-671ea2f56726",
         "section": "A",
         "row": "1",
         "number": "2",
@@ -154,8 +154,8 @@
         "price_minor": 5000
       },
       {
-        "id": "a227bb74-7024-4210-ba2f-1f1bf1680ab6",
-        "event_id": "5cc83f58-0f8b-43e7-bf56-27cb1c921aa5",
+        "id": "9dd7cb60-4d6e-488b-a1d0-2365d595f6d3",
+        "event_id": "62686204-5365-4b85-b5ee-671ea2f56726",
         "section": "A",
         "row": "1",
         "number": "3",
@@ -163,8 +163,8 @@
         "price_minor": 5000
       },
       {
-        "id": "6c719ce4-a08d-4283-8d1f-3d73cf7fdfbb",
-        "event_id": "5cc83f58-0f8b-43e7-bf56-27cb1c921aa5",
+        "id": "53be46d9-18a7-4c70-977a-2418518ee458",
+        "event_id": "62686204-5365-4b85-b5ee-671ea2f56726",
         "section": "A",
         "row": "1",
         "number": "4",
@@ -190,17 +190,17 @@
 ```json
 {
   "request": {
-    "event_id": "5cc83f58-0f8b-43e7-bf56-27cb1c921aa5",
+    "event_id": "62686204-5365-4b85-b5ee-671ea2f56726",
     "seat_ids": [
-      "3150340a-244f-424c-ba33-d8f37727192f"
+      "824a8490-3b40-4764-b70c-509fd85e9677"
     ]
   },
   "response": {
-    "id": "70b712ba-1dad-4d93-bbcf-96599f8a447a",
-    "user_id": "9db538a6-df4d-4173-a8ed-f71340d218d4",
-    "event_id": "5cc83f58-0f8b-43e7-bf56-27cb1c921aa5",
+    "id": "b70fd4fc-4ea8-4121-9314-83d32353f2aa",
+    "user_id": "e7ce4c5a-afb6-4e17-8be7-f4d9992c6499",
+    "event_id": "62686204-5365-4b85-b5ee-671ea2f56726",
     "seat_ids": [
-      "3150340a-244f-424c-ba33-d8f37727192f"
+      "824a8490-3b40-4764-b70c-509fd85e9677"
     ],
     "status": "pending",
     "failure_reason": null,
@@ -210,8 +210,8 @@
     "total_minor": null,
     "payment_required": false,
     "discount": null,
-    "created_at": "2026-12-22T08:55:46.007349960Z",
-    "updated_at": "2026-12-22T08:55:46.007349960Z"
+    "created_at": "2026-12-22T09:05:33.176339093Z",
+    "updated_at": "2026-12-22T09:05:33.176339093Z"
   }
 }
 ```
@@ -219,7 +219,7 @@
 </details>
 
 <details>
-<summary>checkout before the hold is refused: POST /api/v1/bookings/70b712ba-1dad-4d93-bbcf-96599f8a447a/checkout → 409</summary>
+<summary>checkout before the hold is refused: POST /api/v1/bookings/b70fd4fc-4ea8-4121-9314-83d32353f2aa/checkout → 409</summary>
 
 ```json
 {
@@ -233,28 +233,28 @@
 </details>
 
 <details>
-<summary>booking is held: GET /api/v1/bookings/70b712ba-1dad-4d93-bbcf-96599f8a447a → 200</summary>
+<summary>booking is held: GET /api/v1/bookings/b70fd4fc-4ea8-4121-9314-83d32353f2aa → 200</summary>
 
 ```json
 {
   "request": null,
   "response": {
-    "id": "70b712ba-1dad-4d93-bbcf-96599f8a447a",
-    "user_id": "9db538a6-df4d-4173-a8ed-f71340d218d4",
-    "event_id": "5cc83f58-0f8b-43e7-bf56-27cb1c921aa5",
+    "id": "b70fd4fc-4ea8-4121-9314-83d32353f2aa",
+    "user_id": "e7ce4c5a-afb6-4e17-8be7-f4d9992c6499",
+    "event_id": "62686204-5365-4b85-b5ee-671ea2f56726",
     "seat_ids": [
-      "3150340a-244f-424c-ba33-d8f37727192f"
+      "824a8490-3b40-4764-b70c-509fd85e9677"
     ],
     "status": "held",
     "failure_reason": null,
-    "hold_expires_at": "2026-12-22T09:05:47.055905Z",
-    "hold_seconds_remaining": 599,
+    "hold_expires_at": "2026-12-22T09:15:34.102245Z",
+    "hold_seconds_remaining": 598,
     "subtotal_minor": 5000,
     "total_minor": 5000,
     "payment_required": false,
     "discount": null,
-    "created_at": "2026-12-22T08:55:46.007349Z",
-    "updated_at": "2026-12-22T08:55:47.055905Z"
+    "created_at": "2026-12-22T09:05:33.176339Z",
+    "updated_at": "2026-12-22T09:05:34.102245Z"
   }
 }
 ```
@@ -262,7 +262,7 @@
 </details>
 
 <details>
-<summary>another user cannot start checkout: POST /api/v1/bookings/70b712ba-1dad-4d93-bbcf-96599f8a447a/checkout → 404</summary>
+<summary>another user cannot start checkout: POST /api/v1/bookings/b70fd4fc-4ea8-4121-9314-83d32353f2aa/checkout → 404</summary>
 
 ```json
 {
@@ -276,28 +276,28 @@
 </details>
 
 <details>
-<summary>owner starts checkout: POST /api/v1/bookings/70b712ba-1dad-4d93-bbcf-96599f8a447a/checkout → 202</summary>
+<summary>owner starts checkout: POST /api/v1/bookings/b70fd4fc-4ea8-4121-9314-83d32353f2aa/checkout → 202</summary>
 
 ```json
 {
   "request": null,
   "response": {
-    "id": "70b712ba-1dad-4d93-bbcf-96599f8a447a",
-    "user_id": "9db538a6-df4d-4173-a8ed-f71340d218d4",
-    "event_id": "5cc83f58-0f8b-43e7-bf56-27cb1c921aa5",
+    "id": "b70fd4fc-4ea8-4121-9314-83d32353f2aa",
+    "user_id": "e7ce4c5a-afb6-4e17-8be7-f4d9992c6499",
+    "event_id": "62686204-5365-4b85-b5ee-671ea2f56726",
     "seat_ids": [
-      "3150340a-244f-424c-ba33-d8f37727192f"
+      "824a8490-3b40-4764-b70c-509fd85e9677"
     ],
     "status": "held",
     "failure_reason": null,
-    "hold_expires_at": "2026-12-22T09:05:47.055905Z",
-    "hold_seconds_remaining": 599,
+    "hold_expires_at": "2026-12-22T09:15:34.102245Z",
+    "hold_seconds_remaining": 598,
     "subtotal_minor": 5000,
     "total_minor": 5000,
     "payment_required": false,
     "discount": null,
-    "created_at": "2026-12-22T08:55:46.007349Z",
-    "updated_at": "2026-12-22T08:55:48.034002669Z"
+    "created_at": "2026-12-22T09:05:33.176339Z",
+    "updated_at": "2026-12-22T09:05:35.196621094Z"
   }
 }
 ```
@@ -305,28 +305,28 @@
 </details>
 
 <details>
-<summary>checkout again answers 202 and publishes nothing more: POST /api/v1/bookings/70b712ba-1dad-4d93-bbcf-96599f8a447a/checkout → 202</summary>
+<summary>checkout again answers 202: POST /api/v1/bookings/b70fd4fc-4ea8-4121-9314-83d32353f2aa/checkout → 202</summary>
 
 ```json
 {
   "request": null,
   "response": {
-    "id": "70b712ba-1dad-4d93-bbcf-96599f8a447a",
-    "user_id": "9db538a6-df4d-4173-a8ed-f71340d218d4",
-    "event_id": "5cc83f58-0f8b-43e7-bf56-27cb1c921aa5",
+    "id": "b70fd4fc-4ea8-4121-9314-83d32353f2aa",
+    "user_id": "e7ce4c5a-afb6-4e17-8be7-f4d9992c6499",
+    "event_id": "62686204-5365-4b85-b5ee-671ea2f56726",
     "seat_ids": [
-      "3150340a-244f-424c-ba33-d8f37727192f"
+      "824a8490-3b40-4764-b70c-509fd85e9677"
     ],
     "status": "held",
     "failure_reason": null,
-    "hold_expires_at": "2026-12-22T09:05:47.055905Z",
-    "hold_seconds_remaining": 599,
+    "hold_expires_at": "2026-12-22T09:15:34.102245Z",
+    "hold_seconds_remaining": 598,
     "subtotal_minor": 5000,
     "total_minor": 5000,
     "payment_required": false,
     "discount": null,
-    "created_at": "2026-12-22T08:55:46.007349Z",
-    "updated_at": "2026-12-22T08:55:48.034002Z"
+    "created_at": "2026-12-22T09:05:33.176339Z",
+    "updated_at": "2026-12-22T09:05:35.196621Z"
   }
 }
 ```
@@ -334,7 +334,7 @@
 </details>
 
 <details>
-<summary>a discount after checkout is refused: POST /api/v1/bookings/70b712ba-1dad-4d93-bbcf-96599f8a447a/discount → 409</summary>
+<summary>a discount after checkout is refused: POST /api/v1/bookings/b70fd4fc-4ea8-4121-9314-83d32353f2aa/discount → 409</summary>
 
 ```json
 {

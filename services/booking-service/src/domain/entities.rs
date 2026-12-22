@@ -503,7 +503,7 @@ mod tests {
     }
 
     #[test]
-    fn checkout_returns_the_payable_total_once_and_refuses_every_other_state() {
+    fn checkout_returns_the_payable_total_once_then_none_and_refuses_discount_changes() {
         let now = Utc::now();
         let mut booking = priced_hold(now, Some(1_000));
         assert_eq!(booking.checkout(now).unwrap(), Some(1_000));

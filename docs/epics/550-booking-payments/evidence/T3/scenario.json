@@ -140,7 +140,7 @@
    }
   },
   {
-   "name": "checkout again answers 202 and publishes nothing more",
+   "name": "checkout again answers 202",
    "method": "POST",
    "path": "/api/v1/bookings/{{booking}}/checkout",
    "as": "owner",

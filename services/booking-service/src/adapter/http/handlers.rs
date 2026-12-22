@@ -209,10 +209,10 @@ pub async fn confirm_booking(
         ("id" = Uuid, Path, description = "Booking ID"),
     ),
     responses(
-        (status = 202, description = "Checkout started: the frozen amount is published to the payment service", body = BookingResponse),
+        (status = 202, description = "Checkout started: the frozen amount is published to the payment service. A repeat on the same booking also answers 202 and publishes nothing more", body = BookingResponse),
         (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
         (status = 404, description = "Booking not found or not the caller's", body = ErrorResponse),
-        (status = 409, description = "The booking is not held, its hold expired, a discount is pending, it has no amount above zero, checkout already started, or the event is cancelled (`event cancelled`)", body = ErrorResponse),
+        (status = 409, description = "The booking is not held, its hold expired, a discount is pending, it has no amount above zero, or the event is cancelled (`event cancelled`)", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse),
     ),
     security(("bearer_auth" = []))
@@ -277,7 +277,7 @@ pub async fn request_discount(
         (status = 200, description = "The discount is removed; repeating the call changes nothing", body = BookingResponse),
         (status = 401, description = "Missing or invalid bearer token", body = ErrorResponse),
         (status = 404, description = "Booking not found", body = ErrorResponse),
-        (status = 409, description = "The booking is not held or checkout already started", body = ErrorResponse),
+        (status = 409, description = "The booking is not held, or checkout started and a live discount would be removed", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse),
     ),
     security(("bearer_auth" = []))
