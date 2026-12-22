@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/domain"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/logger"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/port"
 )
 
@@ -35,10 +36,11 @@ type RunRefundsUseCase struct {
 	locker    port.Locker
 	providers domain.ProviderRegistry
 	settings  RefundSettings
+	log       logger.Logger
 }
 
-func NewRunRefundsUseCase(db port.Transactor, repo port.Repository, locker port.Locker, providers domain.ProviderRegistry, settings RefundSettings) *RunRefundsUseCase {
-	return &RunRefundsUseCase{db: db, repo: repo, locker: locker, providers: providers, settings: settings}
+func NewRunRefundsUseCase(db port.Transactor, repo port.Repository, locker port.Locker, providers domain.ProviderRegistry, settings RefundSettings, log logger.Logger) *RunRefundsUseCase {
+	return &RunRefundsUseCase{db: db, repo: repo, locker: locker, providers: providers, settings: settings, log: log}
 }
 
 func (uc *RunRefundsUseCase) Execute(ctx context.Context) (RefundTally, error) {
@@ -146,6 +148,9 @@ func (uc *RunRefundsUseCase) refundOne(ctx context.Context, p domain.Payment, ta
 	switch {
 	case !recorded:
 		tally.Abandoned++
+		if callErr == nil {
+			uc.log.Warn("provider refund not recorded, row no longer refunding", "payment_id", p.ID.String(), "refund_ref", ref)
+		}
 	case callErr == nil:
 		tally.Refunded++
 	case decision.Status == domain.RefundFailed:

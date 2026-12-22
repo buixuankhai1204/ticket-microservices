@@ -3,6 +3,8 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/domain"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/logger"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/usecase"
 )
 
@@ -24,6 +27,15 @@ func (p *refundProvider) Refund(_ context.Context, req domain.RefundRequest) (st
 	p.refundedIn = append(p.refundedIn, p.db.Begun() && !p.db.Committed())
 	return p.ref, p.err
 }
+
+type recordingLog struct{ warns []string }
+
+func (l *recordingLog) Info(string, ...any)  {}
+func (l *recordingLog) Error(string, ...any) {}
+func (l *recordingLog) Warn(msg string, args ...any) {
+	l.warns = append(l.warns, fmt.Sprint(append([]any{msg}, args...)...))
+}
+func (l *recordingLog) With(...any) logger.Logger { return l }
 
 type fakeLocker struct {
 	refuse   bool
@@ -56,7 +68,7 @@ func refundFixtureWithLocker(t *testing.T, prov *refundProvider, locker *fakeLoc
 	db := &FakeDB{}
 	prov.db = db
 	repo := NewMockRepository(gomock.NewController(t))
-	return db, repo, locker, usecase.NewRunRefundsUseCase(db, repo, locker, fakeRegistry{prov}, refundSettings)
+	return db, repo, locker, usecase.NewRunRefundsUseCase(db, repo, locker, fakeRegistry{prov}, refundSettings, &recordingLog{})
 }
 
 func expectClaim(repo *MockRepository, claimedRows ...domain.Payment) {
@@ -161,9 +173,13 @@ func TestRefundJobFinishesAndRecordsTheCallInFlightWhenShutdownArrives(t *testin
 	}
 }
 
-func TestRefundJobSkipsARowAnotherWorkerTookBackAndOneItCouldNotRecord(t *testing.T) {
+func TestRefundJobSkipsARowAnotherWorkerTookBackAndWarnsAboutARefundItCouldNotRecord(t *testing.T) {
 	prov := &refundProvider{ref: "re_1"}
-	_, repo, uc := refundFixture(t, prov)
+	db := &FakeDB{}
+	prov.db = db
+	repo := NewMockRepository(gomock.NewController(t))
+	log := &recordingLog{}
+	uc := usecase.NewRunRefundsUseCase(db, repo, &fakeLocker{}, fakeRegistry{prov}, refundSettings, log)
 	taken, lost := claimed(0), claimed(0)
 	expectClaim(repo, taken, lost)
 	expectHeartbeat(repo, taken, false)
@@ -173,6 +189,10 @@ func TestRefundJobSkipsARowAnotherWorkerTookBackAndOneItCouldNotRecord(t *testin
 	tally, err := uc.Execute(context.Background())
 	if err != nil || tally.Refunded != 0 || tally.Abandoned != 2 || len(prov.refundedIn) != 1 {
 		t.Fatalf("tally %+v err %v", tally, err)
+	}
+	if len(log.warns) != 1 || !strings.Contains(log.warns[0], "provider refund not recorded, row no longer refunding") ||
+		!strings.Contains(log.warns[0], lost.ID.String()) || !strings.Contains(log.warns[0], "re_1") {
+		t.Fatalf("warnings %v", log.warns)
 	}
 }
 

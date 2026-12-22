@@ -13,6 +13,7 @@ import (
 
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/repository/postgres"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/domain"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/logger"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/usecase"
 )
 
@@ -63,7 +64,7 @@ type registry struct{ p domain.PaymentProvider }
 func (r registry) For(domain.Method) (domain.PaymentProvider, error) { return r.p, nil }
 
 func refundRunner(f *fixture, p domain.PaymentProvider, max int) *usecase.RunRefundsUseCase {
-	return usecase.NewRunRefundsUseCase(f.pool, postgres.New(), postgres.NewAdvisoryLocker(f.pool), registry{p}, usecase.RefundSettings{BatchSize: 10, MaxAttempts: max, StaleAfter: 5 * time.Minute})
+	return usecase.NewRunRefundsUseCase(f.pool, postgres.New(), postgres.NewAdvisoryLocker(f.pool), registry{p}, usecase.RefundSettings{BatchSize: 10, MaxAttempts: max, StaleAfter: 5 * time.Minute}, logger.New())
 }
 
 func (f *fixture) paidAndCancelled(t *testing.T) uuid.UUID {

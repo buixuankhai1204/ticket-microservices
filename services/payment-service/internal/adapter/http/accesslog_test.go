@@ -15,6 +15,7 @@ type capturingLogger struct{ lines []string }
 func (c *capturingLogger) Info(msg string, args ...any) {
 	c.lines = append(c.lines, fmt.Sprint(append([]any{msg}, args...)...))
 }
+func (c *capturingLogger) Warn(msg string, args ...any)  { c.Info(msg, args...) }
 func (c *capturingLogger) Error(msg string, args ...any) { c.Info(msg, args...) }
 func (c *capturingLogger) With(...any) logger.Logger     { return c }
 

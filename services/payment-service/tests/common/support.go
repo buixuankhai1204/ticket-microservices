@@ -12,6 +12,7 @@ import (
 type SilentLogger struct{}
 
 func (SilentLogger) Info(string, ...any)  {}
+func (SilentLogger) Warn(string, ...any)  {}
 func (SilentLogger) Error(string, ...any) {}
 func (l SilentLogger) With(...any) logger.Logger {
 	return l

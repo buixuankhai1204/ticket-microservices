@@ -107,7 +107,7 @@ func run(log logger.Logger) error {
 			BatchSize:   cfg.RefundBatchSize,
 			MaxAttempts: cfg.RefundMaxAttempts,
 			StaleAfter:  cfg.RefundStaleAfter,
-		}),
+		}, log),
 		cfg.RefundInterval,
 		log,
 	)
