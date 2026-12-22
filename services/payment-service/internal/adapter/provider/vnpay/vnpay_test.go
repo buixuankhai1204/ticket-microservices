@@ -1,0 +1,147 @@
+package vnpay
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/domain"
+)
+
+const (
+	secret      = "SECRETKEY"
+	vectorID    = "11111111-1111-1111-1111-111111111111"
+	vectorQuery = "vnp_Amount=1000000&vnp_ResponseCode=00&vnp_TransactionNo=14000001&vnp_TransactionStatus=00&vnp_TxnRef=" + vectorID
+	vectorHash  = "426e53ffc6bc1225cb1ec3280bee39206ee4a46b56e3791b48858dfdc437a7531be32362fc15b1d32c29a9725e5fb91c8bbf51d8e7d523ceab383bcc36f2af19"
+)
+
+func newProvider(hashSecret string) *Provider {
+	return New(Config{TmnCode: "TMN", HashSecret: hashSecret, ReturnURL: "https://shop.test/return"})
+}
+
+func lookup(amount int64) domain.AmountLookup {
+	return func(id uuid.UUID) (int64, bool) {
+		if id.String() == vectorID {
+			return amount, true
+		}
+		return 0, false
+	}
+}
+
+func webhook(t *testing.T, raw string) domain.WebhookRequest {
+	t.Helper()
+	q, err := url.ParseQuery(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return domain.WebhookRequest{Query: q}
+}
+
+func TestParseWebhookAcceptsTheKnownSignatureVectorAndKeysTheEventOnTxnRefAndTransactionNo(t *testing.T) {
+	ev, err := newProvider(secret).ParseWebhook(webhook(t, vectorQuery+"&vnp_SecureHash="+vectorHash), lookup(10000))
+	if err != nil {
+		t.Fatalf("unexpected error %v", err)
+	}
+	if ev.Key != vectorID+":14000001" || ev.Outcome != domain.OutcomePaid || ev.Amount != 10000 {
+		t.Fatalf("unexpected event %+v", ev)
+	}
+}
+
+func TestParseWebhookRefusals(t *testing.T) {
+	tests := []struct {
+		name   string
+		secret string
+		query  string
+		amount int64
+		want   error
+	}{
+		{"tampered amount", secret, strings.Replace(vectorQuery, "1000000", "100", 1) + "&vnp_SecureHash=" + vectorHash, 10000, domain.ErrInvalidSignature},
+		{"no signature", secret, vectorQuery, 10000, domain.ErrInvalidSignature},
+		{"wrong secret", "OTHER", vectorQuery + "&vnp_SecureHash=" + vectorHash, 10000, domain.ErrInvalidSignature},
+		{"amount differs from the payment", secret, vectorQuery + "&vnp_SecureHash=" + vectorHash, 20000, domain.ErrAmountMismatch},
+		{"empty secret never verifies", "", vectorQuery + "&vnp_SecureHash=" + vectorHash, 10000, domain.ErrNotConfigured},
+	}
+	for _, tc := range tests {
+		_, err := newProvider(tc.secret).ParseWebhook(webhook(t, tc.query), lookup(tc.amount))
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
+		}
+	}
+}
+
+func TestParseWebhookWithAnEmptySecretRejectsASignatureMadeWithAnEmptyKey(t *testing.T) {
+	forged := New(Config{TmnCode: "TMN", HashSecret: ""})
+	q := vectorQuery + "&vnp_SecureHash=" + forged.sign(vectorQuery)
+	if _, err := forged.ParseWebhook(webhook(t, q), lookup(10000)); !errors.Is(err, domain.ErrNotConfigured) {
+		t.Fatalf("got %v, want ErrNotConfigured", err)
+	}
+}
+
+func TestParseWebhookUnknownPaymentAfterAValidSignature(t *testing.T) {
+	p := newProvider(secret)
+	q := strings.Replace(vectorQuery, vectorID, "22222222-2222-2222-2222-222222222222", 1)
+	q += "&vnp_SecureHash=" + p.sign(q)
+	if _, err := p.ParseWebhook(webhook(t, q), lookup(10000)); !errors.Is(err, domain.ErrUnknownPayment) {
+		t.Fatalf("got %v, want ErrUnknownPayment", err)
+	}
+}
+
+func TestParseWebhookReportsAFailedPayment(t *testing.T) {
+	p := newProvider(secret)
+	q := strings.Replace(vectorQuery, "vnp_ResponseCode=00", "vnp_ResponseCode=24", 1)
+	q += "&vnp_SecureHash=" + p.sign(q)
+	ev, err := p.ParseWebhook(webhook(t, q), lookup(10000))
+	if err != nil || ev.Outcome != domain.OutcomeFailed {
+		t.Fatalf("got %+v, %v", ev, err)
+	}
+}
+
+func TestCreateSessionBuildsASortedSignedUrlWithAmountTimesOneHundredAndExpiry(t *testing.T) {
+	now := time.Date(2026, 12, 22, 3, 0, 0, 0, time.UTC)
+	p := New(Config{TmnCode: "TMN", HashSecret: secret, ReturnURL: "https://shop.test/return", Now: func() time.Time { return now }})
+	id := uuid.MustParse(vectorID)
+	s, err := p.CreateSession(context.Background(), domain.SessionRequest{
+		PaymentID: id, BookingID: uuid.New(), Amount: 250000, ExpiresAt: now.Add(15 * time.Minute),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(s.RedirectURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	if q.Get("vnp_Amount") != "25000000" || q.Get("vnp_TxnRef") != vectorID {
+		t.Errorf("amount or reference wrong: %v", q)
+	}
+	if q.Get("vnp_CreateDate") != "20261222100000" || q.Get("vnp_ExpireDate") != "20261222101500" {
+		t.Errorf("dates wrong: %s %s", q.Get("vnp_CreateDate"), q.Get("vnp_ExpireDate"))
+	}
+	raw := u.RawQuery
+	idx := strings.LastIndex(raw, "&vnp_SecureHash=")
+	signed, hash := raw[:idx], raw[idx+len("&vnp_SecureHash="):]
+	if hash != p.sign(signed) {
+		t.Error("signature does not match the signed query")
+	}
+	keys := strings.Split(signed, "&")
+	for i := 1; i < len(keys); i++ {
+		if keys[i-1] > keys[i] {
+			t.Fatalf("params not sorted: %s before %s", keys[i-1], keys[i])
+		}
+	}
+	if s.ProviderRef != vectorID {
+		t.Errorf("provider ref %q", s.ProviderRef)
+	}
+}
+
+func TestCreateSessionRefusesWithoutASecret(t *testing.T) {
+	_, err := newProvider("").CreateSession(context.Background(), domain.SessionRequest{PaymentID: uuid.New(), Amount: 1})
+	if !errors.Is(err, domain.ErrNotConfigured) {
+		t.Fatalf("got %v", err)
+	}
+}
