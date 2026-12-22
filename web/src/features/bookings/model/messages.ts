@@ -47,6 +47,18 @@ export function describeConfirmError(error: unknown): string {
     : 'We could not tell whether the booking was confirmed. It is safe to try again.';
 }
 
+export function describeCheckoutError(error: unknown): string {
+  if (error instanceof ApiError && error.message === 'discount pending') {
+    return 'Your stars are still being applied. Pay once they are applied, or remove them.';
+  }
+  if (hasStatus(error, 409) && isCancelledEvent(error)) {
+    return 'This event has been cancelled, so this booking cannot be paid.';
+  }
+  return hasStatus(error, 409)
+    ? 'This booking can no longer be paid. Its hold may have run out.'
+    : describeError(error);
+}
+
 const rejectionReasons: Record<string, string> = {
   invalid_amount: 'That number of stars cannot be spent on a discount.',
   tier_limit: 'That is more stars than your tier can spend on one booking.',

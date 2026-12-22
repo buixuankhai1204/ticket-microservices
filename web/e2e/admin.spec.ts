@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { fillCredentials, SAGA, watchForProblems } from './support/page';
+import {
+  fillCredentials,
+  payForBooking,
+  SAGA,
+  watchForProblems,
+} from './support/page';
 import { adminToken } from './support/seed';
 
 const DRAIN = { timeout: 90_000, intervals: [2_000, 5_000] };
@@ -82,8 +87,7 @@ test('publish an event, check a buyer in and cancel the event', async ({
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByRole('timer')).toBeVisible(SAGA);
     await page.getByRole('button', { name: 'Skip food and drinks' }).click();
-    await page.getByRole('button', { name: 'Confirm booking' }).click();
-    await expect(page.getByText('Your booking is confirmed.')).toBeVisible();
+    await payForBooking(page);
   });
   const bookingId = new URL(page.url()).pathname.split('/').pop()!;
 

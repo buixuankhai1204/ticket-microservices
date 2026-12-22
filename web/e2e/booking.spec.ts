@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { fillCredentials, SAGA, watchForProblems } from './support/page';
+import {
+  fillCredentials,
+  payForBooking,
+  SAGA,
+  watchForProblems,
+} from './support/page';
 import { seedEventWithAddOn } from './support/seed';
 
 const PROPAGATION = { timeout: 60_000, intervals: [1_000, 2_000, 5_000] };
@@ -113,8 +118,7 @@ test('register, book, order an add-on during the hold and cancel', async ({
       page.locator('[aria-current=step]', { hasText: 'Review' }),
     ).toBeVisible();
     await expect(page.getByRole('timer')).toBeVisible();
-    await page.getByRole('button', { name: 'Confirm booking' }).click();
-    await expect(page.getByText('Your booking is confirmed.')).toBeVisible();
+    await payForBooking(page);
     await expect(
       page.locator('[aria-current=step]', { hasText: 'Ticket' }),
     ).toBeVisible();
@@ -206,9 +210,7 @@ test('earn stars on one booking, spend them on the next and get them back', asyn
 
   async function toReview() {
     await page.getByRole('button', { name: 'Skip food and drinks' }).click();
-    await expect(
-      page.getByRole('button', { name: 'Confirm booking' }),
-    ).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Pay / })).toBeVisible();
   }
 
   await test.step('register', async () => {
@@ -221,8 +223,7 @@ test('earn stars on one booking, spend them on the next and get them back', asyn
   await test.step('confirm a booking on the first event', async () => {
     await holdSeats(first.eventName, [1]);
     await toReview();
-    await page.getByRole('button', { name: 'Confirm booking' }).click();
-    await expect(page.getByText('Your booking is confirmed.')).toBeVisible();
+    await payForBooking(page);
   });
 
   await test.step('the confirmed booking earns 10 stars', async () => {
@@ -248,9 +249,7 @@ test('earn stars on one booking, spend them on the next and get them back', asyn
       priceAndStars.getByText('Stars discount (10 stars, 5% off)'),
     ).toBeVisible(SAGA);
     await expect(total).toHaveText('$47.50');
-    await expect(
-      page.getByRole('button', { name: 'Confirm booking' }),
-    ).toBeEnabled();
+    await expect(page.getByRole('button', { name: /^Pay / })).toBeEnabled();
     await page.goto('/profile');
     await eventuallyAfterReload(page, () =>
       expect(balance).toHaveText('0', { timeout: 2_000 }),

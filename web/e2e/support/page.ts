@@ -1,4 +1,4 @@
-import { type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 export const SAGA = { timeout: 150_000 };
 
@@ -19,4 +19,20 @@ export function watchForProblems(page: Page, problems: string[] = []) {
     }
   });
   return problems;
+}
+
+export async function startPayment(page: Page, method: 'VNPay' | 'Card') {
+  await page.getByRole('button', { name: /^Pay / }).click();
+  await page.getByRole('button', { name: method }).click();
+  await expect(page).toHaveURL(/\/payment-webhooks\/stub\//, SAGA);
+}
+
+export async function payForBooking(page: Page) {
+  await startPayment(page, 'VNPay');
+  await page.getByRole('button', { name: 'succeed' }).click();
+  await expect(page).toHaveURL(/\/payments\/return$/);
+  await expect(page.getByText(/Your booking is confirmed/)).toBeVisible(SAGA);
+  await page.getByRole('link', { name: 'View your booking' }).click();
+  await expect(page).toHaveURL(/\/bookings\/[^/]+$/);
+  await expect(page.getByText('Your booking is confirmed.')).toBeVisible();
 }

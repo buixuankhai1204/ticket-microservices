@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { fillCredentials, SAGA, watchForProblems } from './support/page';
+import {
+  fillCredentials,
+  payForBooking,
+  SAGA,
+  watchForProblems,
+} from './support/page';
 import { adminToken, seedEventWithAddOn } from './support/seed';
 
 const PROPAGATION = { timeout: 60_000, intervals: [1_000, 2_000, 5_000] };
@@ -36,8 +41,7 @@ test('the dashboard shows sales and top events, and a refused check-ins read sta
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByRole('timer')).toBeVisible(SAGA);
     await page.getByRole('button', { name: 'Skip food and drinks' }).click();
-    await page.getByRole('button', { name: 'Confirm booking' }).click();
-    await expect(page.getByText('Your booking is confirmed.')).toBeVisible();
+    await payForBooking(page);
   });
 
   const context = await browser.newContext({
