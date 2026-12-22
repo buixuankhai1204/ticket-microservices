@@ -64,7 +64,7 @@ natural seam that merges alone.
   - [ ] configuration reads provider secrets from env, and a unit test shows no secret or signature in a request log line
   - [ ] with `PAYMENT_PROVIDER_MODE=stub` and `PAYMENT_ENV=production` startup fails with a clear error
 - **Verify:** `scripts/run-tests.sh unit payment`, `python3 scripts/ticket-env.py plan --services payment`
-- **Evidence:** `GET /healthz 200`, `GET /api/v1/payments 401`
+- **Evidence:** `GET /api/v1/payments 401`
 - **Environment:** services: payment
 - **Out of scope:** payment tables (T5), any payments handler (T8).
 
@@ -261,3 +261,4 @@ Changes after approval. Splitting a task or adding a fix task is recorded here; 
 requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
 
 - 2026-12-22: added `T0-fix` (booking-service, test-only, no requirement or diagram change). `integration_kafka` fails intermittently with an rdkafka `DestroyBroker` metadata error on `fetch_watermarks`, on the base commit too, so no task in booking-service can pass its Verify list. T0-fix makes the test helper retry the metadata fetch. It merges before T2 is re-verified.
+- 2026-12-22: T1 Evidence no longer lists `GET /healthz 200`: Kong has no route for `/healthz`, so the evidence runner cannot show it and the verifier cannot reproduce it. The health endpoints are covered by T1's unit and plan checks. No requirement or diagram changes.
