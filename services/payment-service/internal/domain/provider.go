@@ -32,6 +32,7 @@ var (
 	ErrMalformedWebhook = errors.New("malformed webhook")
 	ErrNotConfigured    = errors.New("payment provider is not configured")
 	ErrNotSupported     = errors.New("payment provider does not support this operation")
+	ErrSessionCompleted = errors.New("payment session already completed and cannot be expired")
 )
 
 type ProviderError struct {

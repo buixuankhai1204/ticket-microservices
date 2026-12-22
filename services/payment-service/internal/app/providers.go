@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/provider/httpx"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/provider/stripe"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/provider/stub"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/provider/vnpay"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/domain"
@@ -9,8 +10,9 @@ import (
 )
 
 type Providers struct {
-	VNPay domain.PaymentProvider
-	Stub  *stub.Provider
+	VNPay  domain.PaymentProvider
+	Stripe domain.PaymentProvider
+	Stub   *stub.Provider
 }
 
 func NewProviders(cfg config.Config) Providers {
@@ -21,7 +23,13 @@ func NewProviders(cfg config.Config) Providers {
 			FailCreate: cfg.StubFailCreate,
 		})}
 	}
-	return Providers{VNPay: vnpay.New(vnpay.Config{
+	return Providers{Stripe: stripe.New(stripe.Config{
+		SecretKey:     cfg.StripeSecretKey,
+		WebhookSecret: cfg.StripeWebhookSecret,
+		Currency:      cfg.Currency,
+		ReturnURL:     cfg.ReturnURL,
+		HTTP:          httpx.DefaultOptions(),
+	}), VNPay: vnpay.New(vnpay.Config{
 		TmnCode:    cfg.VNPayTmnCode,
 		HashSecret: cfg.VNPayHashSecret,
 		PayURL:     cfg.VNPayPayURL,
