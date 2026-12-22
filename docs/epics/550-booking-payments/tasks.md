@@ -113,7 +113,7 @@ natural seam that merges alone.
   - [ ] a held, unexpired booking with a settled discount and an open event becomes `confirmed` with `BookingConfirmed` in the outbox; any other state, including a held but expired booking, changes nothing and still commits the offset
   - [ ] with `PAYMENTS_ENABLED=true`, `POST /api/v1/bookings/{id}/confirm` on a booking with `total_minor > 0` answers 409 `payment_required`; with the flag off or a free booking it behaves as today
 - **Verify:** `scripts/run-tests.sh unit booking`, `scripts/run-tests.sh integration booking`, `scripts/run-tests.sh component booking`
-- **Evidence:** `POST /api/v1/bookings/{id}/confirm 409`, `POST /api/v1/bookings/{id}/confirm 200` (the consumer is shown by a `PaymentSucceeded` event injected into `payment.events`, since no publisher exists until T9, then `GET /api/v1/bookings/{id} 200`), and the same event for an expired hold leaves `GET /api/v1/bookings/{id} 200` still `held` (the no-op branch)
+- **Evidence:** `POST /api/v1/bookings/{id}/confirm 409`, `POST /api/v1/bookings/{id}/confirm 200` (the consumer is shown by a PaymentSucceeded event injected into the payment events topic, since no publisher exists until T9, then `GET /api/v1/bookings/{id} 200`), and the same event for an expired hold leaves `GET /api/v1/bookings/{id} 200` still held (the no-op branch)
 - **Environment:** services: booking
 - **Out of scope:** publishing `PaymentSucceeded` (T9).
 
@@ -201,7 +201,7 @@ natural seam that merges alone.
   - [ ] the orderings of success, cancellation and webhook each end `succeeded` with a confirmed booking, or `cancelled` or `refunded`
   - [ ] `POST /api/v1/payment-webhooks/stub` settles through the same use case and redirects to `PAYMENT_RETURN_URL`
 - **Verify:** `go build ./... && go vet ./...`, `scripts/run-tests.sh unit payment`, `scripts/run-tests.sh integration payment`, `scripts/run-tests.sh component payment`, `scripts/run-tests.sh e2e payment`
-- **Evidence:** `GET /api/v1/payment-webhooks/vnpay 200`, `POST /api/v1/payment-webhooks/stripe 200`, `POST /api/v1/payment-webhooks/stripe 400`, `GET /api/v1/payment-webhooks/vnpay 200` with `RspCode 97`, `01`, `04` and `02` for the bad signature, unknown payment, amount mismatch and replay, `POST /api/v1/payment-webhooks/stub 303` for success and for the failed outcome, `POST /api/v1/payment-webhooks/stub 400`, `GET /api/v1/payments/{id} 200` for a late success marked for refund, `GET /api/v1/bookings/{id} 200`
+- **Evidence:** `GET /api/v1/payment-webhooks/vnpay 200`, `POST /api/v1/payment-webhooks/stripe 200`, `POST /api/v1/payment-webhooks/stripe 400`, `GET /api/v1/payment-webhooks/vnpay 200` with RspCode 97, 01, 04 and 02 for the bad signature, unknown payment, amount mismatch and replay, `POST /api/v1/payment-webhooks/stub 303` for success and for the failed outcome, `POST /api/v1/payment-webhooks/stub 400`, `GET /api/v1/payments/{id} 200` for a late success marked for refund, `GET /api/v1/bookings/{id} 200`
 - **Environment:** services: payment, booking
 - **Out of scope:** reconciliation (T11), the refund call (T10).
 
@@ -217,7 +217,7 @@ natural seam that merges alone.
   - [ ] success records `refunded` with `refund_ref`; a transient provider failure backs off and retries; a permanent rejection or exhausted attempts sets `failed`
   - [ ] the failed-refund gauge and its alert rule exist
 - **Verify:** `go build ./... && go vet ./...`, `scripts/run-tests.sh unit payment`, `scripts/run-tests.sh integration payment`
-- **Evidence:** `GET /api/v1/payments/{id} 200` three times: refunded after a paid booking is cancelled, back to `pending` with a count after a stubbed 503, and `failed` after a stubbed permanent rejection
+- **Evidence:** `GET /api/v1/payments/{id} 200` three times: refunded after a paid booking is cancelled, back to pending with a count after a stubbed 503, and failed after a stubbed permanent rejection
 - **Environment:** services: payment, booking
 - **Out of scope:** partial refunds, refund fees.
 
@@ -233,7 +233,7 @@ natural seam that merges alone.
   - [ ] paid settles through `HandleProviderEvent` from T9 and publishes `PaymentSucceeded`; failed, no transaction or no `provider_ref` marks `expired` (an open Stripe session is expired first); unreachable backs off
   - [ ] the pending-too-long gauge and its alert exist
 - **Verify:** `go build ./... && go vet ./...`, `scripts/run-tests.sh unit payment`, `scripts/run-tests.sh integration payment`
-- **Evidence:** `GET /api/v1/payments/{id} 200` three times: an attempt past its expiry settled `succeeded`, settled `expired`, and still `pending` with a retry count while the provider stub is unreachable
+- **Evidence:** `GET /api/v1/payments/{id} 200` three times: an attempt past its expiry settled succeeded, settled expired, and still pending with a retry count while the provider stub is unreachable
 - **Environment:** services: payment, booking
 - **Out of scope:** webhook handling (T9).
 
