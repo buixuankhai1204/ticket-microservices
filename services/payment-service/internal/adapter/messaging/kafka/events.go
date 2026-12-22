@@ -3,7 +3,6 @@ package kafka
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -74,7 +73,7 @@ func ParseBookingPaymentRequested(b []byte) (domain.BookingPaymentRequested, err
 	if err != nil {
 		return domain.BookingPaymentRequested{}, err
 	}
-	if len(w.Currency) != 3 || strings.ToUpper(w.Currency) != w.Currency {
+	if !isCurrencyCode(w.Currency) {
 		return domain.BookingPaymentRequested{}, fmt.Errorf("bad currency %q", truncate(w.Currency))
 	}
 	hold, err := parseRFC3339("hold_expires_at", w.HoldExpiresAt)
@@ -141,9 +140,22 @@ func parseRFC3339(field, s string) (time.Time, error) {
 	return t, nil
 }
 
+func isCurrencyCode(s string) bool {
+	if len(s) != 3 {
+		return false
+	}
+	for i := 0; i < 3; i++ {
+		if s[i] < 'A' || s[i] > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
 func truncate(s string) string {
-	if len(s) > 64 {
-		return s[:64]
+	r := []rune(s)
+	if len(r) > 64 {
+		return string(r[:64])
 	}
 	return s
 }
