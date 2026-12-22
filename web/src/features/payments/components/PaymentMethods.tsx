@@ -31,7 +31,7 @@ function goTo(url: string) {
   window.location.assign(url);
 }
 
-export function PaymentMethods({
+function PaymentMethodsBody({
   bookingId,
   holdExpired,
   onPaid,
@@ -122,11 +122,6 @@ export function PaymentMethods({
 
   return (
     <div className="flex flex-col items-start gap-3">
-      {holdExpired && (
-        <Notice tone="warning">
-          Your seat hold has expired. The seats are being released.
-        </Notice>
-      )}
       {showReason && reason && !holdExpired && (
         <Notice tone="warning">{reason}</Notice>
       )}
@@ -150,6 +145,19 @@ export function PaymentMethods({
           Taking you to the payment page…
         </p>
       )}
+    </div>
+  );
+}
+
+export function PaymentMethods(props: PaymentMethodsProps) {
+  return (
+    <div className="flex flex-col items-start gap-3">
+      {props.holdExpired && (
+        <Notice tone="warning">
+          Your seat hold has expired. The seats are being released.
+        </Notice>
+      )}
+      <PaymentMethodsBody {...props} />
     </div>
   );
 }

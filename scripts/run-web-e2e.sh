@@ -38,8 +38,17 @@ ticket_env up "$env_id" --checkout "$root" --services web,product,payment "${set
   --set "PAYMENT_PUBLIC_URL=$E2E_BASE_URL" --set "PAYMENT_RETURN_URL=$E2E_BASE_URL/payments/return" \
   --set BOOKING_HOLD_TIMEOUT=90
 eval "$(ticket_env env "$env_id")"
+token="$(ticket_env token "$env_id")"
+ready=0
 for _ in $(seq 1 60); do
-  [[ "$(curl -s -o /dev/null -w '%{http_code}' "$E2E_BASE_URL/api/v1/bookings")" == "401" ]] && break
+  if [[ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "$E2E_BASE_URL/api/v1/bookings")" == "200" ]]; then
+    ready=1
+    break
+  fi
   sleep 2
 done
+if [[ $ready -ne 1 ]]; then
+  echo "run-web-e2e: booking-service did not answer through the gateway within 120 s after the short-hold restart" >&2
+  exit 1
+fi
 E2E_SHORT_HOLD=1 npm --prefix "$root/web" run test:e2e -- payment-expiry.spec.ts

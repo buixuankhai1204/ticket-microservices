@@ -190,4 +190,12 @@ describe('PaymentMethods', () => {
 
     expect(await screen.findByRole('button', { name: 'VNPay' })).toBeVisible();
   });
+
+  it('shows the expiry while it is still waiting for the attempt', async () => {
+    listing(paymentPage());
+    renderWithClient(<PaymentMethods bookingId="booking-1" holdExpired />);
+
+    expect(await screen.findByText('Preparing your payment')).toBeVisible();
+    expect(screen.getByText(/seat hold has expired/)).toBeVisible();
+  });
 });
