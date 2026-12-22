@@ -39,7 +39,10 @@ async function body<T>(response: APIResponse): Promise<T> {
   return (await response.json()) as T;
 }
 
-export async function seedEventWithAddOn(request: APIRequestContext) {
+export async function seedEventWithAddOn(
+  request: APIRequestContext,
+  priceMinor = 2500,
+) {
   const headers = { Authorization: `Bearer ${adminToken()}` };
   const run = randomUUID().slice(0, 8);
   const eventName = `End-to-end show ${run}`;
@@ -57,7 +60,12 @@ export async function seedEventWithAddOn(request: APIRequestContext) {
         ends_at: new Date(Date.now() + 31 * day).toISOString(),
         layout: {
           sections: [
-            { name: 'Floor', rows: 2, seats_per_row: 5, price_minor: 2500 },
+            {
+              name: 'Floor',
+              rows: 2,
+              seats_per_row: 5,
+              price_minor: priceMinor,
+            },
           ],
           exceptions: [],
         },

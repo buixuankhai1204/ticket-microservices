@@ -22,6 +22,7 @@ export const bookingSchema = z.object({
   hold_seconds_remaining: z.number().nullish(),
   subtotal_minor: z.number().int().nullish(),
   total_minor: z.number().int().nullish(),
+  payment_required: z.boolean().optional(),
   discount: discountSchema.nullish(),
   created_at: z.string(),
 });
@@ -86,6 +87,13 @@ export function requestDiscount(bookingId: string, stars: number) {
 export function removeDiscount(bookingId: string) {
   return request(`/bookings/${encodeURIComponent(bookingId)}/discount`, {
     method: 'DELETE',
+    schema: bookingSchema,
+  });
+}
+
+export function checkoutBooking(bookingId: string) {
+  return request(`/bookings/${encodeURIComponent(bookingId)}/checkout`, {
+    method: 'POST',
     schema: bookingSchema,
   });
 }
