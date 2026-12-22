@@ -177,3 +177,28 @@ func TestEveryMethodReportsNotConfiguredWhenASecretIsEmpty(t *testing.T) {
 		}
 	}
 }
+
+func TestParseWebhookRequiresTheConfiguredCurrencyOnPaidEvents(t *testing.T) {
+	p := newProvider("sk", webhookKey)
+	tests := []struct {
+		name     string
+		currency string
+		wantErr  error
+	}{
+		{"empty currency", "", domain.ErrMalformedWebhook},
+		{"another currency", "usd", domain.ErrAmountMismatch},
+		{"same currency in upper case", "VND", nil},
+	}
+	for _, kind := range []string{"checkout.session.completed", "checkout.session.async_payment_succeeded"} {
+		for _, tc := range tests {
+			t.Run(kind+" "+tc.name, func(t *testing.T) {
+				body := fmt.Sprintf(`{"id":"evt_1","type":%q,"data":{"object":{"id":"cs_1","client_reference_id":%q,"payment_status":"paid","amount_total":10000,"currency":%q}}}`,
+					kind, paymentID.String(), tc.currency)
+				_, err := p.ParseWebhook(request(sign(webhookKey, fixedNow, body), body), lookup(10000))
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("want %v, got %v", tc.wantErr, err)
+				}
+			})
+		}
+	}
+}

@@ -89,6 +89,10 @@ func TestStripeCreateSessionPostsTheCheckoutSessionWithIdempotencyKeyAndZeroDeci
 	if !got.ExpiresAt.After(now.Add(30 * time.Minute)) {
 		t.Fatalf("session lifetime below Stripe's 30 minute minimum: %v", got.ExpiresAt)
 	}
+	late, err := p.CreateSession(context.Background(), domain.SessionRequest{PaymentID: id, BookingID: booking, Amount: 1, ExpiresAt: now.Add(48 * time.Hour)})
+	if err != nil || !late.ExpiresAt.Equal(now.Add(23*time.Hour)) {
+		t.Fatalf("a far expiry must be clamped to 23 hours, got %v %v", late.ExpiresAt, err)
+	}
 	req := fake.calls()[0]
 	if req.Method != http.MethodPost || req.Path != "/v1/checkout/sessions" {
 		t.Fatalf("unexpected request %s %s", req.Method, req.Path)
@@ -255,5 +259,14 @@ func TestStripeRefundOfASessionThatWasNeverPaidIsRefusedWithoutCreatingARefund(t
 		if c.Method == http.MethodPost {
 			t.Fatal("a refund was posted for an unpaid session")
 		}
+	}
+}
+
+func TestStripeCreateSessionRefusesAnotherCurrencyWithoutCallingStripe(t *testing.T) {
+	fake := &fakeStripe{handle: func(int, recorded) (int, string) { return 200, `{}` }}
+	now := time.Now()
+	_, err := stripeAgainst(fake.server(t), now).CreateSession(context.Background(), domain.SessionRequest{PaymentID: uuid.New(), Amount: 1, Currency: "USD", ExpiresAt: now.Add(time.Hour)})
+	if err == nil || domain.IsTransientProviderError(err) || len(fake.calls()) != 0 {
+		t.Fatalf("want a permanent error and no call, got %v after %d calls", err, len(fake.calls()))
 	}
 }

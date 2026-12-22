@@ -118,19 +118,19 @@ func (p *Provider) CreateSession(ctx context.Context, req domain.SessionRequest)
 	}
 	now := p.cfg.Now()
 	expiresAt := req.ExpiresAt
-	if min := now.Add(minSessionLifetime); expiresAt.Before(min) {
-		expiresAt = min
+	if earliest := now.Add(minSessionLifetime); expiresAt.Before(earliest) {
+		expiresAt = earliest
 	}
-	if max := now.Add(maxSessionLifetime); expiresAt.After(max) {
-		expiresAt = max
+	if latest := now.Add(maxSessionLifetime); expiresAt.After(latest) {
+		expiresAt = latest
 	}
 	name := req.Description
 	if name == "" {
 		name = "Booking " + req.BookingID.String()
 	}
-	currency := strings.ToLower(req.Currency)
-	if currency == "" {
-		currency = p.currency()
+	currency := p.currency()
+	if req.Currency != "" && !strings.EqualFold(req.Currency, p.cfg.Currency) {
+		return domain.Session{}, &domain.ProviderError{Reason: "currency differs from the configured currency"}
 	}
 
 	form := url.Values{}
@@ -348,7 +348,10 @@ func (p *Provider) ParseWebhook(req domain.WebhookRequest, amountOf domain.Amoun
 	if !found {
 		return domain.WebhookEvent{}, domain.ErrUnknownPayment
 	}
-	if obj.AmountTotal != want || (obj.Currency != "" && !strings.EqualFold(obj.Currency, p.cfg.Currency)) {
+	if obj.Currency == "" {
+		return domain.WebhookEvent{}, domain.ErrMalformedWebhook
+	}
+	if obj.AmountTotal != want || !strings.EqualFold(obj.Currency, p.cfg.Currency) {
 		return domain.WebhookEvent{}, domain.ErrAmountMismatch
 	}
 	return domain.WebhookEvent{
