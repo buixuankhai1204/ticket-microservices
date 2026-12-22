@@ -44,7 +44,7 @@ func (p *fakeProvider) QueryStatus(context.Context, domain.StatusQuery) (domain.
 	return domain.OutcomePending, nil
 }
 
-func (p *fakeProvider) Refund(context.Context, domain.RefundRequest) error { return nil }
+func (p *fakeProvider) Refund(context.Context, domain.RefundRequest) (string, error) { return "", nil }
 
 type fakeRegistry struct{ provider domain.PaymentProvider }
 

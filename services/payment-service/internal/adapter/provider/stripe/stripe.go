@@ -243,19 +243,19 @@ type refund struct {
 	Status string `json:"status"`
 }
 
-func (p *Provider) Refund(ctx context.Context, req domain.RefundRequest) error {
+func (p *Provider) Refund(ctx context.Context, req domain.RefundRequest) (string, error) {
 	if !p.configured() {
-		return domain.ErrNotConfigured
+		return "", domain.ErrNotConfigured
 	}
 	if req.ProviderRef == "" {
-		return &domain.ProviderError{Reason: "refund needs a session reference"}
+		return "", &domain.ProviderError{Reason: "refund needs a session reference"}
 	}
 	s, err := p.retrieve(ctx, req.ProviderRef)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if s.Status != statusComplete || s.PaymentStatus != payStatusPaid || s.PaymentIntent == "" {
-		return &domain.ProviderError{Reason: "session has no captured payment to refund"}
+		return "", &domain.ProviderError{Reason: "session has no captured payment to refund"}
 	}
 	form := url.Values{}
 	form.Set("payment_intent", s.PaymentIntent)
@@ -263,19 +263,19 @@ func (p *Provider) Refund(ctx context.Context, req domain.RefundRequest) error {
 	form.Set("metadata[payment_id]", req.PaymentID.String())
 	resp, err := p.client.Do(ctx, http.MethodPost, p.cfg.APIURL+"/v1/refunds", p.headers("refund-"+req.PaymentID.String()), []byte(form.Encode()))
 	if err != nil {
-		return conflictAsTransient(resp, err)
+		return "", conflictAsTransient(resp, err)
 	}
 	var r refund
 	if err := json.Unmarshal(resp.Body, &r); err != nil || r.ID == "" {
-		return &domain.ProviderError{Transient: true, Reason: "unreadable refund response"}
+		return "", &domain.ProviderError{Transient: true, Reason: "unreadable refund response"}
 	}
 	switch r.Status {
 	case "succeeded":
-		return nil
+		return r.ID, nil
 	case "failed", "canceled":
-		return &domain.ProviderError{Reason: "refund " + r.Status}
+		return "", &domain.ProviderError{Reason: "refund " + r.Status}
 	default:
-		return &domain.ProviderError{Transient: true, Reason: "refund not yet confirmed, status " + r.Status}
+		return "", &domain.ProviderError{Transient: true, Reason: "refund not yet confirmed, status " + r.Status}
 	}
 }
 

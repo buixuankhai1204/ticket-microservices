@@ -104,7 +104,7 @@ type PaymentProvider interface {
 	ExpireSession(ctx context.Context, providerRef string) error
 	ParseWebhook(req WebhookRequest, amountOf AmountLookup) (WebhookEvent, error)
 	QueryStatus(ctx context.Context, q StatusQuery) (ProviderOutcome, error)
-	Refund(ctx context.Context, req RefundRequest) error
+	Refund(ctx context.Context, req RefundRequest) (refundRef string, err error)
 }
 
 type ProviderRegistry interface {

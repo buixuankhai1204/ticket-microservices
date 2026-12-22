@@ -25,6 +25,7 @@ func NewFactory(cfg config.Config) *Factory {
 			Secret:     cfg.StubSecret,
 			PublicURL:  cfg.PublicURL,
 			FailCreate: cfg.StubFailCreate,
+			RefundMode: cfg.StubRefundMode,
 		})}
 	}
 	return &Factory{

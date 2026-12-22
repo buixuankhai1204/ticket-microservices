@@ -304,9 +304,9 @@ func (p *Provider) QueryStatus(ctx context.Context, q domain.StatusQuery) (domai
 	}
 }
 
-func (p *Provider) Refund(ctx context.Context, req domain.RefundRequest) error {
+func (p *Provider) Refund(ctx context.Context, req domain.RefundRequest) (string, error) {
 	if !p.configured() {
-		return domain.ErrNotConfigured
+		return "", domain.ErrNotConfigured
 	}
 	now := p.cfg.Now().In(vnLocation).Format(timeLayout)
 	payload := map[string]string{
@@ -329,18 +329,25 @@ func (p *Provider) Refund(ctx context.Context, req domain.RefundRequest) error {
 		"vnp_Amount", "vnp_TransactionNo", "vnp_TransactionDate", "vnp_CreateBy", "vnp_CreateDate", "vnp_IpAddr", "vnp_OrderInfo",
 	})
 	if err != nil {
-		return err
+		return "", err
 	}
 	switch out.ResponseCode {
 	case successCode:
-		return nil
+		return refundRef(out), nil
 	case duplicateCode:
-		return &domain.ProviderError{Transient: true, Reason: "duplicate refund request, outcome unknown, needs manual confirmation"}
+		return "", &domain.ProviderError{Transient: true, Reason: "duplicate refund request, outcome unknown, needs manual confirmation"}
 	case systemErrCode:
-		return &domain.ProviderError{Transient: true, Reason: "provider system error"}
+		return "", &domain.ProviderError{Transient: true, Reason: "provider system error"}
 	default:
-		return &domain.ProviderError{Reason: "refund rejected with code " + out.ResponseCode}
+		return "", &domain.ProviderError{Reason: "refund rejected with code " + out.ResponseCode}
 	}
+}
+
+func refundRef(out apiResponse) string {
+	if out.TransactionNo != "" {
+		return out.TransactionNo
+	}
+	return out.ResponseID
 }
 
 func requestID(id uuid.UUID, kind string) string {

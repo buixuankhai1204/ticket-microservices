@@ -51,6 +51,10 @@ type Payment struct {
 	ProviderRef      string
 	SessionExpiresAt *time.Time
 	RefundStatus     RefundStatus
+	RefundAttempts   int
+	RefundRef        string
+	RefundFailure    string
+	PaidAt           *time.Time
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 }

@@ -39,6 +39,18 @@ type Repository interface {
 
 	WriteOutbox(ctx context.Context, tx pgx.Tx, ev domain.OutboxEvent) error
 
+	TryRefundLock(ctx context.Context, tx pgx.Tx) (acquired bool, err error)
+
+	RequeueStaleRefunds(ctx context.Context, tx pgx.Tx, staleBefore time.Time, now time.Time) (requeued int64, err error)
+
+	ClaimDueRefunds(ctx context.Context, tx pgx.Tx, now time.Time, limit int) ([]domain.Payment, error)
+
+	MarkRefunded(ctx context.Context, tx pgx.Tx, id uuid.UUID, refundRef string, now time.Time) (updated bool, err error)
+
+	ApplyRefundFailure(ctx context.Context, tx pgx.Tx, id uuid.UUID, d domain.RefundDecision, now time.Time) (updated bool, err error)
+
+	CountFailedRefunds(ctx context.Context, tx pgx.Tx) (int, error)
+
 	GetPayment(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Payment, error)
 
 	ListPayments(ctx context.Context, tx pgx.Tx, userID uuid.UUID, bookingID *uuid.UUID, p domain.Pagination) ([]domain.Payment, int, error)
