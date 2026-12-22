@@ -297,8 +297,10 @@ func (p *Provider) QueryStatus(ctx context.Context, q domain.StatusQuery) (domai
 		return domain.OutcomePaid, nil
 	case "02":
 		return domain.OutcomeFailed, nil
-	default:
+	case "01", "05", "06":
 		return domain.OutcomePending, nil
+	default:
+		return "", &domain.ProviderError{Transient: true, Reason: "unmapped transaction status " + out.TransactionStatus}
 	}
 }
 
