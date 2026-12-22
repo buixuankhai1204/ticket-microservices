@@ -3,7 +3,7 @@ use std::sync::Arc;
 use chrono::Utc;
 use uuid::Uuid;
 
-use crate::domain::{Booking, BookingConfirmed, BookingError, DomainEvent};
+use crate::domain::{Booking, BookingConfirmed, BookingError, BookingStatus, DomainEvent};
 use crate::platform::port::{BookingRepository, Transactor};
 
 pub struct ConfirmBookingUseCase {
@@ -43,7 +43,9 @@ impl ConfirmBookingUseCase {
             return Err(BookingError::EventCancelled);
         }
         let now = Utc::now();
-        if booking.payment_required(self.payments_enabled, now) {
+        if booking.status == BookingStatus::Held && booking.payment_required(self.payments_enabled)
+        {
+            booking.clone().confirm(now)?;
             return Err(BookingError::PaymentRequired);
         }
 

@@ -637,7 +637,7 @@ async fn a_priced_booking_is_confirmed_only_by_a_payment_once_and_a_late_payment
 
     assert_eq!((outcome, unknown), (Outcome::Applied, Outcome::Applied));
     assert_eq!(still_held["status"], "held");
-    assert_eq!(still_held["payment_required"], false);
+    assert_eq!(still_held["payment_required"], true);
     let (expired_confirm, expired_body) = svc.confirm_as(Some(&token), &late).await;
     assert_eq!(expired_confirm, 409);
     assert_ne!(expired_body["error"], "payment_required");
