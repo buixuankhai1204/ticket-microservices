@@ -69,6 +69,7 @@ Each service is also published directly, which is useful for its Swagger UI:
 | booking-service | `localhost:8085` | <http://localhost:8085/swagger-ui/> | `localhost:5436` |
 | analytics-service | `localhost:8084` | <http://localhost:8084/swagger/> | `localhost:5434` |
 | product-service | `localhost:8086` | <http://localhost:8086/swagger> | `localhost:5437` |
+| payment-service | `localhost:8088` | `/healthz`, `/readyz`, `/metrics` | `localhost:5438` |
 
 `booking-service` listens on 8083 inside the Docker network but is published on **8085**, because
 Kafka Connect already uses host port 8083.
@@ -356,7 +357,7 @@ cd web && npm ci && npm run dev
 Tests follow [testing-in-microservices](https://github.com/buixuankhai1204/testing-in-microservices):
 unit tests sit next to the code, and each service's `tests/` folder has one file per other type.
 The runner takes a tier (`unit`, `integration`, `component`, `contract`, `e2e`) and a service
-(`analytics`, `event`, `booking`, `user`, `product`, `all`):
+(`analytics`, `event`, `payment`, `booking`, `user`, `product`, `all`):
 
 ```bash
 scripts/run-tests.sh unit all

@@ -48,6 +48,11 @@ good; `event-service` writes `EventCancelled` (`aggregate_type = "event"`, key `
 refuses new bookings and confirmations for the event, and its reaper cancels the open bookings one per transaction with
 reason `event_cancelled`.
 
+The booking-payment saga (design in `docs/epics/550-booking-payments/design.md`, written to `docs/sagas/booking-payment.md`
+by a later task): `payment-service` is its own deployable unit. Its scaffold is in place: topics `payment.events` and
+`payment.events.dlq` (`KAFKA_PAYMENT_EVENTS_TOPIC`), the `payment-service-outbox` connector (`aggregate_type = "payment"`)
+and its database in `OUTBOX_DATABASES`. Nothing publishes or consumes yet.
+
 The seat-reservation saga (`docs/sagas/seat-reservation.md`): `booking-service` publishes
 `BookingRequested` → `event-service` reserves the seat and publishes
 `SeatReserved`/`SeatReservationFailed` → `booking-service` holds the booking for 10 minutes or

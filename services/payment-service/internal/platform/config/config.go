@@ -1,0 +1,152 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	ProviderModeStub = "stub"
+	ProviderModeLive = "live"
+	EnvProduction    = "production"
+)
+
+type Config struct {
+	Port          int
+	DatabaseURL   string
+	DBMaxConns    int32
+	ShutdownGrace time.Duration
+
+	KafkaBrokers             []string
+	KafkaBookingEventsTopic  string
+	KafkaPaymentEventsTopic  string
+	KafkaConsumerMaxAttempts int
+
+	Env          string
+	ProviderMode string
+	Currency     string
+	ReturnURL    string
+
+	StripeSecretKey     string
+	StripeWebhookSecret string
+	VNPayTmnCode        string
+	VNPayHashSecret     string
+}
+
+func Load() (Config, error) {
+	return LoadFrom(os.Getenv)
+}
+
+func LoadFrom(getenv func(string) string) (Config, error) {
+	cfg := Config{
+		Port:                     8087,
+		DBMaxConns:               20,
+		ShutdownGrace:            15 * time.Second,
+		KafkaBookingEventsTopic:  "booking.events",
+		KafkaPaymentEventsTopic:  "payment.events",
+		KafkaConsumerMaxAttempts: 20,
+		Env:                      "development",
+		Currency:                 "VND",
+	}
+
+	if v := getenv("PORT"); v != "" {
+		p, err := strconv.Atoi(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid PORT %q: %w", v, err)
+		}
+		cfg.Port = p
+	}
+
+	cfg.DatabaseURL = getenv("DATABASE_URL")
+	if cfg.DatabaseURL == "" {
+		return Config{}, fmt.Errorf("DATABASE_URL must be set")
+	}
+
+	if v := getenv("DB_MAX_CONNS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			return Config{}, fmt.Errorf("invalid DB_MAX_CONNS %q", v)
+		}
+		cfg.DBMaxConns = int32(n)
+	}
+
+	for _, b := range strings.Split(getenv("KAFKA_BROKERS"), ",") {
+		if b = strings.TrimSpace(b); b != "" {
+			cfg.KafkaBrokers = append(cfg.KafkaBrokers, b)
+		}
+	}
+	if len(cfg.KafkaBrokers) == 0 {
+		return Config{}, fmt.Errorf("KAFKA_BROKERS must be set")
+	}
+
+	if v := getenv("KAFKA_BOOKING_EVENTS_TOPIC"); v != "" {
+		cfg.KafkaBookingEventsTopic = v
+	}
+	if v := getenv("KAFKA_PAYMENT_EVENTS_TOPIC"); v != "" {
+		cfg.KafkaPaymentEventsTopic = v
+	}
+	if v := getenv("KAFKA_CONSUMER_MAX_ATTEMPTS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			return Config{}, fmt.Errorf("invalid KAFKA_CONSUMER_MAX_ATTEMPTS %q", v)
+		}
+		cfg.KafkaConsumerMaxAttempts = n
+	}
+
+	if v := strings.TrimSpace(getenv("PAYMENT_ENV")); v != "" {
+		cfg.Env = v
+	}
+	cfg.ProviderMode = strings.TrimSpace(getenv("PAYMENT_PROVIDER_MODE"))
+	if cfg.ProviderMode == "" {
+		cfg.ProviderMode = ProviderModeStub
+		if cfg.isProduction() {
+			cfg.ProviderMode = ProviderModeLive
+		}
+	}
+	if v := getenv("PAYMENT_CURRENCY"); v != "" {
+		cfg.Currency = v
+	}
+	cfg.ReturnURL = getenv("PAYMENT_RETURN_URL")
+
+	cfg.StripeSecretKey = getenv("STRIPE_SECRET_KEY")
+	cfg.StripeWebhookSecret = getenv("STRIPE_WEBHOOK_SECRET")
+	cfg.VNPayTmnCode = getenv("VNPAY_TMN_CODE")
+	cfg.VNPayHashSecret = getenv("VNPAY_HASH_SECRET")
+
+	if err := cfg.validateProviderMode(); err != nil {
+		return Config{}, err
+	}
+
+	return cfg, nil
+}
+
+func (c Config) validateProviderMode() error {
+	switch c.ProviderMode {
+	case ProviderModeStub:
+		if c.isProduction() {
+			return fmt.Errorf("PAYMENT_PROVIDER_MODE=stub is refused when PAYMENT_ENV=production")
+		}
+	case ProviderModeLive:
+		return c.validateLiveSecrets()
+	default:
+		return fmt.Errorf("invalid PAYMENT_PROVIDER_MODE %q: want stub or live", c.ProviderMode)
+	}
+	return nil
+}
+
+func (c Config) validateLiveSecrets() error {
+	if (c.StripeSecretKey != "") != (c.StripeWebhookSecret != "") {
+		return fmt.Errorf("STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET must both be set when Stripe is configured")
+	}
+	if c.VNPayTmnCode != "" && c.VNPayHashSecret == "" {
+		return fmt.Errorf("VNPAY_HASH_SECRET must be set when VNPAY_TMN_CODE is set")
+	}
+	return nil
+}
+
+func (c Config) isProduction() bool {
+	return strings.EqualFold(strings.TrimSpace(c.Env), EnvProduction)
+}

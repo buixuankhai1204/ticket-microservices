@@ -71,6 +71,14 @@ Same shape as `user-service-outbox.json`, pointed at `postgres-booking` /
 `aggregate_type=booking` routes to `booking.events`. Status:
 `curl -s localhost:8083/connectors/booking-service-outbox/status`.
 
+## `payment-service-outbox.json`
+
+Same shape as `event-service-outbox.json`, pointed at `postgres-payment` /
+`payment_service` (`slot.name=payment_service_outbox`,
+`publication.name=dbz_payment_outbox`, `topic.prefix=paymentdb`).
+`aggregate_type=payment` routes to `payment.events`. Status:
+`curl -s localhost:8083/connectors/payment-service-outbox/status`.
+
 ## `event-service-outbox.json`
 
 Same shape as `user-service-outbox.json`, pointed at `postgres-event` /

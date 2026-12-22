@@ -183,6 +183,38 @@ services:
                 - exp
 
   # ----------------------------------------------------------------------------
+  # PAYMENT SERVICE
+  # ----------------------------------------------------------------------------
+  - name: payment-service
+    url: http://payment-service:8087
+    routes:
+      - name: payment-routes
+        paths:
+          - /api/v1/payments
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config:
+              minute: 60
+              policy: local
+              limit_by: ip
+          - name: jwt
+            config:
+              uri_param_names: []
+              claims_to_verify:
+                - exp
+      - name: payment-webhook-routes
+        paths:
+          - /api/v1/payment-webhooks
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config:
+              minute: 300
+              policy: local
+              limit_by: ip
+
+  # ----------------------------------------------------------------------------
   # 5. PRODUCT SERVICE
   # ----------------------------------------------------------------------------
   - name: product-service
