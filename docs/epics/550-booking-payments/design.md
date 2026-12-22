@@ -157,8 +157,10 @@ read-only transaction; the write transaction takes the per-booking advisory lock
 `POST /api/v1/payments` and the cancel consumer take); an event that verifies but names no payment (for example an
 unrelated Stripe event type, or a provider status still in flight) is recorded in `processed_events` and answered 200
 with no state change and no event; VNPay always answers HTTP 200 with a `RspCode` in the body (00 success, 02 already
-confirmed, 97 invalid signature, 01 unknown order, 04 amount mismatch, 99 malformed), and 503 when the provider is
-not configured; Stripe answers 200 or 400.
+confirmed, 97 invalid signature, 01 unknown order, 04 amount mismatch, 99 malformed), 503 when the provider is
+not configured, and a fixed-message 500 on a transient internal failure so the provider redelivers; Stripe answers 200
+or 400, with the same 503 and 500; the stub answers 303 or 400. A bad signature, unknown payment or amount mismatch
+is therefore an HTTP 400 for Stripe and the stub, and VNPay's 97, 01 and 04 `RspCode` replies on HTTP 200.
 
 For VNPay the replay arm answers `RspCode 02` and the event key is `vnp_TxnRef` plus `vnp_TransactionNo`.
 Stripe never tells us a customer walked away, so a new attempt, not an event, ends the older one; if the
