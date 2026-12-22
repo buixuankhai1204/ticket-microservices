@@ -179,7 +179,7 @@ impl Booking {
         }
     }
 
-    pub fn checkout(&mut self, now: DateTime<Utc>) -> Result<i64, BookingError> {
+    pub fn checkout(&mut self, now: DateTime<Utc>) -> Result<Option<i64>, BookingError> {
         if self.status != BookingStatus::Held {
             return Err(BookingError::NotHeld);
         }
@@ -187,7 +187,7 @@ impl Booking {
             return Err(BookingError::HoldExpired);
         }
         if self.payment_requested_at.is_some() {
-            return Err(BookingError::CheckoutStarted);
+            return Ok(None);
         }
         if self.discount_pending() {
             return Err(BookingError::DiscountPending);
@@ -198,7 +198,7 @@ impl Booking {
         };
         self.payment_requested_at = Some(now);
         self.updated_at = now;
-        Ok(total)
+        Ok(Some(total))
     }
 
     pub fn payment_required(&self, payments_enabled: bool) -> bool {
@@ -506,18 +506,25 @@ mod tests {
     fn checkout_returns_the_payable_total_once_and_refuses_every_other_state() {
         let now = Utc::now();
         let mut booking = priced_hold(now, Some(1_000));
-        assert_eq!(booking.checkout(now).unwrap(), 1_000);
+        assert_eq!(booking.checkout(now).unwrap(), Some(1_000));
         assert_eq!(booking.payment_requested_at, Some(now));
-        assert!(matches!(
-            booking.checkout(now),
-            Err(BookingError::CheckoutStarted)
-        ));
+        assert_eq!(booking.checkout(now).unwrap(), None);
         assert!(matches!(
             booking.request_discount(Discount::request(5).unwrap(), now),
             Err(BookingError::CheckoutStarted)
         ));
+        assert_eq!(booking.withdraw_discount().unwrap(), None);
+        let mut with_answer = priced_hold(now, Some(1_000));
+        with_answer.payment_requested_at = Some(now);
+        let mut rejected = Discount::request(5).unwrap();
+        rejected.status = crate::domain::DiscountStatus::Rejected;
+        with_answer.discount = Some(rejected);
+        assert_eq!(with_answer.withdraw_discount().unwrap(), None);
+        let mut applied = Discount::request(5).unwrap();
+        applied.status = crate::domain::DiscountStatus::Applied;
+        with_answer.discount = Some(applied);
         assert!(matches!(
-            booking.withdraw_discount(),
+            with_answer.withdraw_discount(),
             Err(BookingError::CheckoutStarted)
         ));
 

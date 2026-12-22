@@ -2179,10 +2179,7 @@ async fn checkout_publishes_the_frozen_amount_once_and_closes_the_discount_door(
     assert_eq!(status, 202);
     assert_eq!(body["payment_required"], true);
     assert_eq!(body["status"], "held");
-    assert_eq!(
-        repeated,
-        (409, json!({ "error": "checkout already started" }))
-    );
+    assert_eq!(repeated.0, 202);
     let requested: Vec<_> = after
         .iter()
         .filter(|event| event.event_type == "BookingPaymentRequested")
@@ -2194,7 +2191,7 @@ async fn checkout_publishes_the_frozen_amount_once_and_closes_the_discount_door(
     assert_eq!(requested[0].payload["currency"], "VND");
     assert!(requested[0].payload["hold_expires_at"].is_string());
     assert_eq!(discount.0, 409);
-    assert_eq!(withdraw.0, 409);
+    assert_eq!(withdraw.0, 200);
     assert_eq!(read["payment_required"], true);
     assert_eq!(free_read["payment_required"], false);
     let marked: Option<chrono::DateTime<chrono::Utc>> =
@@ -2208,7 +2205,8 @@ async fn checkout_publishes_the_frozen_amount_once_and_closes_the_discount_door(
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires Docker (or TEST_DATABASE_URL)"]
-async fn checkout_of_a_cancelled_events_booking_is_refused_and_two_at_once_publish_once() {
+async fn checkout_of_a_cancelled_events_booking_is_refused_and_two_at_once_both_answer_202_and_publish_once(
+) {
     let svc = service().await;
     let token = token_for(Uuid::new_v4());
     let booking = svc.hold_priced(&token, 1_000).await;
@@ -2238,6 +2236,6 @@ async fn checkout_of_a_cancelled_events_booking_is_refused_and_two_at_once_publi
         .count();
 
     assert_eq!(refused, (409, json!({ "error": "event cancelled" })));
-    assert_eq!(statuses, [202, 409]);
+    assert_eq!(statuses, [202, 202]);
     assert_eq!(requested, 1);
 }

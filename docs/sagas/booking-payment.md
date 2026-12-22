@@ -291,9 +291,9 @@ sequenceDiagram
 |---|---|---|---|
 | Checkout on a booking that is not held, expired, has a pending discount, has no amount above zero, or whose event is closed | `Booking::checkout` and the closed-event check, under the booking row lock | 409, no state change, no event | D1.1 to D1.3 |
 | Checkout on another user's booking | owner lookup | 404 | D1.1 |
-| Checkout repeated | `payment_requested_at` already set | 409 `checkout already started`, no second event | D1.1 |
-| Two checkouts at once | `SELECT ... FOR UPDATE` on the booking | one 202, one 409, one outbox row | D1.2 |
-| Discount requested or withdrawn after checkout | `payment_requested_at` set | 409 | D9.3 to D9.4 |
+| Checkout repeated | `payment_requested_at` already set | 202 with the booking, no second event and no write | D1.1 |
+| Two checkouts at once | `SELECT ... FOR UPDATE` on the booking | both answer 202, one outbox row | D1.2 |
+| Discount requested after checkout, or a live discount withdrawn | `payment_requested_at` set | 409 | D9.3 to D9.4 |
 | Invalid signature, unknown payment, amount mismatch | webhook parse | 400, no state change | D4.2 |
 | Duplicate provider delivery | `processed_events` | no change, the provider's replay reply | D4.3 to D4.4 |
 | Card declined or session expired | provider outcome | attempt `failed`, web offers a retry while the hold lasts | D4.5 to D4.14 |

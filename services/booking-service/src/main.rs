@@ -29,6 +29,20 @@ fn env_parse<T: std::str::FromStr>(key: &str, default: T) -> T {
         .unwrap_or(default)
 }
 
+fn flag_from_env(key: &str) -> bool {
+    match env::var(key) {
+        Err(_) => false,
+        Ok(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "false" | "0" => false,
+            "true" | "1" => true,
+            other => {
+                eprintln!("{key} must be true, false, 1 or 0, got {other:?}");
+                std::process::exit(1);
+            }
+        },
+    }
+}
+
 fn admin_user_ids_from_env(key: &str) -> HashSet<Uuid> {
     env::var(key)
         .unwrap_or_default()
@@ -60,6 +74,9 @@ async fn main() {
         tracing::warn!("BOOKING_ADMIN_USER_IDS is empty, nobody can use the admin booking routes");
     }
 
+    let payments_enabled = flag_from_env("PAYMENTS_ENABLED");
+    tracing::info!(payments_enabled, "payments flag");
+
     let config = AppConfig {
         jwt_public_key: public_key_from_env("JWT_PUBLIC_KEY_FILE"),
         jwt_issuer: env::var("JWT_ISSUER").unwrap_or_else(|_| "user-service".to_string()),
@@ -76,7 +93,7 @@ async fn main() {
         reaper_interval_secs: env_parse("BOOKING_REAPER_INTERVAL", 30),
         hold_timeout_secs: env_parse("BOOKING_HOLD_TIMEOUT", 600),
         admin_user_ids,
-        payments_enabled: env_parse("PAYMENTS_ENABLED", false),
+        payments_enabled,
         payment_currency: env::var("PAYMENT_CURRENCY").unwrap_or_else(|_| "VND".to_string()),
     };
     let reaper_interval_secs = config.reaper_interval_secs;

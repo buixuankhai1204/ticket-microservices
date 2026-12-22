@@ -140,14 +140,11 @@
    }
   },
   {
-   "name": "checkout again is refused",
+   "name": "checkout again answers 202 and publishes nothing more",
    "method": "POST",
    "path": "/api/v1/bookings/{{booking}}/checkout",
    "as": "owner",
-   "expect": 409,
-   "match": {
-    "error": "checkout already started"
-   }
+   "expect": 202
   },
   {
    "name": "a discount after checkout is refused",

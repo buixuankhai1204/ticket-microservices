@@ -44,7 +44,10 @@ impl CheckoutBookingUseCase {
             return Err(BookingError::EventCancelled);
         }
 
-        let amount_minor = booking.checkout(now)?;
+        let Some(amount_minor) = booking.checkout(now)? else {
+            tx.commit().await?;
+            return Ok(booking);
+        };
         let Some(hold_expires_at) = booking.hold_expires_at else {
             return Err(BookingError::HoldExpired);
         };
@@ -163,6 +166,26 @@ mod tests {
                 "is_event_closed",
                 "update_payment_requested",
                 "write_outbox BookingPaymentRequested",
+                "commit"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_repeated_checkout_commits_without_writing_or_publishing_again() {
+        let mut stored = priced_hold(TimeDelta::minutes(1));
+        stored.payment_requested_at = Some(Utc::now());
+
+        let (outcome, journal) = checkout_on(stored, false).await;
+
+        assert!(outcome.is_ok());
+        assert_eq!(
+            journal.steps(),
+            [
+                "begin",
+                "find_for_update_by_user",
+                "lock_event_closures_shared",
+                "is_event_closed",
                 "commit"
             ]
         );
