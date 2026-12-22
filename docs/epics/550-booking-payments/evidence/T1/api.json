@@ -1,5 +1,31 @@
 [
   {
+    "name": "service is alive",
+    "method": "GET",
+    "route": "/healthz",
+    "path": "/healthz",
+    "as": "anonymous",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": null
+  },
+  {
+    "name": "service is ready",
+    "method": "GET",
+    "route": "/readyz",
+    "path": "/readyz",
+    "as": "anonymous",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": null
+  },
+  {
     "name": "payments need a token",
     "method": "GET",
     "route": "/api/v1/payments",

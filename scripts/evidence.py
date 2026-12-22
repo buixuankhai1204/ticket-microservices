@@ -151,8 +151,14 @@ def cmd_run(args):
         results.append(result)
         if not result["passed"]:
             break
-    (out / "api.json").write_text(json.dumps(results, indent=2) + "\n")
-    (out / "api.md").write_text(report(scenario["title"], results))
+    document = report(scenario["title"], results)
+    if args.append and (out / "api.json").exists():
+        document = (out / "api.md").read_text() + "\n" + document
+        results_all = json.loads((out / "api.json").read_text()) + results
+    else:
+        results_all = results
+    (out / "api.json").write_text(json.dumps(results_all, indent=2) + "\n")
+    (out / "api.md").write_text(document)
     passed = sum(r["passed"] for r in results)
     print(f"{passed}/{len(scenario['steps'])} steps passed, written to {out}/api.md")
     if passed != len(scenario["steps"]):
@@ -252,6 +258,7 @@ def main():
     run = commands.add_parser("run")
     run.add_argument("scenario")
     run.add_argument("--out")
+    run.add_argument("--append", action="store_true")
     run.set_defaults(func=cmd_run)
     for name, func in (("check", cmd_check), ("table", cmd_table)):
         sub = commands.add_parser(name)
