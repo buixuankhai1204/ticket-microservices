@@ -2,6 +2,7 @@ package config
 
 import (
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -43,6 +44,9 @@ type Config struct {
 	PublicURL      string
 	StubSecret     string
 	StubFailCreate bool
+
+	JWTPublicKey *rsa.PublicKey
+	JWTIssuer    string
 }
 
 func Load() (Config, error) {
@@ -59,6 +63,7 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		KafkaConsumerMaxAttempts: 20,
 		Env:                      "development",
 		Currency:                 "VND",
+		JWTIssuer:                "user-service",
 	}
 
 	if v := getenv("PORT"); v != "" {
@@ -138,6 +143,15 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		cfg.StubSecret = randomSecret()
 	}
 	cfg.StubFailCreate = strings.EqualFold(strings.TrimSpace(getenv("PAYMENT_STUB_FAIL_CREATE")), "true")
+
+	key, err := loadRSAPublicKey(getenv("JWT_PUBLIC_KEY_FILE"))
+	if err != nil {
+		return Config{}, fmt.Errorf("JWT_PUBLIC_KEY_FILE: %w", err)
+	}
+	cfg.JWTPublicKey = key
+	if v := getenv("JWT_ISSUER"); v != "" {
+		cfg.JWTIssuer = v
+	}
 
 	if err := cfg.validateProviderMode(); err != nil {
 		return Config{}, err

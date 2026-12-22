@@ -1,0 +1,303 @@
+{
+ "title": "T8: create and read payments",
+ "steps": [
+  {
+   "name": "register owner",
+   "method": "POST",
+   "path": "/api/v1/auth/register",
+   "body": {
+    "email": "e2e-own-{{uid}}@example.com",
+    "password": "{{uid}}{{uid}}"
+   },
+   "expect": 201
+  },
+  {
+   "name": "log in owner",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "body": {
+    "email": "e2e-own-{{uid}}@example.com",
+    "password": "{{uid}}{{uid}}"
+   },
+   "expect": 200,
+   "save": {
+    "owner": "token"
+   }
+  },
+  {
+   "name": "register another user",
+   "method": "POST",
+   "path": "/api/v1/auth/register",
+   "body": {
+    "email": "e2e-oth-{{uid}}@example.com",
+    "password": "{{uid}}{{uid}}"
+   },
+   "expect": 201
+  },
+  {
+   "name": "log in another user",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "body": {
+    "email": "e2e-oth-{{uid}}@example.com",
+    "password": "{{uid}}{{uid}}"
+   },
+   "expect": 200,
+   "save": {
+    "other": "token"
+   }
+  },
+  {
+   "name": "admin publishes an event",
+   "method": "POST",
+   "path": "/api/v1/events",
+   "as": "admin",
+   "expect": 201,
+   "save": {
+    "event": "event.id"
+   },
+   "body": {
+    "name": "T8 payments {{uid}}",
+    "description": "payment evidence",
+    "venue": "Test Arena",
+    "starts_at": "2031-01-01T19:00:00Z",
+    "ends_at": "2031-01-01T22:00:00Z",
+    "layout": {
+     "sections": [
+      {
+       "name": "A",
+       "rows": 1,
+       "seats_per_row": 4,
+       "price_minor": 5000
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "list seats",
+   "method": "GET",
+   "path": "/api/v1/events/{{event}}/seats?limit=10",
+   "expect": 200,
+   "save": {
+    "seat1": "data.0.id",
+    "seat2": "data.1.id",
+    "seat3": "data.2.id",
+    "seat4": "data.3.id"
+   }
+  },
+  {
+   "name": "owner books a seat for A",
+   "method": "POST",
+   "path": "/api/v1/bookings",
+   "as": "owner",
+   "expect": 202,
+   "save": {
+    "bookingA": "id"
+   },
+   "body": {
+    "event_id": "{{event}}",
+    "seat_ids": [
+     "{{seat1}}"
+    ]
+   }
+  },
+  {
+   "name": "booking A is held",
+   "method": "GET",
+   "path": "/api/v1/bookings/{{bookingA}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "status": "held"
+   },
+   "within": 90
+  },
+  {
+   "name": "owner starts checkout for A",
+   "method": "POST",
+   "path": "/api/v1/bookings/{{bookingA}}/checkout",
+   "as": "owner",
+   "expect": 202
+  },
+  {
+   "name": "payable attempt appears for A",
+   "method": "GET",
+   "path": "/api/v1/payments?booking_id={{bookingA}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "data.0.status": "payable"
+   },
+   "within": 60
+  },
+  {
+   "name": "another user's booking is not found",
+   "method": "POST",
+   "path": "/api/v1/payments",
+   "as": "other",
+   "expect": 404,
+   "body": {
+    "booking_id": "{{bookingA}}",
+    "method": "vnpay"
+   }
+  },
+  {
+   "name": "unknown method is refused",
+   "method": "POST",
+   "path": "/api/v1/payments",
+   "as": "owner",
+   "expect": 400,
+   "body": {
+    "booking_id": "{{bookingA}}",
+    "method": "paypal"
+   }
+  },
+  {
+   "name": "owner pays by vnpay",
+   "method": "POST",
+   "path": "/api/v1/payments",
+   "as": "owner",
+   "expect": 201,
+   "body": {
+    "booking_id": "{{bookingA}}",
+    "method": "vnpay"
+   },
+   "save": {
+    "payment": "id"
+   },
+   "match": {
+    "status": "pending",
+    "method": "vnpay",
+    "attempt": 1
+   }
+  },
+  {
+   "name": "owner reads the payment",
+   "method": "GET",
+   "path": "/api/v1/payments/{{payment}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "status": "pending"
+   }
+  },
+  {
+   "name": "another user cannot read the payment",
+   "method": "GET",
+   "path": "/api/v1/payments/{{payment}}",
+   "as": "other",
+   "expect": 404
+  },
+  {
+   "name": "owner lists the booking's payments",
+   "method": "GET",
+   "path": "/api/v1/payments?booking_id={{bookingA}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "pagination.total": 1
+   }
+  },
+  {
+   "name": "owner retries by card and supersedes the first attempt",
+   "method": "POST",
+   "path": "/api/v1/payments",
+   "as": "owner",
+   "expect": 201,
+   "body": {
+    "booking_id": "{{bookingA}}",
+    "method": "card"
+   },
+   "match": {
+    "attempt": 2,
+    "method": "card"
+   }
+  },
+  {
+   "name": "the superseded attempt is cancelled",
+   "method": "GET",
+   "path": "/api/v1/payments/{{payment}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "status": "cancelled",
+    "failure_reason": "superseded"
+   }
+  },
+  {
+   "name": "owner books a seat for B",
+   "method": "POST",
+   "path": "/api/v1/bookings",
+   "as": "owner",
+   "expect": 202,
+   "save": {
+    "bookingB": "id"
+   },
+   "body": {
+    "event_id": "{{event}}",
+    "seat_ids": [
+     "{{seat2}}"
+    ]
+   }
+  },
+  {
+   "name": "booking B is held",
+   "method": "GET",
+   "path": "/api/v1/bookings/{{bookingB}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "status": "held"
+   },
+   "within": 90
+  },
+  {
+   "name": "owner starts checkout for B",
+   "method": "POST",
+   "path": "/api/v1/bookings/{{bookingB}}/checkout",
+   "as": "owner",
+   "expect": 202
+  },
+  {
+   "name": "payable attempt appears for B",
+   "method": "GET",
+   "path": "/api/v1/payments?booking_id={{bookingB}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "data.0.status": "payable"
+   },
+   "within": 60
+  },
+  {
+   "name": "owner cancels booking B",
+   "method": "POST",
+   "path": "/api/v1/bookings/{{bookingB}}/cancel",
+   "as": "owner",
+   "expect": 200
+  },
+  {
+   "name": "the payable attempt of B is cancelled",
+   "method": "GET",
+   "path": "/api/v1/payments?booking_id={{bookingB}}",
+   "as": "owner",
+   "expect": 200,
+   "match": {
+    "data.0.status": "cancelled"
+   },
+   "within": 60
+  },
+  {
+   "name": "a cancelled booking is refused",
+   "method": "POST",
+   "path": "/api/v1/payments",
+   "as": "owner",
+   "expect": 409,
+   "body": {
+    "booking_id": "{{bookingB}}",
+    "method": "vnpay"
+   }
+  }
+ ]
+}

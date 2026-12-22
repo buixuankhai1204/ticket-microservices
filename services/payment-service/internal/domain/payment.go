@@ -28,22 +28,29 @@ const (
 	RefundFailed    RefundStatus = "failed"
 )
 
-const FailureBookingCancelled = "booking_cancelled"
+const (
+	FailureBookingCancelled    = "booking_cancelled"
+	FailureProviderUnavailable = "provider_unavailable"
+	FailureSuperseded          = "superseded"
+)
 
 type Payment struct {
-	ID              uuid.UUID
-	BookingID       uuid.UUID
-	UserID          uuid.UUID
-	TicketedEventID uuid.UUID
-	AmountMinor     int64
-	Currency        string
-	Status          PaymentStatus
-	Attempt         int
-	FailureReason   string
-	HoldExpiresAt   *time.Time
-	RefundStatus    RefundStatus
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	ID               uuid.UUID
+	BookingID        uuid.UUID
+	UserID           uuid.UUID
+	TicketedEventID  uuid.UUID
+	AmountMinor      int64
+	Currency         string
+	Status           PaymentStatus
+	Attempt          int
+	FailureReason    string
+	HoldExpiresAt    *time.Time
+	Method           Method
+	ProviderRef      string
+	SessionExpiresAt *time.Time
+	RefundStatus     RefundStatus
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 func NewPayable(ev BookingPaymentRequested, now time.Time) (*Payment, error) {
@@ -85,4 +92,77 @@ func NewTombstone(ev BookingCancelled, currency string, now time.Time) (*Payment
 		CreatedAt:       now,
 		UpdatedAt:       now,
 	}, nil
+}
+
+func ParseMethod(raw string) (Method, error) {
+	switch Method(raw) {
+	case MethodVNPay, MethodCard:
+		return Method(raw), nil
+	}
+	return "", ErrInvalidMethod
+}
+
+type CheckoutPlan struct {
+	Start     *Payment
+	Supersede *Payment
+	Insert    *Payment
+}
+
+func PlanCheckout(attempts []Payment, userID uuid.UUID, method Method, now time.Time) (CheckoutPlan, error) {
+	if len(attempts) == 0 {
+		return CheckoutPlan{}, ErrNotFound
+	}
+	latest := attempts[0]
+	for _, a := range attempts {
+		if a.UserID != userID {
+			return CheckoutPlan{}, ErrNotFound
+		}
+		if a.Attempt > latest.Attempt {
+			latest = a
+		}
+	}
+	var pending *Payment
+	for i := range attempts {
+		a := attempts[i]
+		if a.Status == StatusSucceeded {
+			return CheckoutPlan{}, ErrAlreadyPaid
+		}
+		if a.Status == StatusCancelled && a.FailureReason == FailureBookingCancelled {
+			return CheckoutPlan{}, ErrBookingCancelled
+		}
+		if a.Status == StatusPending {
+			pending = &attempts[i]
+		}
+	}
+	if latest.HoldExpiresAt == nil || !now.Before(*latest.HoldExpiresAt) {
+		return CheckoutPlan{}, ErrHoldExpired
+	}
+	hold := *latest.HoldExpiresAt
+
+	if latest.Status == StatusPayable {
+		started := latest
+		started.Status = StatusPending
+		started.Method = method
+		started.SessionExpiresAt = &hold
+		started.UpdatedAt = now
+		return CheckoutPlan{Start: &started}, nil
+	}
+
+	next := Payment{
+		ID:               uuid.New(),
+		BookingID:        latest.BookingID,
+		UserID:           latest.UserID,
+		TicketedEventID:  latest.TicketedEventID,
+		AmountMinor:      latest.AmountMinor,
+		Currency:         latest.Currency,
+		Status:           StatusPending,
+		Attempt:          latest.Attempt + 1,
+		HoldExpiresAt:    &hold,
+		Method:           method,
+		SessionExpiresAt: &hold,
+		RefundStatus:     RefundNone,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+	return CheckoutPlan{Supersede: pending, Insert: &next}, nil
 }

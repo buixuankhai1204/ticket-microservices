@@ -22,4 +22,18 @@ type Repository interface {
 	CancelOpenAttempts(ctx context.Context, tx pgx.Tx, bookingID uuid.UUID, now time.Time) (cancelled int64, err error)
 
 	MarkSucceededForRefund(ctx context.Context, tx pgx.Tx, bookingID uuid.UUID, now time.Time) (marked int64, err error)
+
+	ListAttemptsForBooking(ctx context.Context, tx pgx.Tx, bookingID uuid.UUID) ([]domain.Payment, error)
+
+	StartAttempt(ctx context.Context, tx pgx.Tx, p domain.Payment) error
+
+	CancelAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) error
+
+	SetProviderRef(ctx context.Context, tx pgx.Tx, id uuid.UUID, providerRef string, now time.Time) error
+
+	MarkAttemptFailed(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) error
+
+	GetPayment(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Payment, error)
+
+	ListPayments(ctx context.Context, tx pgx.Tx, userID uuid.UUID, bookingID *uuid.UUID, p domain.Pagination) ([]domain.Payment, int, error)
 }
