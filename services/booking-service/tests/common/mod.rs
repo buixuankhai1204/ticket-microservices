@@ -392,6 +392,20 @@ impl Record {
     }
 }
 
+fn fetch_watermarks_with_retry(consumer: &BaseConsumer, topic: &str) -> (i64, i64) {
+    let mut last = None;
+    for _ in 0..5 {
+        match consumer.fetch_watermarks(topic, 0, Duration::from_secs(10)) {
+            Ok(watermarks) => return watermarks,
+            Err(error) => {
+                last = Some(error);
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        }
+    }
+    panic!("watermarks: {:?}", last.unwrap());
+}
+
 pub async fn read_all(brokers: &str, topic: &str) -> Vec<Record> {
     let brokers = brokers.to_string();
     let topic = topic.to_string();
@@ -401,9 +415,7 @@ pub async fn read_all(brokers: &str, topic: &str) -> Vec<Record> {
             .set("enable.auto.commit", "false")
             .create()
             .unwrap();
-        let (_, high) = consumer
-            .fetch_watermarks(&topic, 0, Duration::from_secs(10))
-            .expect("watermarks");
+        let (_, high) = fetch_watermarks_with_retry(&consumer, &topic);
         let mut assignment = TopicPartitionList::new();
         assignment
             .add_partition_offset(&topic, 0, Offset::Beginning)
