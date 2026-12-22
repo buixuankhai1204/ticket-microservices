@@ -317,10 +317,10 @@ topics `payment.events` and `payment.events.dlq`, `OUTBOX_DATABASES`, `PAYMENTS_
 | POST | `/api/v1/payments` | JWT, owner of the booking | `payment-routes`, 60/min | `{booking_id, method}` | 201 `{id, status, redirect_url}`, 400, 404, 409, 502 |
 | GET | `/api/v1/payments/{id}` | JWT, owner | `payment-routes`, 60/min | none | 200, 404 |
 | GET | `/api/v1/payments` | JWT, owner | `payment-routes`, 60/min | `booking_id`, `limit`, `offset` | 200 paginated envelope |
-| POST | `/api/v1/payment-webhooks/stripe` | provider signature | `payment-webhook-routes`, 300/min | provider JSON | 200, 400 |
-| GET | `/api/v1/payment-webhooks/vnpay` | provider signature | `payment-webhook-routes`, 300/min | query | 200 `{RspCode, Message}` |
+| POST | `/api/v1/payment-webhooks/stripe` | provider signature | `payment-webhook-routes`, 300/min | provider JSON | 200, 400, 503, 500 |
+| GET | `/api/v1/payment-webhooks/vnpay` | provider signature | `payment-webhook-routes`, 300/min | query | 200 `{RspCode, Message}` (RspCode 00, 02, 97, 01, 04, 99), 503, 500 |
 | GET | `/api/v1/payment-webhooks/stub/{id}` | stub mode only | `payment-webhook-routes` | none | 200 page, 404 outside stub mode |
-| POST | `/api/v1/payment-webhooks/stub` | stub signature | `payment-webhook-routes` | `{payment_id, outcome, signature}` | 303, 400 |
+| POST | `/api/v1/payment-webhooks/stub` | stub signature | `payment-webhook-routes` | `{payment_id, outcome, signature}` | 303, 400, 404 outside stub mode, 503, 500 |
 
 ## Events
 
@@ -360,7 +360,9 @@ survives it. No contract phase.
 
 | Failure | Detected by | Response | Diagram |
 |---|---|---|---|
-| Invalid signature, unknown payment, amount mismatch | webhook parse | 400, no state change, warn log without the payload | D4.2 |
+| Invalid signature, unknown payment, amount mismatch | webhook parse | Stripe and stub: 400. VNPay: HTTP 200 with RspCode 97, 01 or 04 (99 for a malformed request). No state change, no payload in the log | D4.2 |
+| Provider not configured | empty secret | 503, no state change | D4.2 |
+| Transient internal failure while settling | repository error | fixed-message 500, nothing committed, the provider redelivers | D4.2 |
 | Duplicate provider delivery | `processed_events` | no change, the provider's replay reply | D4.3–D4.4 |
 | Card declined or session expired | provider outcome | attempt `failed`, web offers a retry while the hold lasts | D4.5–D4.14 |
 | Customer walks away (Stripe) | new attempt | older attempt cancelled, session expired, late success refunded | D4.11–D4.14, D4.7–D4.8 |
