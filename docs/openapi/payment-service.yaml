@@ -10,8 +10,8 @@ info:
     `/api/v1/payment-webhooks` routes use the `payment-webhook-routes` Kong
     route: no JWT, 300 requests/minute per client IP. Implemented in Go under
     `services/payment-service`. With `PAYMENT_PROVIDER_MODE=stub` (the compose
-    default, refused when `PAYMENT_ENV=production`) the stub provider serves
-    both payment methods.
+    default, started only when `PAYMENT_ENV` is `development` or `test`) the stub
+    provider serves both payment methods.
   version: "1.0.0"
 servers:
   - url: http://localhost:8000

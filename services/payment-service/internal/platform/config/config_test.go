@@ -70,8 +70,47 @@ func TestStubProviderModeIsRefusedInProduction(t *testing.T) {
 	}
 }
 
+func TestStubProviderModeNeedsAStatedDevelopmentOrTestEnvironment(t *testing.T) {
+	environments := []struct {
+		name    string
+		env     string
+		refused bool
+	}{
+		{"unset", "", true},
+		{"blank", "   ", true},
+		{"production", "production", true},
+		{"another name", "staging", true},
+		{"short form", "dev", true},
+		{"development", "development", false},
+		{"test", "test", false},
+		{"capitalised and padded", " Test ", false},
+	}
+	for _, tc := range environments {
+		modes := []string{ProviderModeStub}
+		if tc.env != "production" {
+			modes = append(modes, "")
+		}
+		for _, mode := range modes {
+			_, err := LoadFrom(env(map[string]string{"PAYMENT_ENV": tc.env, "PAYMENT_PROVIDER_MODE": mode}))
+			switch {
+			case !tc.refused && err != nil:
+				t.Errorf("%s, mode %q: unexpected error %v", tc.name, mode, err)
+			case tc.refused && (err == nil || !strings.Contains(err.Error(), "PAYMENT_PROVIDER_MODE=stub")):
+				t.Errorf("%s, mode %q: error %v, want stub mode refused", tc.name, mode, err)
+			}
+		}
+	}
+}
+
+func TestLiveProviderModeStartsWithoutAStatedEnvironment(t *testing.T) {
+	if _, err := LoadFrom(env(map[string]string{"PAYMENT_PROVIDER_MODE": "live"})); err != nil {
+		t.Fatalf("unexpected error %v", err)
+	}
+}
+
 func TestProviderSecretsComeFromTheEnvironment(t *testing.T) {
 	cfg, err := LoadFrom(env(map[string]string{
+		"PAYMENT_ENV":           "development",
 		"STRIPE_SECRET_KEY":     "sk_test_1",
 		"STRIPE_WEBHOOK_SECRET": "whsec_1",
 		"VNPAY_TMN_CODE":        "TMN1",
@@ -86,7 +125,7 @@ func TestProviderSecretsComeFromTheEnvironment(t *testing.T) {
 }
 
 func TestProviderModeDefaultsToStubOutsideProductionAndLiveInIt(t *testing.T) {
-	dev, err := LoadFrom(env(nil))
+	dev, err := LoadFrom(env(map[string]string{"PAYMENT_ENV": "development"}))
 	if err != nil || dev.ProviderMode != ProviderModeStub {
 		t.Errorf("development: mode %q err %v, want stub", dev.ProviderMode, err)
 	}

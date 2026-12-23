@@ -14,6 +14,8 @@ import (
 const (
 	ProviderModeStub = "stub"
 	ProviderModeLive = "live"
+	EnvDevelopment   = "development"
+	EnvTest          = "test"
 	EnvProduction    = "production"
 )
 
@@ -73,7 +75,6 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		KafkaBookingEventsTopic:  "booking.events",
 		KafkaPaymentEventsTopic:  "payment.events",
 		KafkaConsumerMaxAttempts: 20,
-		Env:                      "development",
 		Currency:                 "VND",
 		JWTIssuer:                "user-service",
 		RefundInterval:           15 * time.Second,
@@ -130,9 +131,7 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		cfg.KafkaConsumerMaxAttempts = n
 	}
 
-	if v := strings.TrimSpace(getenv("PAYMENT_ENV")); v != "" {
-		cfg.Env = v
-	}
+	cfg.Env = strings.TrimSpace(getenv("PAYMENT_ENV"))
 	cfg.ProviderMode = strings.TrimSpace(getenv("PAYMENT_PROVIDER_MODE"))
 	if cfg.ProviderMode == "" {
 		cfg.ProviderMode = ProviderModeStub
@@ -220,6 +219,9 @@ func (c Config) validateProviderMode() error {
 		if c.isProduction() {
 			return fmt.Errorf("PAYMENT_PROVIDER_MODE=stub is refused when PAYMENT_ENV=production")
 		}
+		if !c.allowsStub() {
+			return fmt.Errorf("PAYMENT_PROVIDER_MODE=stub needs PAYMENT_ENV=development or test, got %q", c.Env)
+		}
 	case ProviderModeLive:
 		return c.validateLiveSecrets()
 	default:
@@ -239,7 +241,11 @@ func (c Config) validateLiveSecrets() error {
 }
 
 func (c Config) isProduction() bool {
-	return strings.EqualFold(strings.TrimSpace(c.Env), EnvProduction)
+	return strings.EqualFold(c.Env, EnvProduction)
+}
+
+func (c Config) allowsStub() bool {
+	return strings.EqualFold(c.Env, EnvDevelopment) || strings.EqualFold(c.Env, EnvTest)
 }
 
 func randomSecret() string {
