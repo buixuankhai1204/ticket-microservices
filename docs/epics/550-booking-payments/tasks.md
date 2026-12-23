@@ -298,7 +298,7 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
   - [ ] a paid answer settles through the existing late-success path (refund, or `PaymentSucceeded` when no conflict exists); a final unpaid answer stops further queries; unreachable or still pending backs off
   - [ ] D7 in design.md draws this, including the still-pending answer and the 50-try limit
 - **Verify:** `go build ./... && go vet ./...`, `scripts/run-tests.sh unit payment`, `scripts/run-tests.sh integration payment`
-- **Evidence:** `GET /api/v1/payments/{id} 200` for a cancelled attempt the provider reports paid, ending `succeeded` with a refund due
+- **Evidence:** `GET /api/v1/payments/{id} 200` for a cancelled attempt the provider reports paid, ending succeeded with a refund due
 - **Environment:** services: payment, booking
 - **Out of scope:** booking-service.
 
