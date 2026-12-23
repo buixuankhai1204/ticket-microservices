@@ -178,7 +178,7 @@ sequenceDiagram
 
     BS->>K: BookingCancelled (booking.events, key=booking_id)
     K->>PS: BookingCancelled (planned)
-    PS->>PDB: txn: processed_events? → lock the booking's attempts → none: INSERT cancelled attempt 1 with amount 0 as a tombstone, otherwise payable and pending and failed → cancelled with failure_reason booking_cancelled and succeeded → refund_status pending (planned)
+    PS->>PDB: txn: processed_events? → lock the booking's attempts → none: INSERT cancelled attempt 1 with amount 0 as a tombstone, otherwise payable and pending and failed → cancelled with failure_reason booking_cancelled, expired keeps its status and takes failure_reason booking_cancelled, and succeeded → refund_status pending (planned)
     K->>PS: BookingPaymentRequested, delivered after the cancellation (planned)
     PS->>PDB: txn: processed_events? → INSERT attempt 1 ON CONFLICT DO NOTHING, the tombstone wins and no payable row appears (planned)
 ```
