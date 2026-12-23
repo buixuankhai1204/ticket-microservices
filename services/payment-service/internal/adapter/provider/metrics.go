@@ -51,12 +51,15 @@ type instrumented struct {
 	next   domain.PaymentProvider
 }
 
-func instrument(method string, next domain.PaymentProvider) domain.PaymentProvider {
+func preregister(method string) {
 	for operation, outcomes := range possibleOutcomes {
 		for _, outcome := range outcomes {
 			requestsTotal.WithLabelValues(method, operation, outcome)
 		}
 	}
+}
+
+func instrument(method string, next domain.PaymentProvider) domain.PaymentProvider {
 	return instrumented{method: method, next: next}
 }
 

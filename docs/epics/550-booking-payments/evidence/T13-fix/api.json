@@ -10,12 +10,12 @@
     "passed": true,
     "missing": [],
     "request": {
-      "email": "e2e-76f7fb41@example.com",
+      "email": "e2e-37eb7d88@example.com",
       "password": "<redacted>"
     },
     "response": {
-      "id": "926346b8-20d3-46b7-91ec-372bd967e7fd",
-      "email": "e2e-76f7fb41@example.com"
+      "id": "e6c72605-5c53-43b8-a1ea-deb80137442f",
+      "email": "e2e-37eb7d88@example.com"
     }
   },
   {
@@ -29,7 +29,7 @@
     "passed": true,
     "missing": [],
     "request": {
-      "email": "e2e-76f7fb41@example.com",
+      "email": "e2e-37eb7d88@example.com",
       "password": "<redacted>"
     },
     "response": {
@@ -47,7 +47,7 @@
     "passed": true,
     "missing": [],
     "request": {
-      "name": "T13 76f7fb41",
+      "name": "T13 37eb7d88",
       "description": "payment evidence",
       "venue": "Test Arena",
       "starts_at": "2031-01-01T19:00:00Z",
@@ -65,13 +65,13 @@
     },
     "response": {
       "event": {
-        "id": "7977dbac-e7de-48ab-a489-bad10077d2e4",
-        "name": "T13 76f7fb41",
+        "id": "e79aaf5a-0826-4eb5-a998-db75a1156697",
+        "name": "T13 37eb7d88",
         "description": "payment evidence",
         "venue": "Test Arena",
         "starts_at": "2031-01-01T19:00:00Z",
         "ends_at": "2031-01-01T22:00:00Z",
-        "created_at": "2026-12-23T07:21:21.091480378Z",
+        "created_at": "2026-12-23T07:27:50.644621878Z",
         "status": "on_sale",
         "cancel_reason": null
       },
@@ -82,7 +82,7 @@
     "name": "list seats",
     "method": "GET",
     "route": "/api/v1/events/{{event}}/seats?limit=2",
-    "path": "/api/v1/events/7977dbac-e7de-48ab-a489-bad10077d2e4/seats?limit=2",
+    "path": "/api/v1/events/e79aaf5a-0826-4eb5-a998-db75a1156697/seats?limit=2",
     "as": "anonymous",
     "expect": 200,
     "status": 200,
@@ -92,8 +92,8 @@
     "response": {
       "data": [
         {
-          "id": "c679946c-b238-4d37-bd88-b45e3b84cd10",
-          "event_id": "7977dbac-e7de-48ab-a489-bad10077d2e4",
+          "id": "7604f121-e739-42fe-8bbe-54edfcdaa9f3",
+          "event_id": "e79aaf5a-0826-4eb5-a998-db75a1156697",
           "section": "A",
           "row": "1",
           "number": "1",
@@ -101,8 +101,8 @@
           "price_minor": 5000
         },
         {
-          "id": "059e3b52-96a0-4b98-954a-d24d92146ac4",
-          "event_id": "7977dbac-e7de-48ab-a489-bad10077d2e4",
+          "id": "ee8172ba-e3ab-48d1-bb34-3ee884bdfd8d",
+          "event_id": "e79aaf5a-0826-4eb5-a998-db75a1156697",
           "section": "A",
           "row": "1",
           "number": "2",
@@ -129,17 +129,17 @@
     "passed": true,
     "missing": [],
     "request": {
-      "event_id": "7977dbac-e7de-48ab-a489-bad10077d2e4",
+      "event_id": "e79aaf5a-0826-4eb5-a998-db75a1156697",
       "seat_ids": [
-        "c679946c-b238-4d37-bd88-b45e3b84cd10"
+        "7604f121-e739-42fe-8bbe-54edfcdaa9f3"
       ]
     },
     "response": {
-      "id": "ddade43a-837f-46e5-857c-2e5187eb0434",
-      "user_id": "926346b8-20d3-46b7-91ec-372bd967e7fd",
-      "event_id": "7977dbac-e7de-48ab-a489-bad10077d2e4",
+      "id": "89609029-3a22-4721-9bcd-8de1350cc174",
+      "user_id": "e6c72605-5c53-43b8-a1ea-deb80137442f",
+      "event_id": "e79aaf5a-0826-4eb5-a998-db75a1156697",
       "seat_ids": [
-        "c679946c-b238-4d37-bd88-b45e3b84cd10"
+        "7604f121-e739-42fe-8bbe-54edfcdaa9f3"
       ],
       "status": "pending",
       "failure_reason": null,
@@ -149,15 +149,15 @@
       "total_minor": null,
       "payment_required": false,
       "discount": null,
-      "created_at": "2026-12-23T07:21:21.107387003Z",
-      "updated_at": "2026-12-23T07:21:21.107387003Z"
+      "created_at": "2026-12-23T07:27:50.683054378Z",
+      "updated_at": "2026-12-23T07:27:50.683054378Z"
     }
   },
   {
     "name": "booking is held",
     "method": "GET",
     "route": "/api/v1/bookings/{{booking}}",
-    "path": "/api/v1/bookings/ddade43a-837f-46e5-857c-2e5187eb0434",
+    "path": "/api/v1/bookings/89609029-3a22-4721-9bcd-8de1350cc174",
     "as": "user",
     "expect": 200,
     "status": 200,
@@ -165,29 +165,29 @@
     "missing": [],
     "request": null,
     "response": {
-      "id": "ddade43a-837f-46e5-857c-2e5187eb0434",
-      "user_id": "926346b8-20d3-46b7-91ec-372bd967e7fd",
-      "event_id": "7977dbac-e7de-48ab-a489-bad10077d2e4",
+      "id": "89609029-3a22-4721-9bcd-8de1350cc174",
+      "user_id": "e6c72605-5c53-43b8-a1ea-deb80137442f",
+      "event_id": "e79aaf5a-0826-4eb5-a998-db75a1156697",
       "seat_ids": [
-        "c679946c-b238-4d37-bd88-b45e3b84cd10"
+        "7604f121-e739-42fe-8bbe-54edfcdaa9f3"
       ],
       "status": "held",
       "failure_reason": null,
-      "hold_expires_at": "2026-12-23T07:31:22.060191Z",
-      "hold_seconds_remaining": 598,
+      "hold_expires_at": "2026-12-23T07:37:52.097309Z",
+      "hold_seconds_remaining": 599,
       "subtotal_minor": 5000,
       "total_minor": 5000,
       "payment_required": true,
       "discount": null,
-      "created_at": "2026-12-23T07:21:21.107387Z",
-      "updated_at": "2026-12-23T07:21:22.060191Z"
+      "created_at": "2026-12-23T07:27:50.683054Z",
+      "updated_at": "2026-12-23T07:27:52.097309Z"
     }
   },
   {
     "name": "check out",
     "method": "POST",
     "route": "/api/v1/bookings/{{booking}}/checkout",
-    "path": "/api/v1/bookings/ddade43a-837f-46e5-857c-2e5187eb0434/checkout",
+    "path": "/api/v1/bookings/89609029-3a22-4721-9bcd-8de1350cc174/checkout",
     "as": "user",
     "expect": 202,
     "status": 202,
@@ -195,29 +195,29 @@
     "missing": [],
     "request": null,
     "response": {
-      "id": "ddade43a-837f-46e5-857c-2e5187eb0434",
-      "user_id": "926346b8-20d3-46b7-91ec-372bd967e7fd",
-      "event_id": "7977dbac-e7de-48ab-a489-bad10077d2e4",
+      "id": "89609029-3a22-4721-9bcd-8de1350cc174",
+      "user_id": "e6c72605-5c53-43b8-a1ea-deb80137442f",
+      "event_id": "e79aaf5a-0826-4eb5-a998-db75a1156697",
       "seat_ids": [
-        "c679946c-b238-4d37-bd88-b45e3b84cd10"
+        "7604f121-e739-42fe-8bbe-54edfcdaa9f3"
       ],
       "status": "held",
       "failure_reason": null,
-      "hold_expires_at": "2026-12-23T07:31:22.060191Z",
-      "hold_seconds_remaining": 598,
+      "hold_expires_at": "2026-12-23T07:37:52.097309Z",
+      "hold_seconds_remaining": 599,
       "subtotal_minor": 5000,
       "total_minor": 5000,
       "payment_required": true,
       "discount": null,
-      "created_at": "2026-12-23T07:21:21.107387Z",
-      "updated_at": "2026-12-23T07:21:23.139398879Z"
+      "created_at": "2026-12-23T07:27:50.683054Z",
+      "updated_at": "2026-12-23T07:27:52.718560962Z"
     }
   },
   {
     "name": "payment is payable",
     "method": "GET",
     "route": "/api/v1/payments?booking_id={{booking}}",
-    "path": "/api/v1/payments?booking_id=ddade43a-837f-46e5-857c-2e5187eb0434",
+    "path": "/api/v1/payments?booking_id=89609029-3a22-4721-9bcd-8de1350cc174",
     "as": "user",
     "expect": 200,
     "status": 200,
@@ -227,19 +227,19 @@
     "response": {
       "data": [
         {
-          "id": "19ee7739-39b5-4b94-b306-8fbe5f36867e",
-          "booking_id": "ddade43a-837f-46e5-857c-2e5187eb0434",
-          "ticketed_event_id": "7977dbac-e7de-48ab-a489-bad10077d2e4",
+          "id": "520559e3-616c-4de1-a015-97e4c5079eeb",
+          "booking_id": "89609029-3a22-4721-9bcd-8de1350cc174",
+          "ticketed_event_id": "e79aaf5a-0826-4eb5-a998-db75a1156697",
           "amount_minor": 5000,
           "currency": "VND",
           "status": "payable",
           "attempt": 1,
-          "hold_expires_at": "2026-12-23T07:31:22.060191Z",
+          "hold_expires_at": "2026-12-23T07:37:52.097309Z",
           "refund_status": "none",
           "refund_attempts": 0,
           "reconcile_attempts": 0,
-          "created_at": "2026-12-23T07:21:23.602904Z",
-          "updated_at": "2026-12-23T07:21:23.602904Z"
+          "created_at": "2026-12-23T07:27:53.59069Z",
+          "updated_at": "2026-12-23T07:27:53.59069Z"
         }
       ],
       "pagination": {
@@ -261,40 +261,40 @@
     "passed": true,
     "missing": [],
     "request": {
-      "booking_id": "ddade43a-837f-46e5-857c-2e5187eb0434",
+      "booking_id": "89609029-3a22-4721-9bcd-8de1350cc174",
       "method": "vnpay"
     },
     "response": {
-      "id": "19ee7739-39b5-4b94-b306-8fbe5f36867e",
-      "booking_id": "ddade43a-837f-46e5-857c-2e5187eb0434",
-      "ticketed_event_id": "7977dbac-e7de-48ab-a489-bad10077d2e4",
+      "id": "520559e3-616c-4de1-a015-97e4c5079eeb",
+      "booking_id": "89609029-3a22-4721-9bcd-8de1350cc174",
+      "ticketed_event_id": "e79aaf5a-0826-4eb5-a998-db75a1156697",
       "amount_minor": 5000,
       "currency": "VND",
       "method": "vnpay",
       "status": "pending",
       "attempt": 1,
-      "hold_expires_at": "2026-12-23T07:31:22.060191Z",
-      "session_expires_at": "2026-12-23T07:31:22.060191Z",
+      "hold_expires_at": "2026-12-23T07:37:52.097309Z",
+      "session_expires_at": "2026-12-23T07:37:52.097309Z",
       "refund_status": "none",
       "refund_attempts": 0,
       "reconcile_attempts": 0,
-      "redirect_url": "http://localhost:8000/api/v1/payment-webhooks/stub/19ee7739-39b5-4b94-b306-8fbe5f36867e",
-      "created_at": "2026-12-23T07:21:23.602904Z",
-      "updated_at": "2026-12-23T07:21:25.178447755Z"
+      "redirect_url": "http://localhost:8000/api/v1/payment-webhooks/stub/520559e3-616c-4de1-a015-97e4c5079eeb",
+      "created_at": "2026-12-23T07:27:53.59069Z",
+      "updated_at": "2026-12-23T07:27:54.76480438Z"
     }
   },
   {
     "name": "stub page is served",
     "method": "GET",
     "route": "/api/v1/payment-webhooks/stub/{{payment}}",
-    "path": "/api/v1/payment-webhooks/stub/19ee7739-39b5-4b94-b306-8fbe5f36867e",
+    "path": "/api/v1/payment-webhooks/stub/520559e3-616c-4de1-a015-97e4c5079eeb",
     "as": "anonymous",
     "expect": 200,
     "status": 200,
     "passed": true,
     "missing": [],
     "request": null,
-    "response": "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Stub payment</title></head>\n<body><main><h1>Stub payment page</h1><p>Payment 19ee7739-39b5-4b94-b306-8fbe5f36867e</p>\n<form method=\"post\" action=\"/api/v1/payment-webhooks/stub\"><input type=\"hidden\" name=\"payment_id\" value=\"19ee7739-39b5-4b94-b306-8fbe5f36867e\"><input type=\"hidden\" name=\"outcome\" value=\"succeed\"><input type=\"hidden\" name=\"signature\" value=\"<redacted>\"><button type=\"submit\">succeed</button></form>\n<form method=\"post\" action=\"/api/v1/payment-webhooks/stub\"><input type=\"hidden\" name=\"payment_id\" value=\"19ee7739-39b5-4b94-b306-8fbe5f36867e\"><input type=\"hidden\" name=\"outcome\" value=\"fail\"><input type=\"hidden\" name=\"signature\" value=\"<redacted>\"><button type=\"submit\">fail</button></form>\n<form method=\"post\" action=\"/api/v1/payment-webhooks/stub\"><input type=\"hidden\" name=\"payment_id\" value=\"19ee7739-39b5-4b94-b306-8fbe5f36867e\"><input type=\"hidden\" name=\"outcome\" value=\"expire\"><input type=\"hidden\" name=\"signature\" value=\"<redacted>\"><button type=\"submit\">expire</button></form>\n</main></body></html>"
+    "response": "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Stub payment</title></head>\n<body><main><h1>Stub payment page</h1><p>Payment 520559e3-616c-4de1-a015-97e4c5079eeb</p>\n<form method=\"post\" action=\"/api/v1/payment-webhooks/stub\"><input type=\"hidden\" name=\"payment_id\" value=\"520559e3-616c-4de1-a015-97e4c5079eeb\"><input type=\"hidden\" name=\"outcome\" value=\"succeed\"><input type=\"hidden\" name=\"signature\" value=\"<redacted>\"><button type=\"submit\">succeed</button></form>\n<form method=\"post\" action=\"/api/v1/payment-webhooks/stub\"><input type=\"hidden\" name=\"payment_id\" value=\"520559e3-616c-4de1-a015-97e4c5079eeb\"><input type=\"hidden\" name=\"outcome\" value=\"fail\"><input type=\"hidden\" name=\"signature\" value=\"<redacted>\"><button type=\"submit\">fail</button></form>\n<form method=\"post\" action=\"/api/v1/payment-webhooks/stub\"><input type=\"hidden\" name=\"payment_id\" value=\"520559e3-616c-4de1-a015-97e4c5079eeb\"><input type=\"hidden\" name=\"outcome\" value=\"expire\"><input type=\"hidden\" name=\"signature\" value=\"<redacted>\"><button type=\"submit\">expire</button></form>\n</main></body></html>"
   },
   {
     "name": "stub outcome is answered with a 303",
@@ -307,7 +307,7 @@
     "passed": true,
     "missing": [],
     "request": {
-      "payment_id": "19ee7739-39b5-4b94-b306-8fbe5f36867e",
+      "payment_id": "520559e3-616c-4de1-a015-97e4c5079eeb",
       "outcome": "succeed",
       "signature": "<redacted>"
     },
@@ -324,7 +324,7 @@
     "passed": true,
     "missing": [],
     "request": {
-      "payment_id": "19ee7739-39b5-4b94-b306-8fbe5f36867e",
+      "payment_id": "520559e3-616c-4de1-a015-97e4c5079eeb",
       "outcome": "succeed",
       "signature": "<redacted>"
     },

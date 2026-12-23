@@ -41,6 +41,43 @@ python3 scripts/evidence.py run "$signed" --append
   echo '```'
   curl -s -D - -o /dev/null -X POST --data @"$signed.form" "$E2E_BASE_URL/api/v1/payment-webhooks/stub" | tr -d '\r' | grep -iE '^(HTTP/|location:)'
   echo '```'
+  echo
+  echo "Only the \`Location\` header and the 200 are proven above: the body is the web app's shell, which every unknown path also returns."
+  echo
+  echo "## Rate limit on the payment routes"
+  echo
+  echo "80 \`GET /api/v1/payments\` in a row through Kong (the old limit was 60 a minute), counted by status, then the limit header Kong answers with:"
+  echo
+  echo '```'
+  token="$(python3 scripts/ticket-env.py token "$env_id")"
+  for _ in $(seq 1 80); do
+    curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $token" "$E2E_BASE_URL/api/v1/payments"
+  done | sort | uniq -c
+  curl -s -D - -o /dev/null -H "Authorization: Bearer $token" "$E2E_BASE_URL/api/v1/payments" | tr -d '\r' | grep -iE '^(x-)?ratelimit-limit'
+  echo '```'
+  echo
+  echo "## Provider counters and alert rule"
+  echo
+  echo "Prometheus, query \`payment_provider_requests_total > 0\` (method, operation, outcome, count):"
+  echo
+  echo '```'
+  sleep 30
+  curl -s "http://127.0.0.1:$TICKET_ENV_PROMETHEUS_PORT/api/v1/query" --data-urlencode 'query=payment_provider_requests_total > 0' |
+    python3 -c 'import json, sys
+for r in json.load(sys.stdin)["data"]["result"]:
+    print(r["metric"]["method"], r["metric"]["operation"], r["metric"]["outcome"], r["value"][1])'
+  echo '```'
+  echo
+  echo "Grafana, provisioned alert rules whose uid starts with \`payment\`:"
+  echo
+  echo '```'
+  grafana="$(docker ps -q --filter "label=com.docker.compose.project=tkt-$env_id" --filter label=com.docker.compose.service=grafana)"
+  docker exec "$grafana" sh -c 'curl -s -u "$GF_SECURITY_ADMIN_USER:$GF_SECURITY_ADMIN_PASSWORD" http://localhost:3000/api/v1/provisioning/alert-rules' |
+    python3 -c 'import json, sys
+for r in json.load(sys.stdin):
+    if r["uid"].startswith("payment"):
+        print(r["uid"], "-", r["title"])'
+  echo '```'
 } >> "$here/api.md"
 rm -f "$signed" "$signed.form"
 python3 - "$here/api.json" "$here/api.md" <<'PY'

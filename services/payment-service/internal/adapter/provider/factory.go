@@ -20,6 +20,11 @@ type Factory struct {
 var _ domain.ProviderRegistry = (*Factory)(nil)
 
 func NewFactory(cfg config.Config) *Factory {
+	preregister(string(domain.MethodVNPay))
+	preregister(string(domain.MethodCard))
+	if cfg.ProviderMode == config.ProviderModeStub {
+		preregister(stubMethodLabel)
+	}
 	if cfg.ProviderMode == config.ProviderModeStub {
 		return &Factory{stub: stub.New(stub.Config{
 			Secret:     cfg.StubSecret,
