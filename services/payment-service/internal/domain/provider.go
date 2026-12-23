@@ -69,6 +69,7 @@ type Session struct {
 	RedirectURL string
 	ProviderRef string
 	ExpiresAt   time.Time
+	CreatedAt   time.Time
 }
 
 type WebhookRequest struct {

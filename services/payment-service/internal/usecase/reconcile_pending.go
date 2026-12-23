@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/domain"
@@ -120,7 +121,7 @@ func (uc *ReconcilePendingUseCase) askProvider(ctx context.Context, p domain.Pay
 	if err != nil {
 		return domain.ReconcilePlan{Action: domain.ReconcileRetry}, err.Error()
 	}
-	outcome, err := prov.QueryStatus(ctx, domain.StatusQuery{PaymentID: p.ID, ProviderRef: p.ProviderRef, CreatedAt: p.UpdatedAt})
+	outcome, err := prov.QueryStatus(ctx, domain.StatusQuery{PaymentID: p.ID, ProviderRef: p.ProviderRef, CreatedAt: p.ProviderQueryDate()})
 	if err != nil {
 		return domain.ReconcilePlan{Action: domain.ReconcileRetry}, err.Error()
 	}
@@ -128,7 +129,7 @@ func (uc *ReconcilePendingUseCase) askProvider(ctx context.Context, p domain.Pay
 	if plan.Action != domain.ReconcileCloseSession {
 		return plan, "provider answered " + string(outcome)
 	}
-	if err := prov.ExpireSession(ctx, p.ProviderRef); err != nil {
+	if err := prov.ExpireSession(ctx, p.ProviderRef); err != nil && !errors.Is(err, domain.ErrNotSupported) {
 		return domain.ReconcilePlan{Action: domain.ReconcileRetry}, "payment still pending: " + err.Error()
 	}
 	return domain.ReconcilePlan{Action: domain.ReconcileExpire, Reason: plan.Reason}, ""

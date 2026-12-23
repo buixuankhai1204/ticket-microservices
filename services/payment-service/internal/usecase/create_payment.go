@@ -76,7 +76,7 @@ func (uc *CreatePaymentUseCase) Execute(ctx context.Context, in CreatePaymentInp
 			return err
 		}
 		var err error
-		stored, err = uc.repo.SetProviderRef(settleCtx, tx, attempt.ID, session.ProviderRef, time.Now().UTC())
+		stored, err = uc.repo.SetProviderRef(settleCtx, tx, attempt.ID, session.ProviderRef, session.CreatedAt, time.Now().UTC())
 		return err
 	})
 	if setErr != nil {

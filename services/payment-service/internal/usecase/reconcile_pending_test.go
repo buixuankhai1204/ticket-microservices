@@ -77,7 +77,7 @@ func TestReconcileActsOnWhatTheProviderSaysAndQueriesItOutsideATransaction(t *te
 		{name: "no transaction expires", ref: "cs_1", outcome: domain.OutcomeNoTransaction, wantQueries: 1, wantExpire: domain.FailureNoTransaction},
 		{name: "no provider session expires without a query", wantExpire: domain.FailureNoProviderSession},
 		{name: "an open session is expired first", ref: "cs_1", outcome: domain.OutcomePending, wantQueries: 1, wantExpired: []string{"cs_1"}, wantExpire: domain.FailureProviderExpired},
-		{name: "a session that cannot be cancelled backs off", ref: "cs_1", outcome: domain.OutcomePending, expireErr: domain.ErrNotSupported, wantQueries: 1, wantExpired: []string{"cs_1"}, wantRetry: true},
+		{name: "a provider with no cancel call is expired all the same", ref: "cs_1", outcome: domain.OutcomePending, expireErr: domain.ErrNotSupported, wantQueries: 1, wantExpired: []string{"cs_1"}, wantExpire: domain.FailureProviderExpired},
 		{name: "a session that just completed backs off", ref: "cs_1", outcome: domain.OutcomePending, expireErr: domain.ErrSessionCompleted, wantQueries: 1, wantExpired: []string{"cs_1"}, wantRetry: true},
 		{name: "an unreachable provider backs off", ref: "cs_1", queryErr: unreachable, wantQueries: 1, wantRetry: true},
 		{name: "a rejected query never expires the attempt", ref: "cs_1", queryErr: &domain.ProviderError{Reason: "rejected"}, wantQueries: 1, wantRetry: true},

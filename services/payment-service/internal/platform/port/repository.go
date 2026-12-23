@@ -29,7 +29,7 @@ type Repository interface {
 
 	CancelAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) (providerRef string, err error)
 
-	SetProviderRef(ctx context.Context, tx pgx.Tx, id uuid.UUID, providerRef string, now time.Time) (updated bool, err error)
+	SetProviderRef(ctx context.Context, tx pgx.Tx, id uuid.UUID, providerRef string, providerCreatedAt, now time.Time) (updated bool, err error)
 
 	MarkAttemptFailed(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) (updated bool, err error)
 

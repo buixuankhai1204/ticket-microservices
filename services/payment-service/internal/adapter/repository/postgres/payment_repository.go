@@ -91,7 +91,7 @@ func (r *Repository) MarkSucceededForRefund(ctx context.Context, tx pgx.Tx, book
 
 const paymentColumns = `id, booking_id, user_id, ticketed_event_id, amount_minor, currency, COALESCE(method, ''), status, attempt,
 	COALESCE(provider_ref, ''), COALESCE(failure_reason, ''), hold_expires_at, session_expires_at, refund_status,
-	refund_attempts, COALESCE(refund_ref, ''), COALESCE(refund_failure_reason, ''), paid_at, created_at, updated_at, reconcile_attempts`
+	refund_attempts, COALESCE(refund_ref, ''), COALESCE(refund_failure_reason, ''), paid_at, created_at, updated_at, reconcile_attempts, provider_created_at`
 
 func scanPayment(row pgx.Row) (domain.Payment, error) {
 	var p domain.Payment
@@ -99,7 +99,7 @@ func scanPayment(row pgx.Row) (domain.Payment, error) {
 	err := row.Scan(&p.ID, &p.BookingID, &p.UserID, &p.TicketedEventID, &p.AmountMinor, &p.Currency, &method, &status,
 		&p.Attempt, &p.ProviderRef, &p.FailureReason, &p.HoldExpiresAt, &p.SessionExpiresAt, &refund,
 		&p.RefundAttempts, &p.RefundRef, &p.RefundFailure, &p.PaidAt, &p.CreatedAt, &p.UpdatedAt,
-		&p.ReconcileAttempts)
+		&p.ReconcileAttempts, &p.ProviderCreatedAt)
 	p.Method = domain.Method(method)
 	p.Status = domain.PaymentStatus(status)
 	p.RefundStatus = domain.RefundStatus(refund)
@@ -159,10 +159,14 @@ func (r *Repository) CancelAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID,
 	return ref, nil
 }
 
-func (r *Repository) SetProviderRef(ctx context.Context, tx pgx.Tx, id uuid.UUID, providerRef string, now time.Time) (bool, error) {
+func (r *Repository) SetProviderRef(ctx context.Context, tx pgx.Tx, id uuid.UUID, providerRef string, providerCreatedAt, now time.Time) (bool, error) {
+	var created *time.Time
+	if !providerCreatedAt.IsZero() {
+		created = &providerCreatedAt
+	}
 	tag, err := tx.Exec(ctx,
-		`UPDATE payments SET provider_ref = $2, updated_at = $3 WHERE id = $1 AND status = 'pending'`,
-		id, providerRef, now,
+		`UPDATE payments SET provider_ref = $2, provider_created_at = $3, updated_at = $4 WHERE id = $1 AND status = 'pending'`,
+		id, providerRef, created, now,
 	)
 	if err != nil {
 		return false, repoErr("set provider ref", err)

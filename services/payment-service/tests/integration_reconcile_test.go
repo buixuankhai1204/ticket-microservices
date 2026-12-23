@@ -4,12 +4,18 @@ package tests
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/provider/httpx"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/provider/vnpay"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/repository/postgres"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/domain"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/logger"
@@ -230,5 +236,54 @@ func TestALatePaidAnswerAfterReconcileExpiredAndTheBookingWasCancelledIsRefunded
 	}
 	if got := f.reconcileRow(t, booking); got.status != "succeeded" || got.refund != "pending" || len(tap.Events()) != 0 {
 		t.Fatalf("row %+v events %v", got, tap.Types())
+	}
+}
+
+func TestTheVNPayQueryAsksWithTheCreateDateTheSessionWasSignedWith(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	queried := make(chan string, 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		select {
+		case queried <- body["vnp_TransactionDate"]:
+		default:
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	signedAt := time.Now().Add(-time.Hour)
+	provider := vnpay.New(vnpay.Config{
+		TmnCode: "TMN", HashSecret: uuid.NewString(), PayURL: "https://pay.test/pay", APIURL: srv.URL,
+		Now:  func() time.Time { return signedAt },
+		HTTP: httpx.Options{MaxAttempts: 1, BreakerThreshold: 50, Timeout: time.Second},
+	})
+
+	ev := requestedFor(uuid.New())
+	if _, err := f.payable.Execute(ctx, ev); err != nil {
+		t.Fatal(err)
+	}
+	created, err := usecase.NewCreatePaymentUseCase(f.pool, postgres.New(), registry{provider}, "https://shop.test/return").
+		Execute(ctx, usecase.CreatePaymentInput{UserID: ev.UserID, BookingID: ev.BookingID, Method: "vnpay"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	redirect, err := url.Parse(created.RedirectURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `UPDATE payments SET session_expires_at = now() - interval '1 minute' WHERE booking_id = $1`, ev.BookingID); err != nil {
+		t.Fatal(err)
+	}
+	f.run(t, reconcileRunner(f, provider))
+
+	select {
+	case got := <-queried:
+		if want := redirect.Query().Get("vnp_CreateDate"); want == "" || got != want {
+			t.Fatalf("queried with %q, session signed with %q", got, want)
+		}
+	default:
+		t.Fatal("the provider was never queried")
 	}
 }

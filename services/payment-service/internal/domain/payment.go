@@ -58,6 +58,7 @@ type Payment struct {
 	RefundFailure     string
 	PaidAt            *time.Time
 	ReconcileAttempts int
+	ProviderCreatedAt *time.Time
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 }
@@ -101,6 +102,13 @@ func NewTombstone(ev BookingCancelled, currency string, now time.Time) (*Payment
 		CreatedAt:       now,
 		UpdatedAt:       now,
 	}, nil
+}
+
+func (p Payment) ProviderQueryDate() time.Time {
+	if p.ProviderCreatedAt != nil {
+		return *p.ProviderCreatedAt
+	}
+	return p.CreatedAt
 }
 
 func ParseMethod(raw string) (Method, error) {

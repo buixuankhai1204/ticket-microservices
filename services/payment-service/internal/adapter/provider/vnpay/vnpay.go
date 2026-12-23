@@ -140,7 +140,7 @@ func (p *Provider) CreateSession(_ context.Context, req domain.SessionRequest) (
 
 	query := canonical(v)
 	redirect := p.cfg.PayURL + "?" + query + "&" + secureHashKey + "=" + p.sign(query)
-	return domain.Session{RedirectURL: redirect, ProviderRef: req.PaymentID.String(), ExpiresAt: req.ExpiresAt}, nil
+	return domain.Session{RedirectURL: redirect, ProviderRef: req.PaymentID.String(), ExpiresAt: req.ExpiresAt, CreatedAt: now}, nil
 }
 
 func orderInfo(req domain.SessionRequest) string {
