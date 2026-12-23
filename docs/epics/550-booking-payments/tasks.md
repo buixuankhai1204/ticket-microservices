@@ -267,3 +267,19 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
 - 2026-12-22: notes carried into the briefs of later tasks (no change to requirements, diagrams or Done-when): a success on a locally expired attempt must be settled through the D4 late-success arm and tested (T9); `ExpireSession` for VNPay returns `ErrNotSupported` and callers treat it as a no-op (T8, T9, T11); the reconcile job (T11) backs off on a transient error for unmapped VNPay statuses and does not poll them forever; evidence scenarios and tests use no password literals (GitGuardian blocks merges on them).
 - 2026-12-22: T1 Evidence keeps `GET /healthz 200`. Kong has no `/healthz` route, so that probe runs against the service's published port (`E2E_BASE_URL=http://127.0.0.1:8088`) from its own scenario file; the 401 runs through Kong. Neither the requirements nor the diagrams change.
 - 2026-12-23: the user approved, in chat, a change to design.md D5.3: cancelling a booking also gives its `expired` attempts `failure_reason=booking_cancelled` without changing their status, so a late paid result is refunded and no `PaymentSucceeded` is published. The R13 integration expectation for an expired attempt changes with it. T11 also adds the nullable column `payments.provider_created_at` (the create time signed into the VNPay session), which design.md's data section does not list.
+- 2026-12-23: added `T13-fix` (#586) for integration review findings. No requirement or diagram change.
+
+## T13-fix — Integration review fixes for payment-service
+
+- **Goal:** close the code findings of the epic integration reviews.
+- **Requirements:** R15, R18 (and design.md Observability)
+- **Skill:** `/new-go-api-endpoint`
+- **Done when:**
+  - [ ] the VNPay refund sends VNPay's own transaction number (stored at settlement, from the webhook and from the reconcile query), never the payment id; the optional field is omitted when unknown; a test covers it
+  - [ ] the default `PAYMENT_RETURN_URL` (compose and `.env.example`) reaches the web route `/payments/return` with the default stack
+  - [ ] the `payment-routes` rate limit does not cut off the web app's own polling; docs that state the limit match
+  - [ ] the provider error-rate alert and the per-outcome provider counters from design.md Observability exist
+- **Verify:** `go build ./... && go vet ./...`, `scripts/run-tests.sh unit payment`, `scripts/run-tests.sh integration payment`
+- **Evidence:** `GET /api/v1/payment-webhooks/stub/{id} 200` and the 303 it posts to, landing on `/payments/return` with the default settings
+- **Environment:** services: payment, booking
+- **Out of scope:** any change to requirements or diagrams (the reaper gap, the saga doc).
