@@ -33,10 +33,10 @@ sequenceDiagram
     participant VP as VNPay payment provider
 
     W->>BS: POST /api/v1/bookings/{id}/checkout
-    BS->>BDB: txn: SELECT booking FOR UPDATE → shared event-closure lock → when held and unexpired and event open and not yet started and discount settled and amount above zero: payment_requested_at + outbox(BookingPaymentRequested)
+    BS->>BDB: txn: SELECT booking FOR UPDATE → shared event-closure lock → when held and unexpired and event open and checkout not yet started and discount settled and amount above zero: payment_requested_at + outbox(BookingPaymentRequested)
     alt no such booking for this user
         BS-->>W: 404 Not Found
-    else event cancelled, not held, hold expired, or not yet started with a pending discount or no amount above zero
+    else event cancelled, not held, hold expired, or checkout not yet started with a pending discount or no amount above zero
         BS-->>W: 409 Conflict, nothing written
     else checkout already started
         BS-->>W: 202 Accepted, nothing written
@@ -130,6 +130,7 @@ sequenceDiagram
     SP->>PS: POST /api/v1/payment-webhooks/stripe
     PS->>PDB: txn: after the signature check, a read-only payment lookup for the amount check, then in the write transaction the booking advisory lock → processed_events? → payments succeeded + outbox(PaymentSucceeded)
     PS-->>SP: 200 OK
+    Note over PDB,K: Debezium tails the WAL
     PS->>K: PaymentSucceeded (payment.events, key=booking_id)
 ```
 
@@ -250,6 +251,7 @@ sequenceDiagram
     alt provider says paid
         PS->>PDB: txn: booking advisory lock → processed_events? → settle as D4 success: attempt succeeded, and refund_status pending on a conflict, otherwise outbox(PaymentSucceeded)
         opt no conflict
+            Note over PDB,K: Debezium tails the WAL
             PS->>K: PaymentSucceeded (payment.events, key=booking_id)
         end
     else provider says failed, expired or no transaction
@@ -287,6 +289,7 @@ sequenceDiagram
     W->>PS: POST /api/v1/payment-webhooks/stub {payment_id, outcome, signature}
     PS->>PDB: txn: after the stub signature check, the booking advisory lock → processed_events? → settle as D2 or D4
     PS-->>W: 303 See Other to PAYMENT_RETURN_URL
+    Note over PDB,K: Debezium tails the WAL
     PS->>K: PaymentSucceeded (payment.events, key=booking_id)
 ```
 
