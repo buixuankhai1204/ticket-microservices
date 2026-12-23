@@ -14,7 +14,7 @@ func attempt(user uuid.UUID, n int, status domain.PaymentStatus, hold time.Time)
 	return domain.Payment{
 		ID: uuid.New(), BookingID: uuid.New(), UserID: user, TicketedEventID: uuid.New(),
 		AmountMinor: 500000, Currency: "VND", Status: status, Attempt: n, HoldExpiresAt: &hold,
-		Method: domain.MethodCard, ProviderRef: "cs_1",
+		Method: domain.MethodCard, ProviderRef: "cs_1", RefundStatus: domain.RefundNone,
 	}
 }
 

@@ -61,6 +61,39 @@ func TestPlanSettlementDecidesWhatEachOutcomeDoesToEachAttemptState(t *testing.T
 	}
 }
 
+func TestOneOfTwoPaidAttemptsConfirmsTheBookingWhicheverAnswerArrivesFirst(t *testing.T) {
+	hold := time.Now().UTC().Add(10 * time.Minute)
+	user := uuid.New()
+	tests := []struct {
+		name  string
+		live  domain.PaymentStatus
+		order []int
+	}{
+		{"superseded then pending", domain.StatusPending, []int{0, 1}},
+		{"pending then superseded", domain.StatusPending, []int{1, 0}},
+		{"superseded then expired", domain.StatusExpired, []int{0, 1}},
+		{"expired then superseded", domain.StatusExpired, []int{1, 0}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			superseded := attempt(user, 1, domain.StatusCancelled, hold)
+			superseded.FailureReason = domain.FailureSuperseded
+			attempts := []domain.Payment{superseded, attempt(user, 2, tc.live, hold)}
+			got := make([]domain.SettleAction, len(attempts))
+			for _, i := range tc.order {
+				got[i] = domain.PlanSettlement(attempts[i], attempts, domain.OutcomePaid).Action
+				attempts[i].Status = domain.StatusSucceeded
+				if got[i] == domain.SettleSucceedForRefund {
+					attempts[i].RefundStatus = domain.RefundPending
+				}
+			}
+			if got[0] != domain.SettleSucceedForRefund || got[1] != domain.SettleSucceed {
+				t.Fatalf("superseded and live settled as %v", got)
+			}
+		})
+	}
+}
+
 func TestProviderEventIDIsStableAndSeparatesKeys(t *testing.T) {
 	if domain.ProviderEventID("evt_1") != domain.ProviderEventID("evt_1") {
 		t.Fatal("same key gave different ids")
