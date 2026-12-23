@@ -1,0 +1,455 @@
+[
+  {
+    "name": "register",
+    "method": "POST",
+    "route": "/api/v1/auth/register",
+    "path": "/api/v1/auth/register",
+    "as": "anonymous",
+    "expect": 201,
+    "status": 201,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "email": "e2e-02081732@example.com",
+      "password": "<redacted>"
+    },
+    "response": {
+      "id": "668eea6a-8f4f-4a86-b40b-c7152130b864",
+      "email": "e2e-02081732@example.com"
+    }
+  },
+  {
+    "name": "register again",
+    "method": "POST",
+    "route": "/api/v1/auth/register",
+    "path": "/api/v1/auth/register",
+    "as": "anonymous",
+    "expect": 400,
+    "status": 400,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "email": "e2e-02081732@example.com",
+      "password": "<redacted>"
+    },
+    "response": {
+      "error": "email already registered"
+    }
+  },
+  {
+    "name": "log in",
+    "method": "POST",
+    "route": "/api/v1/auth/login",
+    "path": "/api/v1/auth/login",
+    "as": "anonymous",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "email": "e2e-02081732@example.com",
+      "password": "<redacted>"
+    },
+    "response": {
+      "token": "<redacted>"
+    }
+  },
+  {
+    "name": "admin lists events",
+    "method": "GET",
+    "route": "/api/v1/admin/events?limit=100",
+    "path": "/api/v1/admin/events?limit=100",
+    "as": "admin",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "data": [
+        {
+          "event": {
+            "id": "5d018fda-59b5-4a42-a5da-cf6686e06b0c",
+            "name": "Winter Ballet",
+            "description": "Winter Ballet at National Theatre.",
+            "venue": "National Theatre",
+            "starts_at": "2027-04-22T19:00:00Z",
+            "ends_at": "2027-04-22T22:00:00Z",
+            "created_at": "2026-12-23T02:49:21.230124Z",
+            "status": "draft",
+            "cancel_reason": null
+          },
+          "seats": {
+            "capacity": 70,
+            "available": 70,
+            "reserved": 0,
+            "booked": 0
+          }
+        },
+        {
+          "event": {
+            "id": "a0605d09-0aaf-4ba6-863f-6319efa4f111",
+            "name": "Jazz on the Roof",
+            "description": "Jazz on the Roof at Skyline Terrace.",
+            "venue": "Skyline Terrace",
+            "starts_at": "2027-04-02T19:00:00Z",
+            "ends_at": "2027-04-02T22:00:00Z",
+            "created_at": "2026-12-23T02:49:21.223395Z",
+            "status": "cancelled",
+            "cancel_reason": "The rooftop is closed for repairs"
+          },
+          "seats": {
+            "capacity": 44,
+            "available": 44,
+            "reserved": 0,
+            "booked": 0
+          }
+        },
+        {
+          "event": {
+            "id": "19771eca-b826-4d8a-8388-6ed583f9e453",
+            "name": "Comedy Gala",
+            "description": "Comedy Gala at Laugh Factory.",
+            "venue": "Laugh Factory",
+            "starts_at": "2027-03-08T19:00:00Z",
+            "ends_at": "2027-03-08T22:00:00Z",
+            "created_at": "2026-12-23T02:49:21.216392Z",
+            "status": "paused",
+            "cancel_reason": null
+          },
+          "seats": {
+            "capacity": 44,
+            "available": 44,
+            "reserved": 0,
+            "booked": 0
+          }
+        },
+        {
+          "event": {
+            "id": "8584d8f9-395e-4632-b254-21974cbe866d",
+            "name": "DevConf Saigon",
+            "description": "DevConf Saigon at Riverside Convention Center.",
+            "venue": "Riverside Convention Center",
+            "starts_at": "2027-03-23T19:00:00Z",
+            "ends_at": "2027-03-23T22:00:00Z",
+            "created_at": "2026-12-23T02:49:21.212643Z",
+            "status": "on_sale",
+            "cancel_reason": null
+          },
+          "seats": {
+            "capacity": 68,
+            "available": 68,
+            "reserved": 0,
+            "booked": 0
+          }
+        },
+        {
+          "event": {
+            "id": "b8114ed6-319e-4b5b-9dd9-521699a25e86",
+            "name": "City Derby Final",
+            "description": "City Derby Final at Thong Nhat Arena.",
+            "venue": "Thong Nhat Arena",
+            "starts_at": "2027-02-21T19:00:00Z",
+            "ends_at": "2027-02-21T22:00:00Z",
+            "created_at": "2026-12-23T02:49:21.208608Z",
+            "status": "on_sale",
+            "cancel_reason": null
+          },
+          "seats": {
+            "capacity": 80,
+            "available": 80,
+            "reserved": 0,
+            "booked": 0
+          }
+        }
+      ],
+      "pagination": {
+        "limit": 100,
+        "offset": 0,
+        "total": 8,
+        "has_more": false
+      }
+    }
+  },
+  {
+    "name": "non-admin is refused the event list",
+    "method": "GET",
+    "route": "/api/v1/admin/events",
+    "path": "/api/v1/admin/events",
+    "as": "user",
+    "expect": 403,
+    "status": 403,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "error": "admin access required"
+    }
+  },
+  {
+    "name": "admin reads inventory of the nil event",
+    "method": "GET",
+    "route": "/api/v1/products/events/00000000-0000-0000-0000-000000000000/inventory",
+    "path": "/api/v1/products/events/00000000-0000-0000-0000-000000000000/inventory",
+    "as": "admin",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "data": [],
+      "pagination": {
+        "limit": 20,
+        "offset": 0,
+        "total": 0,
+        "has_more": false
+      }
+    }
+  },
+  {
+    "name": "non-admin is refused the inventory",
+    "method": "GET",
+    "route": "/api/v1/products/events/00000000-0000-0000-0000-000000000000/inventory",
+    "path": "/api/v1/products/events/00000000-0000-0000-0000-000000000000/inventory",
+    "as": "user",
+    "expect": 403,
+    "status": 403,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "error": "admin access required"
+    }
+  },
+  {
+    "name": "create an event",
+    "method": "POST",
+    "route": "/api/v1/events",
+    "path": "/api/v1/events",
+    "as": "admin",
+    "expect": 201,
+    "status": 201,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "name": "Evidence pause 02081732",
+      "venue": "Evidence Hall",
+      "starts_at": "2031-06-01T19:00:00Z",
+      "ends_at": "2031-06-01T22:00:00Z",
+      "status": "on_sale",
+      "layout": {
+        "sections": [
+          {
+            "name": "A",
+            "rows": 2,
+            "seats_per_row": 5,
+            "price_minor": 5000
+          }
+        ]
+      }
+    },
+    "response": {
+      "event": {
+        "id": "c82a7189-3874-478e-a19e-d08fb4d7857e",
+        "name": "Evidence pause 02081732",
+        "description": "",
+        "venue": "Evidence Hall",
+        "starts_at": "2031-06-01T19:00:00Z",
+        "ends_at": "2031-06-01T22:00:00Z",
+        "created_at": "2026-12-23T02:49:36.336287833Z",
+        "status": "on_sale",
+        "cancel_reason": null
+      },
+      "seat_count": 10
+    }
+  },
+  {
+    "name": "list products",
+    "method": "GET",
+    "route": "/api/v1/products?limit=100&offset=0",
+    "path": "/api/v1/products?limit=100&offset=0",
+    "as": "anonymous",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "data": [
+        {
+          "id": "4eef2284-6f65-4fbd-b61a-9b05c7d25e0e",
+          "sku": "DEMO-MERCH-2",
+          "name": "Poster Print",
+          "description": "",
+          "category": "merchandise",
+          "price_minor": 12000,
+          "currency": "USD",
+          "status": "active",
+          "created_at": "2026-12-23T02:49:21.282Z",
+          "updated_at": "2026-12-23T02:49:21.282Z"
+        },
+        {
+          "id": "6d2bc799-e71a-48ec-9116-021559faf74a",
+          "sku": "DEMO-MERCH-1",
+          "name": "Event T-Shirt",
+          "description": "",
+          "category": "merchandise",
+          "price_minor": 25000,
+          "currency": "USD",
+          "status": "active",
+          "created_at": "2026-12-23T02:49:21.279Z",
+          "updated_at": "2026-12-23T02:49:21.279Z"
+        },
+        {
+          "id": "39bf240a-3255-446f-8bc8-f15abcbd59c6",
+          "sku": "DEMO-SNACK-2",
+          "name": "Salted Cashews",
+          "description": "",
+          "category": "snack",
+          "price_minor": 4000,
+          "currency": "USD",
+          "status": "active",
+          "created_at": "2026-12-23T02:49:21.274Z",
+          "updated_at": "2026-12-23T02:49:21.274Z"
+        },
+        {
+          "id": "e7169894-d534-442a-83c9-5bb0a159b918",
+          "sku": "DEMO-SNACK-1",
+          "name": "Caramel Popcorn",
+          "description": "",
+          "category": "snack",
+          "price_minor": 5000,
+          "currency": "USD",
+          "status": "active",
+          "created_at": "2026-12-23T02:49:21.271Z",
+          "updated_at": "2026-12-23T02:49:21.271Z"
+        },
+        {
+          "id": "860bd40e-1889-4d12-bd1f-332eb8d41656",
+          "sku": "DEMO-FOOD-3",
+          "name": "Beef Sliders",
+          "description": "",
+          "category": "food",
+          "price_minor": 9500,
+          "currency": "USD",
+          "status": "active",
+          "created_at": "2026-12-23T02:49:21.267Z",
+          "updated_at": "2026-12-23T02:49:21.267Z"
+        }
+      ],
+      "pagination": {
+        "limit": 100,
+        "offset": 0,
+        "total": 10,
+        "has_more": false
+      }
+    }
+  },
+  {
+    "name": "create a product",
+    "method": "POST",
+    "route": "/api/v1/products",
+    "path": "/api/v1/products",
+    "as": "admin",
+    "expect": 201,
+    "status": 201,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "sku": "EVIDENCE-SKU-1",
+      "name": "Evidence drink",
+      "category": "drink",
+      "price_minor": 100
+    },
+    "response": {
+      "id": "837b8468-abb8-45fe-b9eb-b2846fc91108",
+      "sku": "EVIDENCE-SKU-1",
+      "name": "Evidence drink",
+      "description": "",
+      "category": "drink",
+      "price_minor": 100,
+      "currency": "USD",
+      "status": "active",
+      "created_at": "2026-12-23T02:49:36.351Z",
+      "updated_at": "2026-12-23T02:49:36.351Z"
+    }
+  },
+  {
+    "name": "the same SKU is refused",
+    "method": "POST",
+    "route": "/api/v1/products",
+    "path": "/api/v1/products",
+    "as": "admin",
+    "expect": 409,
+    "status": 409,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "sku": "EVIDENCE-SKU-1",
+      "name": "Evidence drink",
+      "category": "drink",
+      "price_minor": 100
+    },
+    "response": {
+      "error": "sku already exists"
+    }
+  },
+  {
+    "name": "set stock",
+    "method": "PUT",
+    "route": "/api/v1/products/events/{{event}}/inventory/{{product}}",
+    "path": "/api/v1/products/events/c82a7189-3874-478e-a19e-d08fb4d7857e/inventory/837b8468-abb8-45fe-b9eb-b2846fc91108",
+    "as": "admin",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "stock_total": 100
+    },
+    "response": {
+      "id": "54cf488c-40c1-43f1-a33c-47f1139bae20",
+      "ticketed_event_id": "c82a7189-3874-478e-a19e-d08fb4d7857e",
+      "product_id": "837b8468-abb8-45fe-b9eb-b2846fc91108",
+      "price_minor": null,
+      "stock_total": 100,
+      "stock_available": 100,
+      "status": "active",
+      "created_at": "2026-12-23T02:49:36.370Z",
+      "updated_at": "2026-12-23T02:49:36.370Z"
+    }
+  },
+  {
+    "name": "pause the event",
+    "method": "POST",
+    "route": "/api/v1/admin/events/{{event}}/pause",
+    "path": "/api/v1/admin/events/c82a7189-3874-478e-a19e-d08fb4d7857e/pause",
+    "as": "admin",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "status": "paused"
+    }
+  },
+  {
+    "name": "cancel the event",
+    "method": "POST",
+    "route": "/api/v1/admin/events/{{event}}/cancel",
+    "path": "/api/v1/admin/events/c82a7189-3874-478e-a19e-d08fb4d7857e/cancel",
+    "as": "admin",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "reason": "Evidence run"
+    },
+    "response": {
+      "status": "cancelled"
+    }
+  }
+]
