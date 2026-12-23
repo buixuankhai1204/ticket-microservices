@@ -44,7 +44,7 @@ func (j *ReconcileJob) tick(ctx context.Context) {
 		j.log.Error("reconcile job tick failed", "err", err.Error())
 	}
 	if tally.Claimed > 0 {
-		j.log.Info("reconcile job tick", "claimed", tally.Claimed, "settled", tally.Settled, "expired", tally.Expired,
+		j.log.Info("reconcile job tick", "claimed", tally.Claimed, "settled", tally.Settled, "expired", tally.Expired, "closed", tally.Closed,
 			"retrying", tally.Retrying, "given_up", tally.GivenUp, "abandoned", tally.Abandoned)
 	}
 }

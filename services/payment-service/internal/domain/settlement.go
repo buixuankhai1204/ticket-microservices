@@ -55,7 +55,7 @@ func planSuccess(attempt Payment, attempts []Payment) Settlement {
 			if other.ID == attempt.ID {
 				continue
 			}
-			if other.Status == StatusPending || other.Status == StatusSucceeded {
+			if other.Status == StatusPending || other.holdsTheBooking() {
 				return Settlement{Action: SettleSucceedForRefund}
 			}
 			if other.Status == StatusCancelled && other.FailureReason == FailureBookingCancelled {
@@ -69,9 +69,13 @@ func planSuccess(attempt Payment, attempts []Payment) Settlement {
 
 func hasOtherSucceeded(attempt Payment, attempts []Payment) bool {
 	for _, other := range attempts {
-		if other.ID != attempt.ID && other.Status == StatusSucceeded {
+		if other.ID != attempt.ID && other.holdsTheBooking() {
 			return true
 		}
 	}
 	return false
+}
+
+func (p Payment) holdsTheBooking() bool {
+	return p.Status == StatusSucceeded && p.RefundStatus == RefundNone
 }

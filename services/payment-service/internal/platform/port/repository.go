@@ -57,6 +57,8 @@ type Repository interface {
 
 	RecordReconcileAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, nextCheckAt time.Time) (updated bool, err error)
 
+	RecordFinalAnswer(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) (updated bool, err error)
+
 	OverduePayments(ctx context.Context, tx pgx.Tx, now time.Time) (domain.OverduePayments, error)
 
 	GetPayment(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Payment, error)

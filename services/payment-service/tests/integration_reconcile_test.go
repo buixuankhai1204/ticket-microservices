@@ -30,7 +30,10 @@ type scriptedStatus struct {
 	err       error
 	onQuery   func()
 	queryings int
+	expireErr error
 }
+
+func (s *scriptedStatus) ExpireSession(context.Context, string) error { return s.expireErr }
 
 func (s *scriptedStatus) QueryStatus(context.Context, domain.StatusQuery) (domain.ProviderStatus, error) {
 	if s.onQuery != nil {
@@ -307,5 +310,65 @@ func TestAVNPayAttemptWithNoStoredCreateDateBacksOffWithoutAQuery(t *testing.T) 
 	want := reconcileRow{status: "pending", refund: "none", attempts: 1, nextInFuture: true}
 	if got := f.reconcileRow(t, booking); got != want || len(asked) != 0 {
 		t.Fatalf("row %+v, provider asked %d times", got, len(asked))
+	}
+}
+
+func TestReconcilingFindsMoneyPaidOnAClosedAttemptAndStopsAskingOnceAnswered(t *testing.T) {
+	tests := []struct {
+		name             string
+		status, reason   string
+		outcome          domain.ProviderOutcome
+		want, wantRefund string
+		wantEvents       int
+		wantQueries      int
+	}{
+		{"cancelled and paid is refunded", "cancelled", domain.FailureBookingCancelled, domain.OutcomePaid, "succeeded", "pending", 0, 1},
+		{"expired after cancellation and paid is refunded", "expired", domain.FailureBookingCancelled, domain.OutcomePaid, "succeeded", "pending", 0, 1},
+		{"expired with no conflict and paid confirms", "expired", domain.FailureProviderExpired, domain.OutcomePaid, "succeeded", "none", 1, 1},
+		{"cancelled and unpaid is asked once", "cancelled", domain.FailureBookingCancelled, domain.OutcomeExpired, "cancelled", "none", 0, 1},
+		{"cancelled and still pending waits for the backoff", "cancelled", domain.FailureBookingCancelled, domain.OutcomePending, "cancelled", "none", 0, 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			tap := common.TapOutbox(t, f.pool)
+			booking := f.overduePending(t, "cs_1")
+			if _, err := f.pool.Exec(context.Background(), `UPDATE payments SET status = $2, failure_reason = $3 WHERE booking_id = $1`, booking, tc.status, tc.reason); err != nil {
+				t.Fatal(err)
+			}
+			prov := &scriptedStatus{outcome: tc.outcome}
+			uc := reconcileRunner(f, prov)
+
+			f.run(t, uc)
+			f.run(t, uc)
+
+			got := f.reconcileRow(t, booking)
+			if got.status != tc.want || got.refund != tc.wantRefund || len(tap.Events()) != tc.wantEvents || prov.queries() != tc.wantQueries {
+				t.Fatalf("row %+v events %v queries %d", got, tap.Types(), prov.queries())
+			}
+		})
+	}
+}
+
+func TestAnAttemptExpiredWhileTheProviderStillSaysPendingIsAskedAgainLater(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	booking := f.overduePending(t, "cs_1")
+	prov := &scriptedStatus{outcome: domain.OutcomePending}
+	prov.expireErr = domain.ErrNotSupported
+	uc := reconcileRunner(f, prov)
+	f.run(t, uc)
+	f.run(t, uc)
+	if got := f.reconcileRow(t, booking); got.status != "expired" || got.attempts != 1 || prov.queries() != 1 {
+		t.Fatalf("row %+v queries %d", got, prov.queries())
+	}
+
+	if _, err := f.pool.Exec(ctx, `UPDATE payments SET next_check_at = now() - interval '1 second' WHERE booking_id = $1`, booking); err != nil {
+		t.Fatal(err)
+	}
+	prov.outcome = domain.OutcomePaid
+	f.run(t, uc)
+	if got := f.reconcileRow(t, booking); got.status != "succeeded" {
+		t.Fatalf("row %+v", got)
 	}
 }
