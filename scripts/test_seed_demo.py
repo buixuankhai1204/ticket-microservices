@@ -28,6 +28,9 @@ class Fake:
         self.events = {}
         self.products = {}
         self.inventory = {}
+        self.bookings = {}
+        self.orders = []
+        self.saga = "held"
         self.requests = []
         self.failures = []
 
@@ -37,22 +40,22 @@ class Fake:
     def writes(self):
         return [(m, p, s) for m, p, s in self.requests if m in ("POST", "PUT") and p != "/api/v1/auth/login"]
 
-    def handle(self, method, path, query, body):
+    def handle(self, method, path, query, body, user):
         for failure in self.failures:
             if failure[0] == method and re.fullmatch(failure[1], path) and failure[5]:
                 failure[5] -= 1
                 return failure[2], failure[3], failure[4]
-        status, payload = self.route(method, path, query, body)
+        status, payload = self.route(method, path, query, body, user)
         return status, payload, {}
 
-    def route(self, method, path, query, body):
+    def route(self, method, path, query, body, user):
         if path == "/api/v1/auth/register":
             if body["email"] in self.users:
                 return 400, {"error": "email already registered"}
             self.users.add(body["email"])
             return 201, {"id": "admin-id-1"}
         if path == "/api/v1/auth/login":
-            return 200, {"token": TOKEN}
+            return 200, {"token": TOKEN if body["email"] == "root@example.com" else body["email"]}
         if path == "/api/v1/admin/events":
             return 200, self.page([{"event": e} for e in self.events.values()], query)
         if path == "/api/v1/events":
@@ -75,6 +78,37 @@ class Fake:
                 return 200, self.page([{"product_id": p} for e, p in self.inventory if e == match[1]], query)
             self.inventory[(match[1], match[2])] = body["stock_total"]
             return 200, {"stock_total": body["stock_total"]}
+        return self.activity(method, path, query, body, user)
+
+    def activity(self, method, path, query, body, user):
+        if match := re.fullmatch(r"/api/v1/events/([^/]+)/seats", path):
+            taken = [s for b in self.bookings.values() if b["status"] != "cancelled" for s in b["seat_ids"]]
+            seats = [f"{match[1]}-seat-{n}" for n in range(12)]
+            return 200, self.page([{"id": s, "status": "reserved" if s in taken else "available"} for s in seats], query)
+        if match := re.fullmatch(r"/api/v1/products/events/([^/]+)/menu", path):
+            ids = [p for e, p in self.inventory if e == match[1]]
+            menu = [{"product": p} for p in self.products.values() if p["id"] in ids]
+            return 200, self.page(menu, query)
+        if path == "/api/v1/product-orders":
+            if method == "GET":
+                return 200, self.page([o for o in self.orders if o["user"] == user], query)
+            self.orders.append({"user": user, **body})
+            return 201, self.orders[-1]
+        if path == "/api/v1/bookings":
+            if method == "GET":
+                return 200, self.page([b for b in self.bookings.values() if b["user"] == user], query)
+            booking = {"id": f"booking-{len(self.bookings)}", "user": user, "status": "pending", **body}
+            self.bookings[booking["id"]] = booking
+            return 202, booking
+        if match := re.fullmatch(r"/api/v1/bookings/([^/]+)(?:/(confirm|cancel))?", path):
+            booking = self.bookings[match[1]]
+            if match[2] == "confirm" and booking["status"] != "held":
+                return 409, {"error": "booking cannot be confirmed"}
+            if match[2]:
+                booking["status"] = "confirmed" if match[2] == "confirm" else "cancelled"
+            elif booking["status"] == "pending":
+                booking["status"] = self.saga
+            return 200, booking
         return 404, {"error": "not found"}
 
     def page(self, items, query):
@@ -92,7 +126,9 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length)) if length else None
         fake = self.server.fake
-        status, payload, headers = fake.handle(self.command, parts.path, urllib.parse.parse_qs(parts.query), body)
+        user = self.headers.get("Authorization", "").removeprefix("Bearer ")
+        query = urllib.parse.parse_qs(parts.query)
+        status, payload, headers = fake.handle(self.command, parts.path, query, body, user)
         fake.requests.append((self.command, parts.path, status))
         raw = json.dumps(payload).encode()
         self.send_response(status)
@@ -130,6 +166,27 @@ class SeedDemoTest(unittest.TestCase):
     def statuses(self):
         return Counter(event["status"] for event in self.fake.events.values())
 
+    def booking_statuses(self):
+        return Counter(booking["status"] for booking in self.fake.bookings.values())
+
+    def calls(self, method, pattern):
+        return [p for m, p, _ in self.fake.requests if m == method and re.fullmatch(pattern, p)]
+
+    def assert_activity(self):
+        self.assertEqual({"confirmed": 8, "held": 2, "cancelled": 2}, self.booking_statuses())
+        pairs = {(b["user"], b["event_id"]) for b in self.fake.bookings.values()}
+        self.assertEqual(12, len(pairs))
+        on_sale = {e["id"] for e in self.fake.events.values() if e["status"] == "on_sale"}
+        self.assertEqual(on_sale, {event for _, event in pairs})
+        seats = [s for b in self.fake.bookings.values() if b["status"] != "cancelled" for s in b["seat_ids"]]
+        self.assertEqual(len(seats), len(set(seats)))
+        per_customer = Counter(user for user, _ in pairs)
+        self.assertEqual([2, 2, 2, 3, 3], sorted(per_customer.values()))
+        ordered = [order["booking_id"] for order in self.fake.orders]
+        self.assertEqual(5, len(set(ordered)))
+        self.assertEqual(5, len(ordered))
+        self.assertEqual({"confirmed"}, {self.fake.bookings[b]["status"] for b in ordered})
+
     def assert_seeded(self):
         self.assertEqual({"on_sale": 5, "draft": 1, "paused": 1, "cancelled": 1}, self.statuses())
         self.assertEqual(8, len(self.fake.events))
@@ -142,6 +199,9 @@ class SeedDemoTest(unittest.TestCase):
         self.assertEqual(0, self.run_seed(), self.output)
 
         self.assert_seeded()
+        self.assert_activity()
+        self.assertIn("demo.an@example.com", self.output)
+        self.assertIn("2 bookings left unconfirmed", self.output)
         cancelled = [e for e in self.fake.events.values() if e["status"] == "cancelled"]
         self.assertTrue(cancelled[0]["reason"])
         categories = Counter(p["category"] for p in self.fake.products.values())
@@ -156,7 +216,84 @@ class SeedDemoTest(unittest.TestCase):
 
         self.assertEqual(0, self.run_seed(), self.output)
 
-        self.assertEqual([("POST", "/api/v1/auth/register", 400)], self.fake.writes())
+        self.assertEqual([("POST", "/api/v1/auth/register", 400)] * 6, self.fake.writes())
+
+    def test_an_interrupted_run_is_finished_from_each_bookings_status(self):
+        for method, pattern in (
+            ("GET", r"/api/v1/bookings/booking-1"),
+            ("POST", r".*/booking-3/confirm"),
+            ("POST", r"/api/v1/product-orders"),
+            ("POST", r".*/booking-10/cancel"),
+        ):
+            self.fake.fail(method, pattern, 500)
+            self.assertEqual(1, self.run_seed(), self.output)
+
+        self.assertEqual(0, self.run_seed(), self.output)
+
+        self.assert_activity()
+
+    def test_a_rerun_after_the_holds_expired_creates_nothing(self):
+        self.run_seed()
+        for booking in self.fake.bookings.values():
+            if booking["status"] == "held":
+                booking["status"] = "cancelled"
+        self.fake.requests.clear()
+
+        self.assertEqual(0, self.run_seed(), self.output)
+
+        self.assertEqual([("POST", "/api/v1/auth/register", 400)] * 6, self.fake.writes())
+
+    def test_a_booking_cancelled_since_the_last_run_gets_no_order_and_no_replacement(self):
+        self.fake.fail("POST", r".*/booking-0/confirm", 500)
+        self.run_seed()
+        self.fake.bookings["booking-0"]["status"] = "cancelled"
+
+        self.assertEqual(0, self.run_seed(), self.output)
+
+        self.assertEqual(12, len(self.fake.bookings))
+        self.assertNotIn("booking-0", [order["booking_id"] for order in self.fake.orders])
+
+    def test_a_booking_that_is_never_held_ends_the_run(self):
+        for saga, reason in (("pending", "was not held in time"), ("cancelled", "was cancelled by the saga")):
+            self.fake.bookings.clear()
+            self.fake.saga = saga
+
+            self.assertEqual(1, self.run_seed(), self.output)
+
+            self.assertIn(f"booking booking-0 {reason}, GET /api/v1/bookings/booking-0 answered 200", self.output)
+            self.assertFalse(self.calls("POST", r".*/confirm"))
+
+    def test_a_refused_confirm_ends_the_run(self):
+        self.fake.fail("POST", r".*/confirm", 409, {"error": "booking hold expired"})
+
+        self.assertEqual(1, self.run_seed())
+
+        self.assertIn("POST /api/v1/bookings/booking-0/confirm answered 409", self.output)
+        self.assertEqual([], self.fake.orders)
+
+    def test_a_late_booking_reference_is_retried(self):
+        self.fake.fail("POST", r"/api/v1/product-orders", 409, {"error": "booking not confirmed"}, times=2)
+
+        self.assertEqual(0, self.run_seed(), self.output)
+
+        self.assertEqual([1, 2], self.waits)
+        self.assert_activity()
+
+    def test_any_other_order_refusal_is_not_retried(self):
+        self.fake.fail("POST", r"/api/v1/product-orders", 409, {"error": "booking cancelled"})
+
+        self.assertEqual(1, self.run_seed())
+
+        self.assertEqual([], self.waits)
+        self.assertIn("POST /api/v1/product-orders answered 409", self.output)
+
+    def test_an_unexpected_body_still_names_the_call(self):
+        self.fake.fail("POST", r"/api/v1/auth/login", 200, {"jwt": TOKEN})
+
+        self.assertEqual(1, self.run_seed())
+
+        self.assertIn("POST /api/v1/auth/login answered 200 with an unexpected body", self.output)
+        self.assertNotIn(TOKEN, self.output)
 
     def test_a_run_stopped_half_way_is_completed_by_the_next_one(self):
         for method, pattern in (
@@ -171,6 +308,7 @@ class SeedDemoTest(unittest.TestCase):
         self.assertEqual(0, self.run_seed(), self.output)
 
         self.assert_seeded()
+        self.assert_activity()
 
     def test_an_event_someone_paused_is_still_cancelled_when_planned_so(self):
         self.fake.events["jazz"] = {"id": "jazz", "name": "Jazz on the Roof", "status": "paused"}
@@ -195,7 +333,7 @@ class SeedDemoTest(unittest.TestCase):
     def test_a_ready_token_is_used_without_registering(self):
         self.assertEqual(0, self.run_seed(SEED_ADMIN_TOKEN=TOKEN + "\n"), self.output)
 
-        self.assertFalse([p for _, p, _ in self.fake.requests if p.startswith("/api/v1/auth")])
+        self.assertEqual(5, len(self.calls("POST", r"/api/v1/auth/login")))
 
     def test_a_gateway_that_is_not_loopback_receives_nothing(self):
         for url in (

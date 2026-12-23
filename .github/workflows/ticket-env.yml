@@ -11,6 +11,8 @@ on:
       - scripts/test_evidence.py
       - scripts/epic-cost.py
       - scripts/test_epic_cost.py
+      - scripts/seed-demo.py
+      - scripts/test_seed_demo.py
       - .claude/hooks/ticket-env-guard.sh
       - .github/workflows/ticket-env.yml
 
@@ -30,3 +32,5 @@ jobs:
         run: python3 -B scripts/test_evidence.py
       - name: Test the cost report
         run: python3 -B scripts/test_epic_cost.py
+      - name: Test the demo seed
+        run: python3 -B scripts/test_seed_demo.py
