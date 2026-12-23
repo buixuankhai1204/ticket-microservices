@@ -14,23 +14,24 @@ type CreatePaymentRequest struct {
 }
 
 type PaymentResponse struct {
-	ID               uuid.UUID  `json:"id"`
-	BookingID        uuid.UUID  `json:"booking_id"`
-	TicketedEventID  uuid.UUID  `json:"ticketed_event_id"`
-	AmountMinor      int64      `json:"amount_minor"`
-	Currency         string     `json:"currency"`
-	Method           string     `json:"method,omitempty"`
-	Status           string     `json:"status"`
-	Attempt          int        `json:"attempt"`
-	FailureReason    string     `json:"failure_reason,omitempty"`
-	HoldExpiresAt    *time.Time `json:"hold_expires_at,omitempty"`
-	SessionExpiresAt *time.Time `json:"session_expires_at,omitempty"`
-	RefundStatus     string     `json:"refund_status"`
-	RefundAttempts   int        `json:"refund_attempts"`
-	RefundRef        string     `json:"refund_ref,omitempty"`
-	RedirectURL      string     `json:"redirect_url,omitempty"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	ID                uuid.UUID  `json:"id"`
+	BookingID         uuid.UUID  `json:"booking_id"`
+	TicketedEventID   uuid.UUID  `json:"ticketed_event_id"`
+	AmountMinor       int64      `json:"amount_minor"`
+	Currency          string     `json:"currency"`
+	Method            string     `json:"method,omitempty"`
+	Status            string     `json:"status"`
+	Attempt           int        `json:"attempt"`
+	FailureReason     string     `json:"failure_reason,omitempty"`
+	HoldExpiresAt     *time.Time `json:"hold_expires_at,omitempty"`
+	SessionExpiresAt  *time.Time `json:"session_expires_at,omitempty"`
+	RefundStatus      string     `json:"refund_status"`
+	RefundAttempts    int        `json:"refund_attempts"`
+	RefundRef         string     `json:"refund_ref,omitempty"`
+	ReconcileAttempts int        `json:"reconcile_attempts"`
+	RedirectURL       string     `json:"redirect_url,omitempty"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
 }
 
 type PaginationMeta struct {
@@ -51,23 +52,24 @@ type ErrorResponse struct {
 
 func ToPaymentResponse(p domain.Payment, redirectURL string) PaymentResponse {
 	return PaymentResponse{
-		ID:               p.ID,
-		BookingID:        p.BookingID,
-		TicketedEventID:  p.TicketedEventID,
-		AmountMinor:      p.AmountMinor,
-		Currency:         p.Currency,
-		Method:           string(p.Method),
-		Status:           string(p.Status),
-		Attempt:          p.Attempt,
-		FailureReason:    p.FailureReason,
-		HoldExpiresAt:    p.HoldExpiresAt,
-		SessionExpiresAt: p.SessionExpiresAt,
-		RefundStatus:     string(p.RefundStatus),
-		RefundAttempts:   p.RefundAttempts,
-		RefundRef:        p.RefundRef,
-		RedirectURL:      redirectURL,
-		CreatedAt:        p.CreatedAt,
-		UpdatedAt:        p.UpdatedAt,
+		ID:                p.ID,
+		BookingID:         p.BookingID,
+		TicketedEventID:   p.TicketedEventID,
+		AmountMinor:       p.AmountMinor,
+		Currency:          p.Currency,
+		Method:            string(p.Method),
+		Status:            string(p.Status),
+		Attempt:           p.Attempt,
+		FailureReason:     p.FailureReason,
+		HoldExpiresAt:     p.HoldExpiresAt,
+		SessionExpiresAt:  p.SessionExpiresAt,
+		RefundStatus:      string(p.RefundStatus),
+		RefundAttempts:    p.RefundAttempts,
+		RefundRef:         p.RefundRef,
+		ReconcileAttempts: p.ReconcileAttempts,
+		RedirectURL:       redirectURL,
+		CreatedAt:         p.CreatedAt,
+		UpdatedAt:         p.UpdatedAt,
 	}
 }
 

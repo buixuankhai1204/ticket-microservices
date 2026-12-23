@@ -132,7 +132,7 @@ func TestCancellingEachStartingStateEndsAsTheRequirementStates(t *testing.T) {
 		{"pending", "cancelled", "none", "booking_cancelled"},
 		{"failed", "cancelled", "none", "booking_cancelled"},
 		{"succeeded", "succeeded", "pending", ""},
-		{"expired", "expired", "none", ""},
+		{"expired", "expired", "none", "booking_cancelled"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.from, func(t *testing.T) {

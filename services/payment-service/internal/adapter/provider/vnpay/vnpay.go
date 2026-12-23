@@ -286,7 +286,7 @@ func (p *Provider) QueryStatus(ctx context.Context, q domain.StatusQuery) (domai
 	switch out.ResponseCode {
 	case successCode:
 	case notFoundCode:
-		return domain.OutcomePending, nil
+		return domain.OutcomeNoTransaction, nil
 	case systemErrCode:
 		return "", &domain.ProviderError{Transient: true, Reason: "provider system error"}
 	default:

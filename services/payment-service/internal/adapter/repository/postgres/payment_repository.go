@@ -66,8 +66,8 @@ func (r *Repository) HasAttempts(ctx context.Context, tx pgx.Tx, bookingID uuid.
 func (r *Repository) CancelOpenAttempts(ctx context.Context, tx pgx.Tx, bookingID uuid.UUID, now time.Time) (int64, error) {
 	tag, err := tx.Exec(ctx,
 		`UPDATE payments
-		 SET status = 'cancelled', failure_reason = $2, updated_at = $3
-		 WHERE booking_id = $1 AND status IN ('payable', 'pending', 'failed')`,
+		 SET status = CASE WHEN status = 'expired' THEN status ELSE 'cancelled' END, failure_reason = $2, updated_at = $3
+		 WHERE booking_id = $1 AND status IN ('payable', 'pending', 'failed', 'expired')`,
 		bookingID, domain.FailureBookingCancelled, now,
 	)
 	if err != nil {
@@ -91,14 +91,15 @@ func (r *Repository) MarkSucceededForRefund(ctx context.Context, tx pgx.Tx, book
 
 const paymentColumns = `id, booking_id, user_id, ticketed_event_id, amount_minor, currency, COALESCE(method, ''), status, attempt,
 	COALESCE(provider_ref, ''), COALESCE(failure_reason, ''), hold_expires_at, session_expires_at, refund_status,
-	refund_attempts, COALESCE(refund_ref, ''), COALESCE(refund_failure_reason, ''), paid_at, created_at, updated_at`
+	refund_attempts, COALESCE(refund_ref, ''), COALESCE(refund_failure_reason, ''), paid_at, created_at, updated_at, reconcile_attempts`
 
 func scanPayment(row pgx.Row) (domain.Payment, error) {
 	var p domain.Payment
 	var method, status, refund string
 	err := row.Scan(&p.ID, &p.BookingID, &p.UserID, &p.TicketedEventID, &p.AmountMinor, &p.Currency, &method, &status,
 		&p.Attempt, &p.ProviderRef, &p.FailureReason, &p.HoldExpiresAt, &p.SessionExpiresAt, &refund,
-		&p.RefundAttempts, &p.RefundRef, &p.RefundFailure, &p.PaidAt, &p.CreatedAt, &p.UpdatedAt)
+		&p.RefundAttempts, &p.RefundRef, &p.RefundFailure, &p.PaidAt, &p.CreatedAt, &p.UpdatedAt,
+		&p.ReconcileAttempts)
 	p.Method = domain.Method(method)
 	p.Status = domain.PaymentStatus(status)
 	p.RefundStatus = domain.RefundStatus(refund)
@@ -359,4 +360,71 @@ func (r *Repository) CountFailedRefunds(ctx context.Context, tx pgx.Tx) (int, er
 		return 0, repoErr("count failed refunds", err)
 	}
 	return n, nil
+}
+
+func (r *Repository) ClaimOverduePayments(ctx context.Context, tx pgx.Tx, now, leaseUntil time.Time, maxAttempts, limit int) ([]domain.Payment, error) {
+	rows, err := tx.Query(ctx,
+		`UPDATE payments SET next_check_at = $2
+		 WHERE id IN (
+		     SELECT id FROM payments
+		     WHERE status = 'pending' AND session_expires_at <= $1
+		       AND (next_check_at IS NULL OR next_check_at <= $1)
+		       AND reconcile_attempts < $3
+		     ORDER BY COALESCE(next_check_at, session_expires_at), id
+		     LIMIT $4
+		     FOR UPDATE SKIP LOCKED
+		 )
+		 RETURNING `+paymentColumns,
+		now, leaseUntil, maxAttempts, limit,
+	)
+	if err != nil {
+		return nil, repoErr("claim overdue payments", err)
+	}
+	defer rows.Close()
+	out := []domain.Payment{}
+	for rows.Next() {
+		p, err := scanPayment(rows)
+		if err != nil {
+			return nil, repoErr("scan overdue payment", err)
+		}
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, repoErr("claim overdue payments", err)
+	}
+	return out, nil
+}
+
+func (r *Repository) ExpirePendingAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx,
+		`UPDATE payments SET status = 'expired', failure_reason = $2, next_check_at = NULL, updated_at = $3
+		 WHERE id = $1 AND status = 'pending'`,
+		id, reason, now,
+	)
+	if err != nil {
+		return false, repoErr("expire pending attempt", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (r *Repository) RecordReconcileAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, nextCheckAt time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx,
+		`UPDATE payments SET reconcile_attempts = reconcile_attempts + 1, next_check_at = $2
+		 WHERE id = $1 AND status = 'pending'`,
+		id, nextCheckAt,
+	)
+	if err != nil {
+		return false, repoErr("record reconcile attempt", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (r *Repository) OverduePayments(ctx context.Context, tx pgx.Tx, now time.Time) (domain.OverduePayments, error) {
+	var o domain.OverduePayments
+	if err := tx.QueryRow(ctx,
+		`SELECT COUNT(*), MIN(created_at) FROM payments WHERE status = 'pending' AND session_expires_at < $1`, now,
+	).Scan(&o.Count, &o.OldestCreatedAt); err != nil {
+		return domain.OverduePayments{}, repoErr("count overdue payments", err)
+	}
+	return o, nil
 }

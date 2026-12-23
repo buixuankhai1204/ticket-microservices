@@ -24,6 +24,10 @@ const (
 
 	RefundTransient = "transient"
 	RefundPermanent = "permanent"
+
+	QueryPaid        = "paid"
+	QueryFailed      = "failed"
+	QueryUnreachable = "unreachable"
 )
 
 var Outcomes = []string{OutcomeSucceed, OutcomeFail, OutcomeExpire}
@@ -33,6 +37,7 @@ type Config struct {
 	PublicURL  string
 	FailCreate bool
 	RefundMode string
+	QueryMode  string
 }
 
 type Provider struct {
@@ -128,6 +133,14 @@ func (p *Provider) ParseWebhook(req domain.WebhookRequest, amountOf domain.Amoun
 }
 
 func (p *Provider) QueryStatus(context.Context, domain.StatusQuery) (domain.ProviderOutcome, error) {
+	switch p.cfg.QueryMode {
+	case QueryPaid:
+		return domain.OutcomePaid, nil
+	case QueryFailed:
+		return domain.OutcomeFailed, nil
+	case QueryUnreachable:
+		return "", &domain.ProviderError{Transient: true, Reason: "stub provider unreachable"}
+	}
 	return domain.OutcomeExpired, nil
 }
 

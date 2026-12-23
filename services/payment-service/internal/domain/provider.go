@@ -23,6 +23,8 @@ const (
 	OutcomeFailed  ProviderOutcome = "failed"
 	OutcomeExpired ProviderOutcome = "expired"
 	OutcomePending ProviderOutcome = "pending"
+
+	OutcomeNoTransaction ProviderOutcome = "no_transaction"
 )
 
 var (

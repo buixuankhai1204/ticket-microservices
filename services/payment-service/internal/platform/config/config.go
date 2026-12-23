@@ -45,11 +45,15 @@ type Config struct {
 	StubSecret     string
 	StubFailCreate bool
 	StubRefundMode string
+	StubQueryMode  string
 
 	RefundInterval    time.Duration
 	RefundBatchSize   int
 	RefundMaxAttempts int
 	RefundStaleAfter  time.Duration
+
+	ReconcileInterval  time.Duration
+	ReconcileBatchSize int
 
 	JWTPublicKey *rsa.PublicKey
 	JWTIssuer    string
@@ -76,6 +80,8 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		RefundBatchSize:          20,
 		RefundMaxAttempts:        8,
 		RefundStaleAfter:         5 * time.Minute,
+		ReconcileInterval:        30 * time.Second,
+		ReconcileBatchSize:       20,
 	}
 
 	if v := getenv("PORT"); v != "" {
@@ -161,6 +167,19 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	case "", "transient", "permanent":
 	default:
 		return Config{}, fmt.Errorf("invalid PAYMENT_STUB_REFUND_MODE %q: want transient or permanent", cfg.StubRefundMode)
+	}
+	cfg.StubQueryMode = strings.ToLower(strings.TrimSpace(getenv("PAYMENT_STUB_QUERY_MODE")))
+	switch cfg.StubQueryMode {
+	case "", "paid", "failed", "unreachable":
+	default:
+		return Config{}, fmt.Errorf("invalid PAYMENT_STUB_QUERY_MODE %q: want paid, failed or unreachable", cfg.StubQueryMode)
+	}
+	if v := getenv("PAYMENT_RECONCILE_INTERVAL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return Config{}, fmt.Errorf("invalid PAYMENT_RECONCILE_INTERVAL %q", v)
+		}
+		cfg.ReconcileInterval = d
 	}
 	if v := getenv("PAYMENT_REFUND_INTERVAL"); v != "" {
 		d, err := time.ParseDuration(v)

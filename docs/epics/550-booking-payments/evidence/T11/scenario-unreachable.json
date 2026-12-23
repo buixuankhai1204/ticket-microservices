@@ -1,0 +1,138 @@
+{
+ "title": "T11: past expiry, the provider stub is unreachable",
+ "steps": [
+  {
+   "name": "register owner",
+   "method": "POST",
+   "path": "/api/v1/auth/register",
+   "expect": 201,
+   "body": {
+    "email": "e2e-own-{{uid}}@example.com",
+    "password": "{{uid}}{{uid}}"
+   }
+  },
+  {
+   "name": "log in owner",
+   "method": "POST",
+   "path": "/api/v1/auth/login",
+   "expect": 200,
+   "body": {
+    "email": "e2e-own-{{uid}}@example.com",
+    "password": "{{uid}}{{uid}}"
+   },
+   "save": {
+    "owner": "token"
+   }
+  },
+  {
+   "name": "admin publishes an event",
+   "method": "POST",
+   "path": "/api/v1/events",
+   "expect": 201,
+   "body": {
+    "name": "T11 reconcile {{uid}}",
+    "description": "reconcile evidence",
+    "venue": "Test Arena",
+    "starts_at": "2031-01-01T19:00:00Z",
+    "ends_at": "2031-01-01T22:00:00Z",
+    "layout": {
+     "sections": [
+      {
+       "name": "A",
+       "rows": 1,
+       "seats_per_row": 2,
+       "price_minor": 5000
+      }
+     ]
+    }
+   },
+   "as": "admin",
+   "save": {
+    "event": "event.id"
+   }
+  },
+  {
+   "name": "list seats",
+   "method": "GET",
+   "path": "/api/v1/events/{{event}}/seats?limit=10",
+   "expect": 200,
+   "save": {
+    "seat": "data.0.id"
+   }
+  },
+  {
+   "name": "owner books a seat",
+   "method": "POST",
+   "path": "/api/v1/bookings",
+   "expect": 202,
+   "body": {
+    "event_id": "{{event}}",
+    "seat_ids": [
+     "{{seat}}"
+    ]
+   },
+   "as": "owner",
+   "save": {
+    "booking": "id"
+   }
+  },
+  {
+   "name": "booking is held",
+   "method": "GET",
+   "path": "/api/v1/bookings/{{booking}}",
+   "expect": 200,
+   "as": "owner",
+   "match": {
+    "status": "held"
+   },
+   "within": 60
+  },
+  {
+   "name": "owner starts checkout",
+   "method": "POST",
+   "path": "/api/v1/bookings/{{booking}}/checkout",
+   "expect": 202,
+   "as": "owner"
+  },
+  {
+   "name": "payable attempt appears",
+   "method": "GET",
+   "path": "/api/v1/payments?booking_id={{booking}}",
+   "expect": 200,
+   "as": "owner",
+   "match": {
+    "data.0.status": "payable"
+   },
+   "within": 20
+  },
+  {
+   "name": "owner pays by card, no webhook follows",
+   "method": "POST",
+   "path": "/api/v1/payments",
+   "expect": 201,
+   "body": {
+    "booking_id": "{{booking}}",
+    "method": "card"
+   },
+   "as": "owner",
+   "save": {
+    "payment": "id"
+   },
+   "match": {
+    "status": "pending"
+   }
+  },
+  {
+   "name": "attempt still pending with a retry count",
+   "method": "GET",
+   "path": "/api/v1/payments/{{payment}}",
+   "expect": 200,
+   "as": "owner",
+   "match": {
+    "status": "pending",
+    "reconcile_attempts": 1
+   },
+   "within": 90
+  }
+ ]
+}

@@ -73,6 +73,16 @@ func (uc *HandleProviderEventUseCase) Execute(ctx context.Context, in HandleProv
 	return uc.settle(ctx, ev, found)
 }
 
+func (uc *HandleProviderEventUseCase) SettleQueried(ctx context.Context, p domain.Payment, outcome domain.ProviderOutcome) (HandleProviderEventResult, error) {
+	return uc.settle(ctx, domain.WebhookEvent{
+		Key:         "reconcile:" + p.ID.String() + ":" + string(outcome),
+		PaymentID:   p.ID,
+		Outcome:     outcome,
+		Amount:      p.AmountMinor,
+		ProviderRef: p.ProviderRef,
+	}, p)
+}
+
 func (uc *HandleProviderEventUseCase) lookup(ctx context.Context, id uuid.UUID) (domain.Payment, bool, error) {
 	tx, err := uc.db.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {

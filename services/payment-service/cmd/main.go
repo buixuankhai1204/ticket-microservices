@@ -95,8 +95,9 @@ func run(log logger.Logger) error {
 	if p := providers.Stub(); p != nil {
 		stubProvider = p
 	}
+	handleProviderEvent := usecase.NewHandleProviderEventUseCase(pool, repo)
 	webhooks := httpadapter.NewWebhookHandler(
-		usecase.NewHandleProviderEventUseCase(pool, repo),
+		handleProviderEvent,
 		providers,
 		stubProvider,
 		cfg.ReturnURL,
@@ -112,7 +113,21 @@ func run(log logger.Logger) error {
 		log,
 	)
 	job.RegisterFailedRefundsGauge(usecase.NewCountFailedRefundsUseCase(pool, repo), log)
+	reconcileJob := job.NewReconcileJob(
+		usecase.NewReconcilePendingUseCase(pool, repo, postgres.NewAdvisoryLocker(pool), providers, handleProviderEvent, usecase.ReconcileSettings{
+			BatchSize: cfg.ReconcileBatchSize,
+			Lease:     5 * time.Minute,
+		}, log),
+		cfg.ReconcileInterval,
+		log,
+	)
+	job.RegisterOverduePaymentsGauges(usecase.NewCountOverduePaymentsUseCase(pool, repo), log)
 	var jobsWG sync.WaitGroup
+	jobsWG.Add(1)
+	go func() {
+		defer jobsWG.Done()
+		reconcileJob.Run(ctx)
+	}()
 	jobsWG.Add(1)
 	go func() {
 		defer jobsWG.Done()

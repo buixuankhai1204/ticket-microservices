@@ -34,29 +34,32 @@ const (
 	FailureSuperseded          = "superseded"
 	FailureProviderFailed      = "provider_failed"
 	FailureProviderExpired     = "provider_expired"
+	FailureNoProviderSession   = "no_provider_session"
+	FailureNoTransaction       = "no_transaction"
 )
 
 type Payment struct {
-	ID               uuid.UUID
-	BookingID        uuid.UUID
-	UserID           uuid.UUID
-	TicketedEventID  uuid.UUID
-	AmountMinor      int64
-	Currency         string
-	Status           PaymentStatus
-	Attempt          int
-	FailureReason    string
-	HoldExpiresAt    *time.Time
-	Method           Method
-	ProviderRef      string
-	SessionExpiresAt *time.Time
-	RefundStatus     RefundStatus
-	RefundAttempts   int
-	RefundRef        string
-	RefundFailure    string
-	PaidAt           *time.Time
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ID                uuid.UUID
+	BookingID         uuid.UUID
+	UserID            uuid.UUID
+	TicketedEventID   uuid.UUID
+	AmountMinor       int64
+	Currency          string
+	Status            PaymentStatus
+	Attempt           int
+	FailureReason     string
+	HoldExpiresAt     *time.Time
+	Method            Method
+	ProviderRef       string
+	SessionExpiresAt  *time.Time
+	RefundStatus      RefundStatus
+	RefundAttempts    int
+	RefundRef         string
+	RefundFailure     string
+	PaidAt            *time.Time
+	ReconcileAttempts int
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 func NewPayable(ev BookingPaymentRequested, now time.Time) (*Payment, error) {
