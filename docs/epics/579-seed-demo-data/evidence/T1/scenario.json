@@ -1,0 +1,276 @@
+{
+  "title": "T1: the calls the catalog seed makes",
+  "steps": [
+    {
+      "name": "register",
+      "method": "POST",
+      "path": "/api/v1/auth/register",
+      "expect": 201,
+      "body": {
+        "email": "e2e-{{uid}}@example.com",
+        "password": "Passw0rd-{{uid}}"
+      }
+    },
+    {
+      "name": "register again",
+      "method": "POST",
+      "path": "/api/v1/auth/register",
+      "expect": 400,
+      "match": {
+        "error": "email already registered"
+      },
+      "body": {
+        "email": "e2e-{{uid}}@example.com",
+        "password": "Passw0rd-{{uid}}"
+      }
+    },
+    {
+      "name": "log in",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "expect": 200,
+      "save": {
+        "user": "token"
+      },
+      "body": {
+        "email": "e2e-{{uid}}@example.com",
+        "password": "Passw0rd-{{uid}}"
+      }
+    },
+    {
+      "name": "find the seeded on_sale event",
+      "method": "GET",
+      "path": "/api/v1/admin/events?status=on_sale&q=Midnight%20Premiere",
+      "expect": 200,
+      "as": "admin",
+      "match": {
+        "data.0.event.name": "Midnight Premiere",
+        "data.0.event.status": "on_sale",
+        "pagination.total": 1
+      },
+      "save": {
+        "sale": "data.0.event.id"
+      }
+    },
+    {
+      "name": "the seeded on_sale event has five stocked products",
+      "method": "GET",
+      "path": "/api/v1/products/events/{{sale}}/menu",
+      "expect": 200,
+      "match": {
+        "pagination.total": 5,
+        "data.0.stock_available": 100
+      }
+    },
+    {
+      "name": "find the seeded paused event",
+      "method": "GET",
+      "path": "/api/v1/admin/events?status=paused&q=Comedy%20Gala",
+      "expect": 200,
+      "as": "admin",
+      "match": {
+        "data.0.event.name": "Comedy Gala",
+        "data.0.event.status": "paused",
+        "pagination.total": 1
+      },
+      "save": {
+        "paused": "data.0.event.id"
+      }
+    },
+    {
+      "name": "the seeded paused event has five stocked products",
+      "method": "GET",
+      "path": "/api/v1/products/events/{{paused}}/menu",
+      "expect": 200,
+      "match": {
+        "pagination.total": 5,
+        "data.0.stock_available": 100
+      }
+    },
+    {
+      "name": "admin lists all 8 seeded events with their statuses",
+      "method": "GET",
+      "path": "/api/v1/admin/events?limit=100",
+      "expect": 200,
+      "as": "admin",
+      "match": {
+        "pagination.total": 8,
+        "data.0.event.name": "Winter Ballet",
+        "data.0.event.status": "draft",
+        "data.1.event.name": "Jazz on the Roof",
+        "data.1.event.status": "cancelled",
+        "data.2.event.name": "Comedy Gala",
+        "data.2.event.status": "paused",
+        "data.3.event.name": "DevConf Saigon",
+        "data.3.event.status": "on_sale",
+        "data.4.event.name": "City Derby Final",
+        "data.4.event.status": "on_sale",
+        "data.5.event.name": "Indie Night Live",
+        "data.5.event.status": "on_sale",
+        "data.6.event.name": "Symphony Under Stars",
+        "data.6.event.status": "on_sale",
+        "data.7.event.name": "Midnight Premiere",
+        "data.7.event.status": "on_sale"
+      }
+    },
+    {
+      "name": "seeded on_sale events",
+      "method": "GET",
+      "path": "/api/v1/admin/events?status=on_sale&limit=100",
+      "expect": 200,
+      "as": "admin",
+      "match": {
+        "pagination.total": 5
+      }
+    },
+    {
+      "name": "seeded draft events",
+      "method": "GET",
+      "path": "/api/v1/admin/events?status=draft&limit=100",
+      "expect": 200,
+      "as": "admin",
+      "match": {
+        "pagination.total": 1
+      }
+    },
+    {
+      "name": "seeded paused events",
+      "method": "GET",
+      "path": "/api/v1/admin/events?status=paused&limit=100",
+      "expect": 200,
+      "as": "admin",
+      "match": {
+        "pagination.total": 1
+      }
+    },
+    {
+      "name": "seeded cancelled events",
+      "method": "GET",
+      "path": "/api/v1/admin/events?status=cancelled&limit=100",
+      "expect": 200,
+      "as": "admin",
+      "match": {
+        "pagination.total": 1
+      }
+    },
+    {
+      "name": "non-admin is refused the event list",
+      "method": "GET",
+      "path": "/api/v1/admin/events",
+      "expect": 403,
+      "as": "user"
+    },
+    {
+      "name": "admin reads inventory of the nil event",
+      "method": "GET",
+      "path": "/api/v1/products/events/00000000-0000-0000-0000-000000000000/inventory",
+      "expect": 200,
+      "as": "admin"
+    },
+    {
+      "name": "non-admin is refused the inventory",
+      "method": "GET",
+      "path": "/api/v1/products/events/00000000-0000-0000-0000-000000000000/inventory",
+      "expect": 403,
+      "as": "user"
+    },
+    {
+      "name": "create an event",
+      "method": "POST",
+      "path": "/api/v1/events",
+      "expect": 201,
+      "save": {
+        "event": "event.id"
+      },
+      "as": "admin",
+      "body": {
+        "name": "Evidence pause {{uid}}",
+        "venue": "Evidence Hall",
+        "starts_at": "2031-06-01T19:00:00Z",
+        "ends_at": "2031-06-01T22:00:00Z",
+        "status": "on_sale",
+        "layout": {
+          "sections": [
+            {
+              "name": "A",
+              "rows": 2,
+              "seats_per_row": 5,
+              "price_minor": 5000
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "list products",
+      "method": "GET",
+      "path": "/api/v1/products?limit=100&offset=0",
+      "expect": 200
+    },
+    {
+      "name": "create a product",
+      "method": "POST",
+      "path": "/api/v1/products",
+      "expect": 201,
+      "save": {
+        "product": "id"
+      },
+      "as": "admin",
+      "body": {
+        "sku": "EVIDENCE-SKU-1",
+        "name": "Evidence drink",
+        "category": "drink",
+        "price_minor": 100
+      }
+    },
+    {
+      "name": "the same SKU is refused",
+      "method": "POST",
+      "path": "/api/v1/products",
+      "expect": 409,
+      "as": "admin",
+      "body": {
+        "sku": "EVIDENCE-SKU-1",
+        "name": "Evidence drink",
+        "category": "drink",
+        "price_minor": 100
+      }
+    },
+    {
+      "name": "set stock",
+      "method": "PUT",
+      "path": "/api/v1/products/events/{{event}}/inventory/{{product}}",
+      "expect": 200,
+      "match": {
+        "stock_total": 100
+      },
+      "as": "admin",
+      "body": {
+        "stock_total": 100
+      }
+    },
+    {
+      "name": "pause the event",
+      "method": "POST",
+      "path": "/api/v1/admin/events/{{event}}/pause",
+      "expect": 200,
+      "match": {
+        "status": "paused"
+      },
+      "as": "admin"
+    },
+    {
+      "name": "cancel the event",
+      "method": "POST",
+      "path": "/api/v1/admin/events/{{event}}/cancel",
+      "expect": 200,
+      "match": {
+        "status": "cancelled"
+      },
+      "as": "admin",
+      "body": {
+        "reason": "Evidence run"
+      }
+    }
+  ]
+}
