@@ -105,7 +105,7 @@ type RefundRequest struct {
 	ProviderRef   string
 	TransactionNo string
 	Amount        int64
-	PaidAt        time.Time
+	CreatedAt     time.Time
 	Reason        string
 }
 

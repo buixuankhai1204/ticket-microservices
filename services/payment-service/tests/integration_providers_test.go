@@ -118,7 +118,7 @@ func TestVNPayQueryStatusMapsProviderAnswersAndRejectsAForgedResponse(t *testing
 
 func TestVNPayRefundRetriesATransientFailureAndTreatsARejectionAsPermanent(t *testing.T) {
 	id := uuid.New()
-	req := domain.RefundRequest{PaymentID: id, ProviderRef: "14000001", Amount: 10000, PaidAt: time.Now()}
+	req := domain.RefundRequest{PaymentID: id, ProviderRef: "14000001", Amount: 10000, CreatedAt: time.Now()}
 
 	f := &fakeVNPay{status: []int{503, 200}, responses: []map[string]string{signedResponse(providerKey, map[string]string{"vnp_ResponseCode": "00"})}}
 	srv := httptest.NewServer(f.handler())
@@ -147,7 +147,7 @@ func TestVNPayRefundRetriesATransientFailureAndTreatsARejectionAsPermanent(t *te
 }
 
 func TestVNPayRefundDuplicateRequestIsNeverSuccess(t *testing.T) {
-	req := domain.RefundRequest{PaymentID: uuid.New(), ProviderRef: "14000001", Amount: 10000, PaidAt: time.Now()}
+	req := domain.RefundRequest{PaymentID: uuid.New(), ProviderRef: "14000001", Amount: 10000, CreatedAt: time.Now()}
 	duplicate := signedResponse(providerKey, map[string]string{"vnp_ResponseCode": "94"})
 	for name, status := range map[string][]int{"first attempt": {200}, "after a 503 retry": {503, 200}} {
 		f := &fakeVNPay{status: status, responses: []map[string]string{duplicate}}
@@ -166,7 +166,7 @@ func TestVNPayRefundSendsItsOwnTransactionNumberAndLeavesItOutWhenUnknown(t *tes
 		srv := httptest.NewServer(f.handler())
 		id := uuid.New()
 		_, err := vnpayAgainst(srv, providerKey).Refund(context.Background(), domain.RefundRequest{
-			PaymentID: id, ProviderRef: id.String(), TransactionNo: transactionNo, Amount: 10000, PaidAt: time.Now(),
+			PaymentID: id, ProviderRef: id.String(), TransactionNo: transactionNo, Amount: 10000, CreatedAt: time.Now(),
 		})
 		srv.Close()
 		if err != nil {
@@ -198,7 +198,8 @@ func TestTheTransactionNumberFromTheVNPayWebhookReachesTheRefundRequest(t *testi
 	}
 	var id uuid.UUID
 	if err := f.pool.QueryRow(ctx,
-		`UPDATE payments SET status = 'pending', method = 'vnpay', provider_ref = id::text WHERE booking_id = $1 RETURNING id`, booking).Scan(&id); err != nil {
+		`UPDATE payments SET status = 'pending', method = 'vnpay', provider_ref = id::text, provider_created_at = '2026-03-04T05:06:07Z'
+		 WHERE booking_id = $1 RETURNING id`, booking).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	fake := &fakeVNPay{responses: []map[string]string{signedResponse(providerKey, map[string]string{"vnp_ResponseCode": "00"})}}
@@ -228,6 +229,9 @@ func TestTheTransactionNumberFromTheVNPayWebhookReachesTheRefundRequest(t *testi
 
 	if got := fake.lastBody["vnp_TransactionNo"]; got != "14000001" {
 		t.Fatalf("refund sent vnp_TransactionNo %q for payment %s", got, id)
+	}
+	if got := fake.lastBody["vnp_TransactionDate"]; got != "20260304120607" {
+		t.Fatalf("refund sent vnp_TransactionDate %q, not the create date of the session", got)
 	}
 	if got := f.refundRow(t, booking); got.status != "refunded" {
 		t.Fatalf("row %+v", got)

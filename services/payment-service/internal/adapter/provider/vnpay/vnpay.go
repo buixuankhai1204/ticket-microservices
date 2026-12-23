@@ -320,6 +320,9 @@ func (p *Provider) Refund(ctx context.Context, req domain.RefundRequest) (string
 	if !p.configured() {
 		return "", domain.ErrNotConfigured
 	}
+	if req.CreatedAt.IsZero() {
+		return "", &domain.ProviderError{Reason: "the signed create date was not stored, the refund would have to guess it"}
+	}
 	now := p.cfg.Now().In(vnLocation).Format(timeLayout)
 	payload := map[string]string{
 		"vnp_RequestId":       requestID(req.PaymentID, "r"),
@@ -329,7 +332,7 @@ func (p *Provider) Refund(ctx context.Context, req domain.RefundRequest) (string
 		"vnp_TransactionType": "02",
 		"vnp_TxnRef":          req.PaymentID.String(),
 		"vnp_Amount":          strconv.FormatInt(req.Amount*amountFactor, 10),
-		"vnp_TransactionDate": req.PaidAt.In(vnLocation).Format(timeLayout),
+		"vnp_TransactionDate": req.CreatedAt.In(vnLocation).Format(timeLayout),
 		"vnp_CreateBy":        "payment-service",
 		"vnp_CreateDate":      now,
 		"vnp_IpAddr":          "127.0.0.1",

@@ -203,3 +203,12 @@ func TestParseWebhookReportsVNPaysTransactionNumberAndTreatsZeroAsUnknown(t *tes
 		}
 	}
 }
+
+func TestRefundNeverAsksVNPayWithAGuessedCreateDate(t *testing.T) {
+	p := New(Config{TmnCode: "TMN", HashSecret: secret, APIURL: "http://127.0.0.1:1"})
+	_, err := p.Refund(context.Background(), domain.RefundRequest{PaymentID: uuid.New(), TransactionNo: "14000001", Amount: 10000})
+	var refused *domain.ProviderError
+	if !errors.As(err, &refused) || refused.Transient || !strings.Contains(refused.Reason, "create date") {
+		t.Fatalf("got %v", err)
+	}
+}
