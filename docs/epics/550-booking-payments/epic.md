@@ -71,7 +71,7 @@ EARS forms: `THE <system> SHALL …`, `WHEN <event> THE … SHALL …`, `WHILE <
 ## Constraints
 
 - Kong: new service `payment-service` at `http://payment-service:8087`. `/api/v1/payments` JWT (`exp`),
-  60 req/min; `/api/v1/payment-webhooks` no JWT, 300 req/min, `limit_by: ip`, `strip_path: false`.
+  300 req/min; `/api/v1/payment-webhooks` no JWT, 300 req/min, `limit_by: ip`, `strip_path: false`.
   `/api/v1/bookings` already exists (300 req/min), so the checkout route needs no gateway change.
 - Saga delivery: at-least-once, outbox, Debezium, idempotent consumers, DLQ (CLAUDE.md). A new
   publisher's database goes into `OUTBOX_DATABASES`; the service must not `depends_on connect-init`.
