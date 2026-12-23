@@ -2,7 +2,7 @@
 id: 579-seed-demo-data
 title: Seed meaningful demo data into the local stack
 issue: 579
-status: running
+status: integrating
 merge_policy: auto
 services: [scripts]
 approved_by: buixuankhai1204
