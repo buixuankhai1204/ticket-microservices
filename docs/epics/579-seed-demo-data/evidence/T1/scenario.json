@@ -38,6 +38,56 @@
       }
     },
     {
+      "name": "find the seeded on_sale event",
+      "method": "GET",
+      "path": "/api/v1/admin/events?status=on_sale&q=Midnight%20Premiere",
+      "expect": 200,
+      "as": "admin",
+      "match": {
+        "data.0.event.name": "Midnight Premiere",
+        "data.0.event.status": "on_sale",
+        "pagination.total": 1
+      },
+      "save": {
+        "sale": "data.0.event.id"
+      }
+    },
+    {
+      "name": "the seeded on_sale event has five stocked products",
+      "method": "GET",
+      "path": "/api/v1/products/events/{{sale}}/menu",
+      "expect": 200,
+      "match": {
+        "pagination.total": 5,
+        "data.0.stock_available": 100
+      }
+    },
+    {
+      "name": "find the seeded paused event",
+      "method": "GET",
+      "path": "/api/v1/admin/events?status=paused&q=Comedy%20Gala",
+      "expect": 200,
+      "as": "admin",
+      "match": {
+        "data.0.event.name": "Comedy Gala",
+        "data.0.event.status": "paused",
+        "pagination.total": 1
+      },
+      "save": {
+        "paused": "data.0.event.id"
+      }
+    },
+    {
+      "name": "the seeded paused event has five stocked products",
+      "method": "GET",
+      "path": "/api/v1/products/events/{{paused}}/menu",
+      "expect": 200,
+      "match": {
+        "pagination.total": 5,
+        "data.0.stock_available": 100
+      }
+    },
+    {
       "name": "admin lists events",
       "method": "GET",
       "path": "/api/v1/admin/events?limit=100",

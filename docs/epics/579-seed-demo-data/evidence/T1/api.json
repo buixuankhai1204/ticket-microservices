@@ -10,12 +10,12 @@
     "passed": true,
     "missing": [],
     "request": {
-      "email": "e2e-02081732@example.com",
+      "email": "e2e-8050c430@example.com",
       "password": "<redacted>"
     },
     "response": {
-      "id": "668eea6a-8f4f-4a86-b40b-c7152130b864",
-      "email": "e2e-02081732@example.com"
+      "id": "9904eb69-ce1c-4056-b49a-b8456a6bb27d",
+      "email": "e2e-8050c430@example.com"
     }
   },
   {
@@ -29,7 +29,7 @@
     "passed": true,
     "missing": [],
     "request": {
-      "email": "e2e-02081732@example.com",
+      "email": "e2e-8050c430@example.com",
       "password": "<redacted>"
     },
     "response": {
@@ -47,11 +47,327 @@
     "passed": true,
     "missing": [],
     "request": {
-      "email": "e2e-02081732@example.com",
+      "email": "e2e-8050c430@example.com",
       "password": "<redacted>"
     },
     "response": {
       "token": "<redacted>"
+    }
+  },
+  {
+    "name": "find the seeded on_sale event",
+    "method": "GET",
+    "route": "/api/v1/admin/events?status=on_sale&q=Midnight%20Premiere",
+    "path": "/api/v1/admin/events?status=on_sale&q=Midnight%20Premiere",
+    "as": "admin",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "data": [
+        {
+          "event": {
+            "id": "7907f53d-9b87-4ff2-946c-92011b3be6bb",
+            "name": "Midnight Premiere",
+            "description": "Midnight Premiere at Galaxy Cinema, Hall 1.",
+            "venue": "Galaxy Cinema, Hall 1",
+            "starts_at": "2027-01-06T19:00:00Z",
+            "ends_at": "2027-01-06T22:00:00Z",
+            "created_at": "2026-12-23T02:55:13.056709Z",
+            "status": "on_sale",
+            "cancel_reason": null
+          },
+          "seats": {
+            "capacity": 64,
+            "available": 64,
+            "reserved": 0,
+            "booked": 0
+          }
+        }
+      ],
+      "pagination": {
+        "limit": 20,
+        "offset": 0,
+        "total": 1,
+        "has_more": false
+      }
+    }
+  },
+  {
+    "name": "the seeded on_sale event has five stocked products",
+    "method": "GET",
+    "route": "/api/v1/products/events/{{sale}}/menu",
+    "path": "/api/v1/products/events/7907f53d-9b87-4ff2-946c-92011b3be6bb/menu",
+    "as": "anonymous",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "data": [
+        {
+          "product": {
+            "id": "9ee4e8be-d46b-47b7-ba49-c4ec21407d0f",
+            "sku": "DEMO-DRINK-2",
+            "name": "Craft Cola",
+            "description": "",
+            "category": "drink",
+            "price_minor": 3000,
+            "currency": "USD",
+            "status": "active",
+            "created_at": "2026-12-23T02:55:13.110Z",
+            "updated_at": "2026-12-23T02:55:13.110Z"
+          },
+          "inventory_id": "ca6320c6-56f7-4971-910d-92d3014522cc",
+          "unit_price_minor": 3000,
+          "currency": "USD",
+          "stock_available": 100,
+          "in_stock": true
+        },
+        {
+          "product": {
+            "id": "574172b2-ea33-465a-93fe-c13e4ac621b7",
+            "sku": "DEMO-DRINK-1",
+            "name": "Iced Lemon Tea",
+            "description": "",
+            "category": "drink",
+            "price_minor": 2500,
+            "currency": "USD",
+            "status": "active",
+            "created_at": "2026-12-23T02:55:13.104Z",
+            "updated_at": "2026-12-23T02:55:13.104Z"
+          },
+          "inventory_id": "f3dfae38-1b2e-4942-8f89-b4a6dddaae85",
+          "unit_price_minor": 2500,
+          "currency": "USD",
+          "stock_available": 100,
+          "in_stock": true
+        },
+        {
+          "product": {
+            "id": "c114e38a-c6ef-4472-8b16-8e1cc58207b1",
+            "sku": "DEMO-FOOD-1",
+            "name": "Chicken Banh Mi",
+            "description": "",
+            "category": "food",
+            "price_minor": 4500,
+            "currency": "USD",
+            "status": "active",
+            "created_at": "2026-12-23T02:55:13.117Z",
+            "updated_at": "2026-12-23T02:55:13.117Z"
+          },
+          "inventory_id": "7caeb184-6c29-448a-9b13-1d4be088a241",
+          "unit_price_minor": 4500,
+          "currency": "USD",
+          "stock_available": 100,
+          "in_stock": true
+        },
+        {
+          "product": {
+            "id": "8b66df4f-ddd6-4395-b85f-944c420a8008",
+            "sku": "DEMO-MERCH-1",
+            "name": "Event T-Shirt",
+            "description": "",
+            "category": "merchandise",
+            "price_minor": 25000,
+            "currency": "USD",
+            "status": "active",
+            "created_at": "2026-12-23T02:55:13.135Z",
+            "updated_at": "2026-12-23T02:55:13.135Z"
+          },
+          "inventory_id": "b6c447dd-45a6-41f3-98ec-ee7f350d6310",
+          "unit_price_minor": 25000,
+          "currency": "USD",
+          "stock_available": 100,
+          "in_stock": true
+        },
+        {
+          "product": {
+            "id": "527f6b3f-946f-4d09-986c-1c79bdc0c9fc",
+            "sku": "DEMO-SNACK-1",
+            "name": "Caramel Popcorn",
+            "description": "",
+            "category": "snack",
+            "price_minor": 5000,
+            "currency": "USD",
+            "status": "active",
+            "created_at": "2026-12-23T02:55:13.129Z",
+            "updated_at": "2026-12-23T02:55:13.129Z"
+          },
+          "inventory_id": "cc7090bc-5b58-407a-a750-aef49e4e1ea9",
+          "unit_price_minor": 5000,
+          "currency": "USD",
+          "stock_available": 100,
+          "in_stock": true
+        }
+      ],
+      "pagination": {
+        "limit": 20,
+        "offset": 0,
+        "total": 5,
+        "has_more": false
+      }
+    }
+  },
+  {
+    "name": "find the seeded paused event",
+    "method": "GET",
+    "route": "/api/v1/admin/events?status=paused&q=Comedy%20Gala",
+    "path": "/api/v1/admin/events?status=paused&q=Comedy%20Gala",
+    "as": "admin",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "data": [
+        {
+          "event": {
+            "id": "fffb8876-7eca-4ce5-b30c-47073491bc53",
+            "name": "Comedy Gala",
+            "description": "Comedy Gala at Laugh Factory.",
+            "venue": "Laugh Factory",
+            "starts_at": "2027-03-08T19:00:00Z",
+            "ends_at": "2027-03-08T22:00:00Z",
+            "created_at": "2026-12-23T02:55:13.077958Z",
+            "status": "paused",
+            "cancel_reason": null
+          },
+          "seats": {
+            "capacity": 44,
+            "available": 44,
+            "reserved": 0,
+            "booked": 0
+          }
+        }
+      ],
+      "pagination": {
+        "limit": 20,
+        "offset": 0,
+        "total": 1,
+        "has_more": false
+      }
+    }
+  },
+  {
+    "name": "the seeded paused event has five stocked products",
+    "method": "GET",
+    "route": "/api/v1/products/events/{{paused}}/menu",
+    "path": "/api/v1/products/events/fffb8876-7eca-4ce5-b30c-47073491bc53/menu",
+    "as": "anonymous",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "data": [
+        {
+          "product": {
+            "id": "9ee4e8be-d46b-47b7-ba49-c4ec21407d0f",
+            "sku": "DEMO-DRINK-2",
+            "name": "Craft Cola",
+            "description": "",
+            "category": "drink",
+            "price_minor": 3000,
+            "currency": "USD",
+            "status": "active",
+            "created_at": "2026-12-23T02:55:13.110Z",
+            "updated_at": "2026-12-23T02:55:13.110Z"
+          },
+          "inventory_id": "1dab5232-e355-47a7-8c14-e7b47d579dfc",
+          "unit_price_minor": 3000,
+          "currency": "USD",
+          "stock_available": 100,
+          "in_stock": true
+        },
+        {
+          "product": {
+            "id": "574172b2-ea33-465a-93fe-c13e4ac621b7",
+            "sku": "DEMO-DRINK-1",
+            "name": "Iced Lemon Tea",
+            "description": "",
+            "category": "drink",
+            "price_minor": 2500,
+            "currency": "USD",
+            "status": "active",
+            "created_at": "2026-12-23T02:55:13.104Z",
+            "updated_at": "2026-12-23T02:55:13.104Z"
+          },
+          "inventory_id": "4e19751a-47b4-44b3-b566-c220669461cc",
+          "unit_price_minor": 2500,
+          "currency": "USD",
+          "stock_available": 100,
+          "in_stock": true
+        },
+        {
+          "product": {
+            "id": "c114e38a-c6ef-4472-8b16-8e1cc58207b1",
+            "sku": "DEMO-FOOD-1",
+            "name": "Chicken Banh Mi",
+            "description": "",
+            "category": "food",
+            "price_minor": 4500,
+            "currency": "USD",
+            "status": "active",
+            "created_at": "2026-12-23T02:55:13.117Z",
+            "updated_at": "2026-12-23T02:55:13.117Z"
+          },
+          "inventory_id": "d4665b62-7b23-45ad-b375-9ceb8148f38a",
+          "unit_price_minor": 4500,
+          "currency": "USD",
+          "stock_available": 100,
+          "in_stock": true
+        },
+        {
+          "product": {
+            "id": "8b66df4f-ddd6-4395-b85f-944c420a8008",
+            "sku": "DEMO-MERCH-1",
+            "name": "Event T-Shirt",
+            "description": "",
+            "category": "merchandise",
+            "price_minor": 25000,
+            "currency": "USD",
+            "status": "active",
+            "created_at": "2026-12-23T02:55:13.135Z",
+            "updated_at": "2026-12-23T02:55:13.135Z"
+          },
+          "inventory_id": "cbc0281b-2d9c-475f-a822-062c0ee7ce55",
+          "unit_price_minor": 25000,
+          "currency": "USD",
+          "stock_available": 100,
+          "in_stock": true
+        },
+        {
+          "product": {
+            "id": "527f6b3f-946f-4d09-986c-1c79bdc0c9fc",
+            "sku": "DEMO-SNACK-1",
+            "name": "Caramel Popcorn",
+            "description": "",
+            "category": "snack",
+            "price_minor": 5000,
+            "currency": "USD",
+            "status": "active",
+            "created_at": "2026-12-23T02:55:13.129Z",
+            "updated_at": "2026-12-23T02:55:13.129Z"
+          },
+          "inventory_id": "a79dbb6d-e256-4311-ad91-78fb3bc497a1",
+          "unit_price_minor": 5000,
+          "currency": "USD",
+          "stock_available": 100,
+          "in_stock": true
+        }
+      ],
+      "pagination": {
+        "limit": 20,
+        "offset": 0,
+        "total": 5,
+        "has_more": false
+      }
     }
   },
   {
@@ -69,13 +385,13 @@
       "data": [
         {
           "event": {
-            "id": "5d018fda-59b5-4a42-a5da-cf6686e06b0c",
+            "id": "100653b0-a349-4f3b-8f20-49ff6287cb04",
             "name": "Winter Ballet",
             "description": "Winter Ballet at National Theatre.",
             "venue": "National Theatre",
             "starts_at": "2027-04-22T19:00:00Z",
             "ends_at": "2027-04-22T22:00:00Z",
-            "created_at": "2026-12-23T02:49:21.230124Z",
+            "created_at": "2026-12-23T02:55:13.091035Z",
             "status": "draft",
             "cancel_reason": null
           },
@@ -88,13 +404,13 @@
         },
         {
           "event": {
-            "id": "a0605d09-0aaf-4ba6-863f-6319efa4f111",
+            "id": "9e170e6f-e18e-49b0-8a31-9b7d2ffb305b",
             "name": "Jazz on the Roof",
             "description": "Jazz on the Roof at Skyline Terrace.",
             "venue": "Skyline Terrace",
             "starts_at": "2027-04-02T19:00:00Z",
             "ends_at": "2027-04-02T22:00:00Z",
-            "created_at": "2026-12-23T02:49:21.223395Z",
+            "created_at": "2026-12-23T02:55:13.084813Z",
             "status": "cancelled",
             "cancel_reason": "The rooftop is closed for repairs"
           },
@@ -107,13 +423,13 @@
         },
         {
           "event": {
-            "id": "19771eca-b826-4d8a-8388-6ed583f9e453",
+            "id": "fffb8876-7eca-4ce5-b30c-47073491bc53",
             "name": "Comedy Gala",
             "description": "Comedy Gala at Laugh Factory.",
             "venue": "Laugh Factory",
             "starts_at": "2027-03-08T19:00:00Z",
             "ends_at": "2027-03-08T22:00:00Z",
-            "created_at": "2026-12-23T02:49:21.216392Z",
+            "created_at": "2026-12-23T02:55:13.077958Z",
             "status": "paused",
             "cancel_reason": null
           },
@@ -126,13 +442,13 @@
         },
         {
           "event": {
-            "id": "8584d8f9-395e-4632-b254-21974cbe866d",
+            "id": "94435b28-974a-4aff-a781-ec51b49aead4",
             "name": "DevConf Saigon",
             "description": "DevConf Saigon at Riverside Convention Center.",
             "venue": "Riverside Convention Center",
             "starts_at": "2027-03-23T19:00:00Z",
             "ends_at": "2027-03-23T22:00:00Z",
-            "created_at": "2026-12-23T02:49:21.212643Z",
+            "created_at": "2026-12-23T02:55:13.074092Z",
             "status": "on_sale",
             "cancel_reason": null
           },
@@ -145,13 +461,13 @@
         },
         {
           "event": {
-            "id": "b8114ed6-319e-4b5b-9dd9-521699a25e86",
+            "id": "a45e824e-a74e-426e-a78f-c1d7f88c5c8a",
             "name": "City Derby Final",
             "description": "City Derby Final at Thong Nhat Arena.",
             "venue": "Thong Nhat Arena",
             "starts_at": "2027-02-21T19:00:00Z",
             "ends_at": "2027-02-21T22:00:00Z",
-            "created_at": "2026-12-23T02:49:21.208608Z",
+            "created_at": "2026-12-23T02:55:13.07046Z",
             "status": "on_sale",
             "cancel_reason": null
           },
@@ -233,7 +549,7 @@
     "passed": true,
     "missing": [],
     "request": {
-      "name": "Evidence pause 02081732",
+      "name": "Evidence pause 8050c430",
       "venue": "Evidence Hall",
       "starts_at": "2031-06-01T19:00:00Z",
       "ends_at": "2031-06-01T22:00:00Z",
@@ -251,13 +567,13 @@
     },
     "response": {
       "event": {
-        "id": "c82a7189-3874-478e-a19e-d08fb4d7857e",
-        "name": "Evidence pause 02081732",
+        "id": "264f7427-10d2-4642-bc8f-c7ac8dd0de4e",
+        "name": "Evidence pause 8050c430",
         "description": "",
         "venue": "Evidence Hall",
         "starts_at": "2031-06-01T19:00:00Z",
         "ends_at": "2031-06-01T22:00:00Z",
-        "created_at": "2026-12-23T02:49:36.336287833Z",
+        "created_at": "2026-12-23T02:55:13.542258878Z",
         "status": "on_sale",
         "cancel_reason": null
       },
@@ -278,7 +594,7 @@
     "response": {
       "data": [
         {
-          "id": "4eef2284-6f65-4fbd-b61a-9b05c7d25e0e",
+          "id": "11411b2f-c9e5-4215-9c87-f5e54892564c",
           "sku": "DEMO-MERCH-2",
           "name": "Poster Print",
           "description": "",
@@ -286,11 +602,11 @@
           "price_minor": 12000,
           "currency": "USD",
           "status": "active",
-          "created_at": "2026-12-23T02:49:21.282Z",
-          "updated_at": "2026-12-23T02:49:21.282Z"
+          "created_at": "2026-12-23T02:55:13.138Z",
+          "updated_at": "2026-12-23T02:55:13.138Z"
         },
         {
-          "id": "6d2bc799-e71a-48ec-9116-021559faf74a",
+          "id": "8b66df4f-ddd6-4395-b85f-944c420a8008",
           "sku": "DEMO-MERCH-1",
           "name": "Event T-Shirt",
           "description": "",
@@ -298,11 +614,11 @@
           "price_minor": 25000,
           "currency": "USD",
           "status": "active",
-          "created_at": "2026-12-23T02:49:21.279Z",
-          "updated_at": "2026-12-23T02:49:21.279Z"
+          "created_at": "2026-12-23T02:55:13.135Z",
+          "updated_at": "2026-12-23T02:55:13.135Z"
         },
         {
-          "id": "39bf240a-3255-446f-8bc8-f15abcbd59c6",
+          "id": "c2bb05ab-9aff-4870-8333-838cde022d4e",
           "sku": "DEMO-SNACK-2",
           "name": "Salted Cashews",
           "description": "",
@@ -310,11 +626,11 @@
           "price_minor": 4000,
           "currency": "USD",
           "status": "active",
-          "created_at": "2026-12-23T02:49:21.274Z",
-          "updated_at": "2026-12-23T02:49:21.274Z"
+          "created_at": "2026-12-23T02:55:13.132Z",
+          "updated_at": "2026-12-23T02:55:13.132Z"
         },
         {
-          "id": "e7169894-d534-442a-83c9-5bb0a159b918",
+          "id": "527f6b3f-946f-4d09-986c-1c79bdc0c9fc",
           "sku": "DEMO-SNACK-1",
           "name": "Caramel Popcorn",
           "description": "",
@@ -322,11 +638,11 @@
           "price_minor": 5000,
           "currency": "USD",
           "status": "active",
-          "created_at": "2026-12-23T02:49:21.271Z",
-          "updated_at": "2026-12-23T02:49:21.271Z"
+          "created_at": "2026-12-23T02:55:13.129Z",
+          "updated_at": "2026-12-23T02:55:13.129Z"
         },
         {
-          "id": "860bd40e-1889-4d12-bd1f-332eb8d41656",
+          "id": "26d93af4-7022-449c-bd93-a0cf9a349287",
           "sku": "DEMO-FOOD-3",
           "name": "Beef Sliders",
           "description": "",
@@ -334,8 +650,8 @@
           "price_minor": 9500,
           "currency": "USD",
           "status": "active",
-          "created_at": "2026-12-23T02:49:21.267Z",
-          "updated_at": "2026-12-23T02:49:21.267Z"
+          "created_at": "2026-12-23T02:55:13.124Z",
+          "updated_at": "2026-12-23T02:55:13.124Z"
         }
       ],
       "pagination": {
@@ -363,7 +679,7 @@
       "price_minor": 100
     },
     "response": {
-      "id": "837b8468-abb8-45fe-b9eb-b2846fc91108",
+      "id": "10cca8a2-242d-4474-a1ed-12580783d985",
       "sku": "EVIDENCE-SKU-1",
       "name": "Evidence drink",
       "description": "",
@@ -371,8 +687,8 @@
       "price_minor": 100,
       "currency": "USD",
       "status": "active",
-      "created_at": "2026-12-23T02:49:36.351Z",
-      "updated_at": "2026-12-23T02:49:36.351Z"
+      "created_at": "2026-12-23T02:55:13.555Z",
+      "updated_at": "2026-12-23T02:55:13.555Z"
     }
   },
   {
@@ -399,7 +715,7 @@
     "name": "set stock",
     "method": "PUT",
     "route": "/api/v1/products/events/{{event}}/inventory/{{product}}",
-    "path": "/api/v1/products/events/c82a7189-3874-478e-a19e-d08fb4d7857e/inventory/837b8468-abb8-45fe-b9eb-b2846fc91108",
+    "path": "/api/v1/products/events/264f7427-10d2-4642-bc8f-c7ac8dd0de4e/inventory/10cca8a2-242d-4474-a1ed-12580783d985",
     "as": "admin",
     "expect": 200,
     "status": 200,
@@ -409,22 +725,22 @@
       "stock_total": 100
     },
     "response": {
-      "id": "54cf488c-40c1-43f1-a33c-47f1139bae20",
-      "ticketed_event_id": "c82a7189-3874-478e-a19e-d08fb4d7857e",
-      "product_id": "837b8468-abb8-45fe-b9eb-b2846fc91108",
+      "id": "e32bfe35-6c1c-45dd-abc9-f99eb3c9e2ab",
+      "ticketed_event_id": "264f7427-10d2-4642-bc8f-c7ac8dd0de4e",
+      "product_id": "10cca8a2-242d-4474-a1ed-12580783d985",
       "price_minor": null,
       "stock_total": 100,
       "stock_available": 100,
       "status": "active",
-      "created_at": "2026-12-23T02:49:36.370Z",
-      "updated_at": "2026-12-23T02:49:36.370Z"
+      "created_at": "2026-12-23T02:55:13.578Z",
+      "updated_at": "2026-12-23T02:55:13.578Z"
     }
   },
   {
     "name": "pause the event",
     "method": "POST",
     "route": "/api/v1/admin/events/{{event}}/pause",
-    "path": "/api/v1/admin/events/c82a7189-3874-478e-a19e-d08fb4d7857e/pause",
+    "path": "/api/v1/admin/events/264f7427-10d2-4642-bc8f-c7ac8dd0de4e/pause",
     "as": "admin",
     "expect": 200,
     "status": 200,
@@ -439,7 +755,7 @@
     "name": "cancel the event",
     "method": "POST",
     "route": "/api/v1/admin/events/{{event}}/cancel",
-    "path": "/api/v1/admin/events/c82a7189-3874-478e-a19e-d08fb4d7857e/cancel",
+    "path": "/api/v1/admin/events/264f7427-10d2-4642-bc8f-c7ac8dd0de4e/cancel",
     "as": "admin",
     "expect": 200,
     "status": 200,
