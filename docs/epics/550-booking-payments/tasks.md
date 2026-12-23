@@ -268,6 +268,7 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
 - 2026-12-22: T1 Evidence keeps `GET /healthz 200`. Kong has no `/healthz` route, so that probe runs against the service's published port (`E2E_BASE_URL=http://127.0.0.1:8088`) from its own scenario file; the 401 runs through Kong. Neither the requirements nor the diagrams change.
 - 2026-12-23: the user approved, in chat, a change to design.md D5.3: cancelling a booking also gives its `expired` attempts `failure_reason=booking_cancelled` without changing their status, so a late paid result is refunded and no `PaymentSucceeded` is published. The R13 integration expectation for an expired attempt changes with it. T11 also adds the nullable column `payments.provider_created_at` (the create time signed into the VNPay session), which design.md's data section does not list.
 - 2026-12-23: added `T13-fix` (#586) for integration review findings. No requirement or diagram change.
+- 2026-12-23: the user approved, in chat, closing the lost-webhook refund gap: R16 and D7 now also cover `cancelled` and `expired` attempts that have a provider session (T14-fix, #587), and drawing the paths the code already takes but D1, D3, D4, D6, D7 and D9 did not show (T15-fix, #588).
 
 ## T13-fix — Integration review fixes for payment-service
 
@@ -283,3 +284,34 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
 - **Evidence:** `GET /api/v1/payment-webhooks/stub/{id} 200` and the 303 it posts to, landing on `/payments/return` with the default settings
 - **Environment:** services: payment, booking
 - **Out of scope:** any change to requirements or diagrams (the reaper gap, the saga doc).
+
+## T14-fix — Reconcile cancelled and expired attempts
+
+- **Goal:** a paid booking whose webhook was lost is refunded even when the reaper cancels it first.
+- **Requirements:** R16, R14
+- **Diagram steps:** D7 (update it in this PR)
+- **Skill:** `/new-go-api-endpoint`
+- **Depends on:** T13-fix
+- **Done when:**
+  - [ ] the reconcile job also claims `cancelled` and `expired` attempts with a `provider_ref` that are past `session_expires_at` and have no final provider answer, under the same lock, claim and backoff rules
+  - [ ] a paid answer settles through the existing late-success path (refund, or `PaymentSucceeded` when no conflict exists); a final unpaid answer stops further queries; unreachable or still pending backs off
+  - [ ] D7 in design.md draws this, including the still-pending answer and the 50-try limit
+- **Verify:** `go build ./... && go vet ./...`, `scripts/run-tests.sh unit payment`, `scripts/run-tests.sh integration payment`
+- **Evidence:** `GET /api/v1/payments/{id} 200` for a cancelled attempt the provider reports paid, ending `succeeded` with a refund due
+- **Environment:** services: payment, booking
+- **Out of scope:** booking-service.
+
+## T15-fix — Bring the diagrams and saga doc up to the built code
+
+- **Goal:** design.md and docs/sagas match what is built.
+- **Diagram steps:** D1, D3, D4, D6, D9 (draw only what the code does today)
+- **Skill:** `sequence-diagrams`
+- **Depends on:** T14-fix
+- **Done when:**
+  - [ ] the branches listed in the integration diagram report are drawn
+  - [ ] `docs/sagas/booking-payment.md` matches design.md, has no `(planned)` markers and says implemented; `docs/sagas/README.md` is current; `(planned)` markers in design.md are removed
+  - [ ] `scripts/check-diagrams.py --mode conform` passes
+- **Verify:** `python3 scripts/check-diagrams.py`
+- **Evidence:** none (docs)
+- **Environment:** none
+- **Out of scope:** code.
