@@ -81,11 +81,17 @@ type WebhookRequest struct {
 type AmountLookup func(paymentID uuid.UUID) (amount int64, found bool)
 
 type WebhookEvent struct {
-	Key         string
-	PaymentID   uuid.UUID
-	Outcome     ProviderOutcome
-	Amount      int64
-	ProviderRef string
+	Key           string
+	PaymentID     uuid.UUID
+	Outcome       ProviderOutcome
+	Amount        int64
+	ProviderRef   string
+	TransactionNo string
+}
+
+type ProviderStatus struct {
+	Outcome       ProviderOutcome
+	TransactionNo string
 }
 
 type StatusQuery struct {
@@ -95,18 +101,19 @@ type StatusQuery struct {
 }
 
 type RefundRequest struct {
-	PaymentID   uuid.UUID
-	ProviderRef string
-	Amount      int64
-	PaidAt      time.Time
-	Reason      string
+	PaymentID     uuid.UUID
+	ProviderRef   string
+	TransactionNo string
+	Amount        int64
+	PaidAt        time.Time
+	Reason        string
 }
 
 type PaymentProvider interface {
 	CreateSession(ctx context.Context, req SessionRequest) (Session, error)
 	ExpireSession(ctx context.Context, providerRef string) error
 	ParseWebhook(req WebhookRequest, amountOf AmountLookup) (WebhookEvent, error)
-	QueryStatus(ctx context.Context, q StatusQuery) (ProviderOutcome, error)
+	QueryStatus(ctx context.Context, q StatusQuery) (ProviderStatus, error)
 	Refund(ctx context.Context, req RefundRequest) (refundRef string, err error)
 }
 

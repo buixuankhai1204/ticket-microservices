@@ -15,23 +15,24 @@ import (
 
 type queryProvider struct {
 	fakeProvider
-	outcome  domain.ProviderOutcome
-	queryErr error
-	queried  []domain.StatusQuery
-	inTx     []bool
+	outcome       domain.ProviderOutcome
+	queryErr      error
+	queried       []domain.StatusQuery
+	inTx          []bool
+	transactionNo string
 }
 
-func (p *queryProvider) QueryStatus(_ context.Context, q domain.StatusQuery) (domain.ProviderOutcome, error) {
+func (p *queryProvider) QueryStatus(_ context.Context, q domain.StatusQuery) (domain.ProviderStatus, error) {
 	p.queried = append(p.queried, q)
 	calls := p.db.Calls()
 	p.inTx = append(p.inTx, calls[len(calls)-1] != "commit")
-	return p.outcome, p.queryErr
+	return domain.ProviderStatus{Outcome: p.outcome, TransactionNo: p.transactionNo}, p.queryErr
 }
 
-type fakeSettler struct{ settled []domain.ProviderOutcome }
+type fakeSettler struct{ settled []domain.ProviderStatus }
 
-func (s *fakeSettler) SettleQueried(_ context.Context, _ domain.Payment, outcome domain.ProviderOutcome) (usecase.HandleProviderEventResult, error) {
-	s.settled = append(s.settled, outcome)
+func (s *fakeSettler) SettleQueried(_ context.Context, _ domain.Payment, status domain.ProviderStatus) (usecase.HandleProviderEventResult, error) {
+	s.settled = append(s.settled, status)
 	return usecase.HandleProviderEventResult{}, nil
 }
 
@@ -84,7 +85,7 @@ func TestReconcileActsOnWhatTheProviderSaysAndQueriesItOutsideATransaction(t *te
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			prov := &queryProvider{outcome: tc.outcome, queryErr: tc.queryErr}
+			prov := &queryProvider{outcome: tc.outcome, queryErr: tc.queryErr, transactionNo: "14000001"}
 			prov.expireErr = tc.expireErr
 			db, repo, settler, uc := reconcileFixture(t, prov, &fakeLocker{})
 			p := overdue(tc.ref, 2)
@@ -104,6 +105,11 @@ func TestReconcileActsOnWhatTheProviderSaysAndQueriesItOutsideATransaction(t *te
 			tally, err := uc.Execute(context.Background())
 			if err != nil {
 				t.Fatal(err)
+			}
+			for _, got := range settler.settled {
+				if got.TransactionNo != "14000001" {
+					t.Fatalf("the provider's transaction number was not passed to the settlement: %+v", got)
+				}
 			}
 			if len(prov.queried) != tc.wantQueries || len(settler.settled) != tc.wantSettled || len(prov.expired) != len(tc.wantExpired) {
 				t.Fatalf("queries=%d settled=%d session expiries=%v, tally %+v", len(prov.queried), len(settler.settled), prov.expired, tally)

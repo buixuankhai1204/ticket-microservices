@@ -16,7 +16,6 @@ import (
 	kafkaconsumer "github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/messaging/kafka"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/provider"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/repository/postgres"
-	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/domain"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/config"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/db"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/platform/logger"
@@ -91,15 +90,11 @@ func run(log logger.Logger) error {
 		log,
 		cfg.TrustProxyHeaders,
 	)
-	var stubProvider domain.PaymentProvider
-	if p := providers.Stub(); p != nil {
-		stubProvider = p
-	}
 	handleProviderEvent := usecase.NewHandleProviderEventUseCase(pool, repo)
 	webhooks := httpadapter.NewWebhookHandler(
 		handleProviderEvent,
 		providers,
-		stubProvider,
+		providers.StubWebhooks(),
 		cfg.ReturnURL,
 		log,
 	)

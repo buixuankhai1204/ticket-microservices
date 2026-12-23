@@ -32,7 +32,7 @@ type scriptedStatus struct {
 	queryings int
 }
 
-func (s *scriptedStatus) QueryStatus(context.Context, domain.StatusQuery) (domain.ProviderOutcome, error) {
+func (s *scriptedStatus) QueryStatus(context.Context, domain.StatusQuery) (domain.ProviderStatus, error) {
 	if s.onQuery != nil {
 		s.onQuery()
 	}
@@ -40,7 +40,7 @@ func (s *scriptedStatus) QueryStatus(context.Context, domain.StatusQuery) (domai
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.queryings++
-	return s.outcome, s.err
+	return domain.ProviderStatus{Outcome: s.outcome}, s.err
 }
 
 func (s *scriptedStatus) queries() int {
@@ -231,7 +231,7 @@ func TestALatePaidAnswerAfterReconcileExpiredAndTheBookingWasCancelledIsRefunded
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := usecase.NewHandleProviderEventUseCase(f.pool, repo).SettleQueried(ctx, payment, domain.OutcomePaid); err != nil {
+	if _, err := usecase.NewHandleProviderEventUseCase(f.pool, repo).SettleQueried(ctx, payment, domain.ProviderStatus{Outcome: domain.OutcomePaid}); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.reconcileRow(t, booking); got.status != "succeeded" || got.refund != "pending" || len(tap.Events()) != 0 {

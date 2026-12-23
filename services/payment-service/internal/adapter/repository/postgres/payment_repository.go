@@ -91,7 +91,7 @@ func (r *Repository) MarkSucceededForRefund(ctx context.Context, tx pgx.Tx, book
 
 const paymentColumns = `id, booking_id, user_id, ticketed_event_id, amount_minor, currency, COALESCE(method, ''), status, attempt,
 	COALESCE(provider_ref, ''), COALESCE(failure_reason, ''), hold_expires_at, session_expires_at, refund_status,
-	refund_attempts, COALESCE(refund_ref, ''), COALESCE(refund_failure_reason, ''), paid_at, created_at, updated_at, reconcile_attempts, provider_created_at`
+	refund_attempts, COALESCE(refund_ref, ''), COALESCE(refund_failure_reason, ''), paid_at, created_at, updated_at, reconcile_attempts, provider_created_at, COALESCE(provider_transaction_no, '')`
 
 func scanPayment(row pgx.Row) (domain.Payment, error) {
 	var p domain.Payment
@@ -99,7 +99,7 @@ func scanPayment(row pgx.Row) (domain.Payment, error) {
 	err := row.Scan(&p.ID, &p.BookingID, &p.UserID, &p.TicketedEventID, &p.AmountMinor, &p.Currency, &method, &status,
 		&p.Attempt, &p.ProviderRef, &p.FailureReason, &p.HoldExpiresAt, &p.SessionExpiresAt, &refund,
 		&p.RefundAttempts, &p.RefundRef, &p.RefundFailure, &p.PaidAt, &p.CreatedAt, &p.UpdatedAt,
-		&p.ReconcileAttempts, &p.ProviderCreatedAt)
+		&p.ReconcileAttempts, &p.ProviderCreatedAt, &p.ProviderTransactionNo)
 	p.Method = domain.Method(method)
 	p.Status = domain.PaymentStatus(status)
 	p.RefundStatus = domain.RefundStatus(refund)
@@ -229,15 +229,16 @@ func (r *Repository) ListPayments(ctx context.Context, tx pgx.Tx, userID uuid.UU
 	return out, total, nil
 }
 
-func (r *Repository) SettleAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, forRefund bool, now time.Time) (bool, error) {
+func (r *Repository) SettleAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, forRefund bool, transactionNo string, now time.Time) (bool, error) {
 	tag, err := tx.Exec(ctx,
 		`UPDATE payments
 		 SET status = 'succeeded', updated_at = $3, paid_at = $3,
+		     provider_transaction_no = NULLIF($4, ''),
 		     failure_reason = CASE WHEN $2 THEN failure_reason ELSE NULL END,
 		     refund_status = CASE WHEN $2 THEN 'pending' ELSE 'none' END,
 		     next_refund_at = CASE WHEN $2 THEN $3::timestamptz ELSE NULL END
 		 WHERE id = $1 AND status IN ('payable', 'pending', 'failed', 'cancelled', 'expired')`,
-		id, forRefund, now,
+		id, forRefund, now, transactionNo,
 	)
 	if err != nil {
 		return false, repoErr("settle attempt", err)

@@ -17,7 +17,7 @@ const (
 )
 
 type QueriedSettler interface {
-	SettleQueried(ctx context.Context, p domain.Payment, outcome domain.ProviderOutcome) (HandleProviderEventResult, error)
+	SettleQueried(ctx context.Context, p domain.Payment, status domain.ProviderStatus) (HandleProviderEventResult, error)
 }
 
 type ReconcileSettings struct {
@@ -94,7 +94,7 @@ func (uc *ReconcilePendingUseCase) claim(ctx context.Context, now time.Time) ([]
 func (uc *ReconcilePendingUseCase) reconcileOne(ctx context.Context, p domain.Payment, tally *ReconcileTally) error {
 	detached := context.WithoutCancel(ctx)
 	callCtx, cancelCall := context.WithTimeout(detached, reconcileCallTimeout)
-	plan, cause := uc.askProvider(callCtx, p)
+	plan, status, cause := uc.askProvider(callCtx, p)
 	cancelCall()
 
 	record, cancelRecord := context.WithTimeout(detached, reconcileRecordTimeout)
@@ -102,7 +102,7 @@ func (uc *ReconcilePendingUseCase) reconcileOne(ctx context.Context, p domain.Pa
 
 	switch plan.Action {
 	case domain.ReconcileSettle:
-		if _, err := uc.settler.SettleQueried(record, p, domain.OutcomePaid); err != nil {
+		if _, err := uc.settler.SettleQueried(record, p, status); err != nil {
 			return err
 		}
 		tally.Settled++
@@ -113,26 +113,27 @@ func (uc *ReconcilePendingUseCase) reconcileOne(ctx context.Context, p domain.Pa
 	return uc.retry(record, p, cause, tally)
 }
 
-func (uc *ReconcilePendingUseCase) askProvider(ctx context.Context, p domain.Payment) (domain.ReconcilePlan, string) {
+func (uc *ReconcilePendingUseCase) askProvider(ctx context.Context, p domain.Payment) (domain.ReconcilePlan, domain.ProviderStatus, string) {
+	none := domain.ProviderStatus{}
 	if p.ProviderRef == "" {
-		return domain.ReconcilePlan{Action: domain.ReconcileExpire, Reason: domain.FailureNoProviderSession}, ""
+		return domain.ReconcilePlan{Action: domain.ReconcileExpire, Reason: domain.FailureNoProviderSession}, none, ""
 	}
 	prov, err := uc.providers.For(p.Method)
 	if err != nil {
-		return domain.ReconcilePlan{Action: domain.ReconcileRetry}, err.Error()
+		return domain.ReconcilePlan{Action: domain.ReconcileRetry}, none, err.Error()
 	}
-	outcome, err := prov.QueryStatus(ctx, domain.StatusQuery{PaymentID: p.ID, ProviderRef: p.ProviderRef, CreatedAt: p.ProviderQueryDate()})
+	status, err := prov.QueryStatus(ctx, domain.StatusQuery{PaymentID: p.ID, ProviderRef: p.ProviderRef, CreatedAt: p.ProviderQueryDate()})
 	if err != nil {
-		return domain.ReconcilePlan{Action: domain.ReconcileRetry}, err.Error()
+		return domain.ReconcilePlan{Action: domain.ReconcileRetry}, none, err.Error()
 	}
-	plan := domain.PlanReconcile(outcome)
+	plan := domain.PlanReconcile(status.Outcome)
 	if plan.Action != domain.ReconcileCloseSession {
-		return plan, "provider answered " + string(outcome)
+		return plan, status, "provider answered " + string(status.Outcome)
 	}
 	if err := prov.ExpireSession(ctx, p.ProviderRef); err != nil && !errors.Is(err, domain.ErrNotSupported) {
-		return domain.ReconcilePlan{Action: domain.ReconcileRetry}, "payment still pending: " + err.Error()
+		return domain.ReconcilePlan{Action: domain.ReconcileRetry}, status, "payment still pending: " + err.Error()
 	}
-	return domain.ReconcilePlan{Action: domain.ReconcileExpire, Reason: plan.Reason}, ""
+	return domain.ReconcilePlan{Action: domain.ReconcileExpire, Reason: plan.Reason}, status, ""
 }
 
 func (uc *ReconcilePendingUseCase) expire(ctx context.Context, p domain.Payment, reason string, tally *ReconcileTally) error {

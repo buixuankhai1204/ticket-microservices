@@ -59,8 +59,10 @@ type Payment struct {
 	PaidAt            *time.Time
 	ReconcileAttempts int
 	ProviderCreatedAt *time.Time
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+
+	ProviderTransactionNo string
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
 }
 
 func NewPayable(ev BookingPaymentRequested, now time.Time) (*Payment, error) {

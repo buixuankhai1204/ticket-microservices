@@ -53,5 +53,5 @@ func (p Payment) RefundRequest() RefundRequest {
 	if p.PaidAt != nil {
 		paidAt = *p.PaidAt
 	}
-	return RefundRequest{PaymentID: p.ID, ProviderRef: p.ProviderRef, Amount: p.AmountMinor, PaidAt: paidAt, Reason: FailureBookingCancelled}
+	return RefundRequest{PaymentID: p.ID, ProviderRef: p.ProviderRef, TransactionNo: p.ProviderTransactionNo, Amount: p.AmountMinor, PaidAt: paidAt, Reason: FailureBookingCancelled}
 }

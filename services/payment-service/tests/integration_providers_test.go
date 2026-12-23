@@ -10,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,7 +20,9 @@ import (
 
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/provider/httpx"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/provider/vnpay"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/adapter/repository/postgres"
 	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/domain"
+	"github.com/buixuankhai1204/ticket-microservice-golang/services/payment-service/internal/usecase"
 )
 
 var providerKey = func() string {
@@ -103,7 +107,7 @@ func TestVNPayQueryStatusMapsProviderAnswersAndRejectsAForgedResponse(t *testing
 		srv := httptest.NewServer(f.handler())
 		got, err := vnpayAgainst(srv, providerKey).QueryStatus(context.Background(), domain.StatusQuery{PaymentID: uuid.New(), CreatedAt: time.Now()})
 		srv.Close()
-		if (err == nil) != tc.errNil || got != tc.want || (err != nil && domain.IsTransientProviderError(err) != tc.wantTransient) {
+		if (err == nil) != tc.errNil || got.Outcome != tc.want || (err != nil && domain.IsTransientProviderError(err) != tc.wantTransient) {
 			t.Errorf("%s: got %q, %v", tc.name, got, err)
 		}
 		if f.lastBody["vnp_Command"] != "querydr" || f.lastBody["vnp_SecureHash"] == "" {
@@ -153,5 +157,79 @@ func TestVNPayRefundDuplicateRequestIsNeverSuccess(t *testing.T) {
 		if !domain.IsTransientProviderError(err) {
 			t.Errorf("%s: got %v, want a transient error", name, err)
 		}
+	}
+}
+
+func TestVNPayRefundSendsItsOwnTransactionNumberAndLeavesItOutWhenUnknown(t *testing.T) {
+	for _, transactionNo := range []string{"14000001", ""} {
+		f := &fakeVNPay{responses: []map[string]string{signedResponse(providerKey, map[string]string{"vnp_ResponseCode": "00"})}}
+		srv := httptest.NewServer(f.handler())
+		id := uuid.New()
+		_, err := vnpayAgainst(srv, providerKey).Refund(context.Background(), domain.RefundRequest{
+			PaymentID: id, ProviderRef: id.String(), TransactionNo: transactionNo, Amount: 10000, PaidAt: time.Now(),
+		})
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent, present := f.lastBody["vnp_TransactionNo"]
+		if sent != transactionNo || present != (transactionNo != "") {
+			t.Errorf("transaction number %q: sent %q (present %v)", transactionNo, sent, present)
+		}
+		signed := []string{}
+		for _, k := range []string{
+			"vnp_RequestId", "vnp_Version", "vnp_Command", "vnp_TmnCode", "vnp_TransactionType", "vnp_TxnRef",
+			"vnp_Amount", "vnp_TransactionNo", "vnp_TransactionDate", "vnp_CreateBy", "vnp_CreateDate", "vnp_IpAddr", "vnp_OrderInfo",
+		} {
+			signed = append(signed, f.lastBody[k])
+		}
+		if f.lastBody["vnp_SecureHash"] != vnpay.HMACSHA512(providerKey, strings.Join(signed, "|")) {
+			t.Errorf("transaction number %q: the signature does not keep its slot: %v", transactionNo, f.lastBody)
+		}
+	}
+}
+
+func TestTheTransactionNumberFromTheVNPayWebhookReachesTheRefundRequest(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	booking := uuid.New()
+	if _, err := f.payable.Execute(ctx, requestedFor(booking)); err != nil {
+		t.Fatal(err)
+	}
+	var id uuid.UUID
+	if err := f.pool.QueryRow(ctx,
+		`UPDATE payments SET status = 'pending', method = 'vnpay', provider_ref = id::text WHERE booking_id = $1 RETURNING id`, booking).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeVNPay{responses: []map[string]string{signedResponse(providerKey, map[string]string{"vnp_ResponseCode": "00"})}}
+	srv := httptest.NewServer(fake.handler())
+	defer srv.Close()
+	provider := vnpayAgainst(srv, providerKey)
+
+	query := url.Values{}
+	query.Set("vnp_Amount", "75000000")
+	query.Set("vnp_ResponseCode", "00")
+	query.Set("vnp_TransactionNo", "14000001")
+	query.Set("vnp_TransactionStatus", "00")
+	query.Set("vnp_TxnRef", id.String())
+	query.Set("vnp_SecureHash", vnpay.HMACSHA512(providerKey, query.Encode()))
+	webhooks := usecase.NewHandleProviderEventUseCase(f.pool, postgres.New())
+	if _, err := webhooks.Execute(ctx, usecase.HandleProviderEventInput{
+		Provider: provider, Method: domain.MethodVNPay, Request: domain.WebhookRequest{Query: query},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.cancel.Execute(ctx, cancelledFor(booking)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := refundRunner(f, provider, 3).Execute(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := fake.lastBody["vnp_TransactionNo"]; got != "14000001" {
+		t.Fatalf("refund sent vnp_TransactionNo %q for payment %s", got, id)
+	}
+	if got := f.refundRow(t, booking); got.status != "refunded" {
+		t.Fatalf("row %+v", got)
 	}
 }

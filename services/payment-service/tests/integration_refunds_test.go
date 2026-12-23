@@ -32,8 +32,8 @@ func (s *scriptedRefunds) ExpireSession(context.Context, string) error { return 
 func (s *scriptedRefunds) ParseWebhook(domain.WebhookRequest, domain.AmountLookup) (domain.WebhookEvent, error) {
 	return domain.WebhookEvent{}, nil
 }
-func (s *scriptedRefunds) QueryStatus(context.Context, domain.StatusQuery) (domain.ProviderOutcome, error) {
-	return domain.OutcomePending, nil
+func (s *scriptedRefunds) QueryStatus(context.Context, domain.StatusQuery) (domain.ProviderStatus, error) {
+	return domain.ProviderStatus{Outcome: domain.OutcomePending}, nil
 }
 
 func (s *scriptedRefunds) Refund(_ context.Context, req domain.RefundRequest) (string, error) {
