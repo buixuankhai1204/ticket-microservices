@@ -211,7 +211,7 @@ sequenceDiagram
 
 VNPay refunds use its refund command behind the same port method; the arrows are the same.
 
-### D7 — Reconciliation of a payment stuck pending (planned)
+### D7 — Reconciliation of pending, cancelled and expired attempts
 
 ```mermaid
 sequenceDiagram
@@ -221,20 +221,32 @@ sequenceDiagram
     participant VP as VNPay payment provider
     participant K as Kafka
 
-    PS->>PDB: txn: pg_try_advisory_lock → claim pending attempts past session_expires_at FOR UPDATE SKIP LOCKED (planned)
+    PS->>PDB: txn: pg_try_advisory_lock → claim attempts past session_expires_at that are pending, or cancelled or expired with a provider_ref and no final answer, FOR UPDATE SKIP LOCKED, under 50 tries
     PS->>VP: query the transaction by payment id
     alt provider says paid
-        PS->>PDB: txn: processed_events? → settle as D4 success (planned)
-        PS->>K: PaymentSucceeded (payment.events, key=booking_id) (planned)
-    else provider says failed or no transaction
-        PS->>PDB: txn: pending → expired with reason (planned)
-    else provider unreachable
-        PS->>PDB: txn: reconcile_attempts + 1, next_check_at = now + backoff (planned)
+        PS->>PDB: txn: booking advisory lock → processed_events? → settle as D4 success: attempt succeeded, and refund_status pending on a conflict, otherwise outbox(PaymentSucceeded)
+        opt no conflict
+            PS->>K: PaymentSucceeded (payment.events, key=booking_id)
+        end
+    else provider says failed, expired or no transaction
+        PS->>PDB: txn: pending → expired with reason, and provider_answered_at set on the expired or cancelled attempt
+    else provider still says pending for a pending attempt and has no cancel call
+        PS->>PDB: txn: pending → expired, reconcile_attempts + 1, next_check_at = now + backoff, asked again later
+    else provider still says pending for a cancelled or expired attempt
+        PS->>PDB: txn: reconcile_attempts + 1, next_check_at = now + backoff
+    else provider unreachable, or the settlement fails
+        PS->>PDB: txn: reconcile_attempts + 1, next_check_at = now + backoff
     end
 ```
 
-D7 draws VNPay, and a Stripe attempt has the same shape: the job retrieves the session by `provider_ref` and expires it if still open; an
-attempt with no `provider_ref` is treated as expired.
+D7 draws VNPay, and a Stripe attempt has the same shape: the job retrieves the session by `provider_ref`. For a
+`pending` attempt whose session is still open it expires the session first, which is a final answer, and if that
+call is refused it backs off. It never expires the session of a `cancelled` or `expired` attempt. A `pending`
+attempt with no `provider_ref` is treated as expired, a `cancelled` or `expired` one without it is never claimed.
+
+`provider_answered_at` is a nullable column that marks a `cancelled` or `expired` attempt as answered, so it is not
+asked again. The tries are counted over the life of the attempt, pending and closed together. After the 50th the
+attempt is no longer claimed and is left for an operator.
 
 ### D8 — Stub hosted page (planned)
 

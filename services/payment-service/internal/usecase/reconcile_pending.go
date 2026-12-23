@@ -29,6 +29,7 @@ type ReconcileTally struct {
 	Claimed   int
 	Settled   int
 	Expired   int
+	Closed    int
 	Retrying  int
 	GivenUp   int
 	Abandoned int
@@ -103,12 +104,14 @@ func (uc *ReconcilePendingUseCase) reconcileOne(ctx context.Context, p domain.Pa
 	switch plan.Action {
 	case domain.ReconcileSettle:
 		if _, err := uc.settler.SettleQueried(record, p, status); err != nil {
-			return err
+			return errors.Join(err, uc.retry(record, p, "settlement failed: "+err.Error(), tally))
 		}
 		tally.Settled++
 		return nil
 	case domain.ReconcileExpire:
-		return uc.expire(record, p, plan.Reason, tally)
+		return uc.expire(record, p, plan, tally)
+	case domain.ReconcileClose:
+		return uc.close(record, p, tally)
 	}
 	return uc.retry(record, p, cause, tally)
 }
@@ -126,17 +129,21 @@ func (uc *ReconcilePendingUseCase) askProvider(ctx context.Context, p domain.Pay
 	if err != nil {
 		return domain.ReconcilePlan{Action: domain.ReconcileRetry}, none, err.Error()
 	}
-	plan := domain.PlanReconcile(status.Outcome)
+	plan := domain.PlanReconcile(p.Status, status.Outcome)
 	if plan.Action != domain.ReconcileCloseSession {
 		return plan, status, "provider answered " + string(status.Outcome)
 	}
-	if err := prov.ExpireSession(ctx, p.ProviderRef); err != nil && !errors.Is(err, domain.ErrNotSupported) {
+	err = prov.ExpireSession(ctx, p.ProviderRef)
+	if errors.Is(err, domain.ErrNotSupported) {
+		return domain.ReconcilePlan{Action: domain.ReconcileExpire, Reason: plan.Reason, AwaitsAnswer: true}, status, ""
+	}
+	if err != nil {
 		return domain.ReconcilePlan{Action: domain.ReconcileRetry}, status, "payment still pending: " + err.Error()
 	}
 	return domain.ReconcilePlan{Action: domain.ReconcileExpire, Reason: plan.Reason}, status, ""
 }
 
-func (uc *ReconcilePendingUseCase) expire(ctx context.Context, p domain.Payment, reason string, tally *ReconcileTally) error {
+func (uc *ReconcilePendingUseCase) expire(ctx context.Context, p domain.Payment, plan domain.ReconcilePlan, tally *ReconcileTally) error {
 	tx, err := uc.db.Begin(ctx)
 	if err != nil {
 		return &domain.RepositoryError{Err: err}
@@ -145,15 +152,47 @@ func (uc *ReconcilePendingUseCase) expire(ctx context.Context, p domain.Payment,
 	if err := uc.repo.LockBooking(ctx, tx, p.BookingID); err != nil {
 		return err
 	}
-	expired, err := uc.repo.ExpirePendingAttempt(ctx, tx, p.ID, reason, time.Now().UTC())
+	now := time.Now().UTC()
+	expired, err := uc.repo.ExpirePendingAttempt(ctx, tx, p.ID, plan.Reason, now)
 	if err != nil {
 		return err
+	}
+	if expired {
+		if plan.AwaitsAnswer {
+			_, err = uc.repo.RecordReconcileAttempt(ctx, tx, p.ID, now.Add(domain.ReconcileBackoff(p.ReconcileAttempts+1)))
+		} else {
+			_, err = uc.repo.RecordFinalAnswer(ctx, tx, p.ID, now)
+		}
+		if err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return &domain.RepositoryError{Err: err}
 	}
 	if expired {
 		tally.Expired++
+	} else {
+		tally.Abandoned++
+	}
+	return nil
+}
+
+func (uc *ReconcilePendingUseCase) close(ctx context.Context, p domain.Payment, tally *ReconcileTally) error {
+	tx, err := uc.db.Begin(ctx)
+	if err != nil {
+		return &domain.RepositoryError{Err: err}
+	}
+	defer tx.Rollback(ctx)
+	closed, err := uc.repo.RecordFinalAnswer(ctx, tx, p.ID, time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return &domain.RepositoryError{Err: err}
+	}
+	if closed {
+		tally.Closed++
 	} else {
 		tally.Abandoned++
 	}
@@ -179,7 +218,7 @@ func (uc *ReconcilePendingUseCase) retry(ctx context.Context, p domain.Payment, 
 		tally.Abandoned++
 	case attempts >= domain.MaxReconcileAttempts:
 		tally.GivenUp++
-		uc.log.Error("reconciliation gave up, payment stays pending for an operator", "payment_id", p.ID.String(), "booking_id", p.BookingID.String(), "attempts", attempts, "cause", cause)
+		uc.log.Error("reconciliation gave up, left for an operator", "payment_id", p.ID.String(), "booking_id", p.BookingID.String(), "status", string(p.Status), "attempts", attempts, "cause", cause)
 	default:
 		tally.Retrying++
 		uc.log.Warn("payment not reconciled, will retry", "payment_id", p.ID.String(), "attempts", attempts, "cause", cause)

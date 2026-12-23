@@ -11,11 +11,14 @@ const (
 	ReconcileSettle
 	ReconcileExpire
 	ReconcileCloseSession
+	ReconcileClose
 )
 
 type ReconcilePlan struct {
 	Action ReconcileAction
 	Reason string
+
+	AwaitsAnswer bool
 }
 
 type OverduePayments struct {
@@ -23,7 +26,21 @@ type OverduePayments struct {
 	OldestCreatedAt *time.Time
 }
 
-func PlanReconcile(outcome ProviderOutcome) ReconcilePlan {
+func PlanReconcile(status PaymentStatus, outcome ProviderOutcome) ReconcilePlan {
+	plan := planPendingReconcile(outcome)
+	if status == StatusPending {
+		return plan
+	}
+	switch plan.Action {
+	case ReconcileExpire:
+		return ReconcilePlan{Action: ReconcileClose}
+	case ReconcileCloseSession:
+		return ReconcilePlan{Action: ReconcileRetry}
+	}
+	return plan
+}
+
+func planPendingReconcile(outcome ProviderOutcome) ReconcilePlan {
 	switch outcome {
 	case OutcomePaid:
 		return ReconcilePlan{Action: ReconcileSettle}

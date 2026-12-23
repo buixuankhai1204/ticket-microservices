@@ -1,0 +1,376 @@
+[
+  {
+    "name": "register owner",
+    "method": "POST",
+    "route": "/api/v1/auth/register",
+    "path": "/api/v1/auth/register",
+    "as": "anonymous",
+    "expect": 201,
+    "status": 201,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "email": "e2e-own-cb239498@example.com",
+      "password": "<redacted>"
+    },
+    "response": {
+      "id": "a337c091-4a12-47d7-8b85-df34c55621ba",
+      "email": "e2e-own-cb239498@example.com"
+    }
+  },
+  {
+    "name": "log in owner",
+    "method": "POST",
+    "route": "/api/v1/auth/login",
+    "path": "/api/v1/auth/login",
+    "as": "anonymous",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "email": "e2e-own-cb239498@example.com",
+      "password": "<redacted>"
+    },
+    "response": {
+      "token": "<redacted>"
+    }
+  },
+  {
+    "name": "admin publishes an event",
+    "method": "POST",
+    "route": "/api/v1/events",
+    "path": "/api/v1/events",
+    "as": "admin",
+    "expect": 201,
+    "status": 201,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "name": "T14 reconcile cb239498",
+      "description": "reconcile evidence",
+      "venue": "Test Arena",
+      "starts_at": "2031-01-01T19:00:00Z",
+      "ends_at": "2031-01-01T22:00:00Z",
+      "layout": {
+        "sections": [
+          {
+            "name": "A",
+            "rows": 1,
+            "seats_per_row": 2,
+            "price_minor": 5000
+          }
+        ]
+      }
+    },
+    "response": {
+      "event": {
+        "id": "c15fa99d-46e0-49db-8e72-31b6dc9e9339",
+        "name": "T14 reconcile cb239498",
+        "description": "reconcile evidence",
+        "venue": "Test Arena",
+        "starts_at": "2031-01-01T19:00:00Z",
+        "ends_at": "2031-01-01T22:00:00Z",
+        "created_at": "2026-12-23T07:43:25.738500963Z",
+        "status": "on_sale",
+        "cancel_reason": null
+      },
+      "seat_count": 2
+    }
+  },
+  {
+    "name": "list seats",
+    "method": "GET",
+    "route": "/api/v1/events/{{event}}/seats?limit=10",
+    "path": "/api/v1/events/c15fa99d-46e0-49db-8e72-31b6dc9e9339/seats?limit=10",
+    "as": "anonymous",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "data": [
+        {
+          "id": "9afc4d4a-699b-412c-9b4d-c8738142d41a",
+          "event_id": "c15fa99d-46e0-49db-8e72-31b6dc9e9339",
+          "section": "A",
+          "row": "1",
+          "number": "1",
+          "status": "available",
+          "price_minor": 5000
+        },
+        {
+          "id": "4b2ef876-4b53-4860-8042-af3dace7a98d",
+          "event_id": "c15fa99d-46e0-49db-8e72-31b6dc9e9339",
+          "section": "A",
+          "row": "1",
+          "number": "2",
+          "status": "available",
+          "price_minor": 5000
+        }
+      ],
+      "pagination": {
+        "limit": 10,
+        "offset": 0,
+        "total": 2,
+        "has_more": false
+      }
+    }
+  },
+  {
+    "name": "owner books a seat",
+    "method": "POST",
+    "route": "/api/v1/bookings",
+    "path": "/api/v1/bookings",
+    "as": "user",
+    "expect": 202,
+    "status": 202,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "event_id": "c15fa99d-46e0-49db-8e72-31b6dc9e9339",
+      "seat_ids": [
+        "9afc4d4a-699b-412c-9b4d-c8738142d41a"
+      ]
+    },
+    "response": {
+      "id": "f277702e-489e-4350-b73d-6d23ce1e3f18",
+      "user_id": "a337c091-4a12-47d7-8b85-df34c55621ba",
+      "event_id": "c15fa99d-46e0-49db-8e72-31b6dc9e9339",
+      "seat_ids": [
+        "9afc4d4a-699b-412c-9b4d-c8738142d41a"
+      ],
+      "status": "pending",
+      "failure_reason": null,
+      "hold_expires_at": null,
+      "hold_seconds_remaining": null,
+      "subtotal_minor": null,
+      "total_minor": null,
+      "payment_required": false,
+      "discount": null,
+      "created_at": "2026-12-23T07:43:25.766923213Z",
+      "updated_at": "2026-12-23T07:43:25.766923213Z"
+    }
+  },
+  {
+    "name": "booking is held",
+    "method": "GET",
+    "route": "/api/v1/bookings/{{booking}}",
+    "path": "/api/v1/bookings/f277702e-489e-4350-b73d-6d23ce1e3f18",
+    "as": "user",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "id": "f277702e-489e-4350-b73d-6d23ce1e3f18",
+      "user_id": "a337c091-4a12-47d7-8b85-df34c55621ba",
+      "event_id": "c15fa99d-46e0-49db-8e72-31b6dc9e9339",
+      "seat_ids": [
+        "9afc4d4a-699b-412c-9b4d-c8738142d41a"
+      ],
+      "status": "held",
+      "failure_reason": null,
+      "hold_expires_at": "2026-12-23T07:44:56.588594Z",
+      "hold_seconds_remaining": 88,
+      "subtotal_minor": 5000,
+      "total_minor": 5000,
+      "payment_required": true,
+      "discount": null,
+      "created_at": "2026-12-23T07:43:25.766923Z",
+      "updated_at": "2026-12-23T07:43:26.588594Z"
+    }
+  },
+  {
+    "name": "owner starts checkout",
+    "method": "POST",
+    "route": "/api/v1/bookings/{{booking}}/checkout",
+    "path": "/api/v1/bookings/f277702e-489e-4350-b73d-6d23ce1e3f18/checkout",
+    "as": "user",
+    "expect": 202,
+    "status": 202,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "id": "f277702e-489e-4350-b73d-6d23ce1e3f18",
+      "user_id": "a337c091-4a12-47d7-8b85-df34c55621ba",
+      "event_id": "c15fa99d-46e0-49db-8e72-31b6dc9e9339",
+      "seat_ids": [
+        "9afc4d4a-699b-412c-9b4d-c8738142d41a"
+      ],
+      "status": "held",
+      "failure_reason": null,
+      "hold_expires_at": "2026-12-23T07:44:56.588594Z",
+      "hold_seconds_remaining": 88,
+      "subtotal_minor": 5000,
+      "total_minor": 5000,
+      "payment_required": true,
+      "discount": null,
+      "created_at": "2026-12-23T07:43:25.766923Z",
+      "updated_at": "2026-12-23T07:43:27.804772173Z"
+    }
+  },
+  {
+    "name": "payable attempt appears",
+    "method": "GET",
+    "route": "/api/v1/payments?booking_id={{booking}}",
+    "path": "/api/v1/payments?booking_id=f277702e-489e-4350-b73d-6d23ce1e3f18",
+    "as": "user",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "data": [
+        {
+          "id": "571795b7-8604-45c4-a589-91c896f3fb39",
+          "booking_id": "f277702e-489e-4350-b73d-6d23ce1e3f18",
+          "ticketed_event_id": "c15fa99d-46e0-49db-8e72-31b6dc9e9339",
+          "amount_minor": 5000,
+          "currency": "VND",
+          "status": "payable",
+          "attempt": 1,
+          "hold_expires_at": "2026-12-23T07:44:56.588594Z",
+          "refund_status": "none",
+          "refund_attempts": 0,
+          "reconcile_attempts": 0,
+          "created_at": "2026-12-23T07:43:28.094173Z",
+          "updated_at": "2026-12-23T07:43:28.094173Z"
+        }
+      ],
+      "pagination": {
+        "limit": 20,
+        "offset": 0,
+        "total": 1,
+        "has_more": false
+      }
+    }
+  },
+  {
+    "name": "owner pays by card, no webhook follows",
+    "method": "POST",
+    "route": "/api/v1/payments",
+    "path": "/api/v1/payments",
+    "as": "user",
+    "expect": 201,
+    "status": 201,
+    "passed": true,
+    "missing": [],
+    "request": {
+      "booking_id": "f277702e-489e-4350-b73d-6d23ce1e3f18",
+      "method": "card"
+    },
+    "response": {
+      "id": "571795b7-8604-45c4-a589-91c896f3fb39",
+      "booking_id": "f277702e-489e-4350-b73d-6d23ce1e3f18",
+      "ticketed_event_id": "c15fa99d-46e0-49db-8e72-31b6dc9e9339",
+      "amount_minor": 5000,
+      "currency": "VND",
+      "method": "card",
+      "status": "pending",
+      "attempt": 1,
+      "hold_expires_at": "2026-12-23T07:44:56.588594Z",
+      "session_expires_at": "2026-12-23T07:44:56.588594Z",
+      "refund_status": "none",
+      "refund_attempts": 0,
+      "reconcile_attempts": 0,
+      "redirect_url": "http://localhost:8000/api/v1/payment-webhooks/stub/571795b7-8604-45c4-a589-91c896f3fb39",
+      "created_at": "2026-12-23T07:43:28.094173Z",
+      "updated_at": "2026-12-23T07:43:29.859366924Z"
+    }
+  },
+  {
+    "name": "owner cancels the booking before the session expires",
+    "method": "POST",
+    "route": "/api/v1/bookings/{{booking}}/cancel",
+    "path": "/api/v1/bookings/f277702e-489e-4350-b73d-6d23ce1e3f18/cancel",
+    "as": "user",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "id": "f277702e-489e-4350-b73d-6d23ce1e3f18",
+      "user_id": "a337c091-4a12-47d7-8b85-df34c55621ba",
+      "event_id": "c15fa99d-46e0-49db-8e72-31b6dc9e9339",
+      "seat_ids": [
+        "9afc4d4a-699b-412c-9b4d-c8738142d41a"
+      ],
+      "status": "cancelled",
+      "failure_reason": "user_cancelled",
+      "hold_expires_at": null,
+      "hold_seconds_remaining": null,
+      "subtotal_minor": 5000,
+      "total_minor": 5000,
+      "payment_required": true,
+      "discount": null,
+      "created_at": "2026-12-23T07:43:25.766923Z",
+      "updated_at": "2026-12-23T07:43:29.870434882Z"
+    }
+  },
+  {
+    "name": "the attempt is cancelled",
+    "method": "GET",
+    "route": "/api/v1/payments/{{payment}}",
+    "path": "/api/v1/payments/571795b7-8604-45c4-a589-91c896f3fb39",
+    "as": "user",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "id": "571795b7-8604-45c4-a589-91c896f3fb39",
+      "booking_id": "f277702e-489e-4350-b73d-6d23ce1e3f18",
+      "ticketed_event_id": "c15fa99d-46e0-49db-8e72-31b6dc9e9339",
+      "amount_minor": 5000,
+      "currency": "VND",
+      "method": "card",
+      "status": "cancelled",
+      "attempt": 1,
+      "failure_reason": "booking_cancelled",
+      "hold_expires_at": "2026-12-23T07:44:56.588594Z",
+      "session_expires_at": "2026-12-23T07:44:56.588594Z",
+      "refund_status": "none",
+      "refund_attempts": 0,
+      "reconcile_attempts": 0,
+      "created_at": "2026-12-23T07:43:28.094173Z",
+      "updated_at": "2026-12-23T07:43:30.101148Z"
+    }
+  },
+  {
+    "name": "past expiry the provider says paid: succeeded with a refund due",
+    "method": "GET",
+    "route": "/api/v1/payments/{{payment}}",
+    "path": "/api/v1/payments/571795b7-8604-45c4-a589-91c896f3fb39",
+    "as": "user",
+    "expect": 200,
+    "status": 200,
+    "passed": true,
+    "missing": [],
+    "request": null,
+    "response": {
+      "id": "571795b7-8604-45c4-a589-91c896f3fb39",
+      "booking_id": "f277702e-489e-4350-b73d-6d23ce1e3f18",
+      "ticketed_event_id": "c15fa99d-46e0-49db-8e72-31b6dc9e9339",
+      "amount_minor": 5000,
+      "currency": "VND",
+      "method": "card",
+      "status": "succeeded",
+      "attempt": 1,
+      "failure_reason": "booking_cancelled",
+      "hold_expires_at": "2026-12-23T07:44:56.588594Z",
+      "session_expires_at": "2026-12-23T07:44:56.588594Z",
+      "refund_status": "pending",
+      "refund_attempts": 0,
+      "reconcile_attempts": 0,
+      "created_at": "2026-12-23T07:43:28.094173Z",
+      "updated_at": "2026-12-23T07:44:58.626805Z"
+    }
+  }
+]

@@ -372,7 +372,9 @@ func (r *Repository) ClaimOverduePayments(ctx context.Context, tx pgx.Tx, now, l
 		`UPDATE payments SET next_check_at = $2
 		 WHERE id IN (
 		     SELECT id FROM payments
-		     WHERE status = 'pending' AND session_expires_at <= $1
+		     WHERE (status = 'pending'
+		            OR (status IN ('cancelled', 'expired') AND provider_ref IS NOT NULL AND provider_answered_at IS NULL))
+		       AND session_expires_at <= $1
 		       AND (next_check_at IS NULL OR next_check_at <= $1)
 		       AND reconcile_attempts < $3
 		     ORDER BY COALESCE(next_check_at, session_expires_at), id
@@ -415,11 +417,23 @@ func (r *Repository) ExpirePendingAttempt(ctx context.Context, tx pgx.Tx, id uui
 func (r *Repository) RecordReconcileAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, nextCheckAt time.Time) (bool, error) {
 	tag, err := tx.Exec(ctx,
 		`UPDATE payments SET reconcile_attempts = reconcile_attempts + 1, next_check_at = $2
-		 WHERE id = $1 AND status = 'pending'`,
+		 WHERE id = $1 AND status IN ('pending', 'cancelled', 'expired') AND provider_answered_at IS NULL`,
 		id, nextCheckAt,
 	)
 	if err != nil {
 		return false, repoErr("record reconcile attempt", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (r *Repository) RecordFinalAnswer(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx,
+		`UPDATE payments SET provider_answered_at = $2, next_check_at = NULL
+		 WHERE id = $1 AND status IN ('cancelled', 'expired') AND provider_answered_at IS NULL`,
+		id, now,
+	)
+	if err != nil {
+		return false, repoErr("record final provider answer", err)
 	}
 	return tag.RowsAffected() == 1, nil
 }
