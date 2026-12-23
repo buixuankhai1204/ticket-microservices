@@ -40,8 +40,8 @@ func (p *fakeProvider) ParseWebhook(domain.WebhookRequest, domain.AmountLookup) 
 	return domain.WebhookEvent{}, nil
 }
 
-func (p *fakeProvider) QueryStatus(context.Context, domain.StatusQuery) (domain.ProviderOutcome, error) {
-	return domain.OutcomePending, nil
+func (p *fakeProvider) QueryStatus(context.Context, domain.StatusQuery) (domain.ProviderStatus, error) {
+	return domain.ProviderStatus{Outcome: domain.OutcomePending}, nil
 }
 
 func (p *fakeProvider) Refund(context.Context, domain.RefundRequest) (string, error) { return "", nil }

@@ -189,7 +189,26 @@ func TestQueryStatusNeverAsksVNPayWithAGuessedCreateDate(t *testing.T) {
 	p := New(Config{TmnCode: "TMN", HashSecret: secret, APIURL: "http://127.0.0.1:1"})
 	outcome, err := p.QueryStatus(context.Background(), domain.StatusQuery{PaymentID: uuid.New(), ProviderRef: vectorID})
 	var refused *domain.ProviderError
-	if outcome != "" || !errors.As(err, &refused) || !strings.Contains(refused.Reason, "create date") {
+	if outcome.Outcome != "" || !errors.As(err, &refused) || !strings.Contains(refused.Reason, "create date") {
 		t.Fatalf("got %q, %v", outcome, err)
+	}
+}
+
+func TestParseWebhookReportsVNPaysTransactionNumberAndTreatsZeroAsUnknown(t *testing.T) {
+	for given, want := range map[string]string{"14000001": "14000001", "0": ""} {
+		query := "vnp_Amount=1000000&vnp_ResponseCode=00&vnp_TransactionNo=" + given + "&vnp_TransactionStatus=00&vnp_TxnRef=" + vectorID
+		ev, err := newProvider(secret).ParseWebhook(webhook(t, query+"&vnp_SecureHash="+independentHash(secret, query)), lookup(10000))
+		if err != nil || ev.TransactionNo != want {
+			t.Errorf("transaction number %q: got %q, %v", given, ev.TransactionNo, err)
+		}
+	}
+}
+
+func TestRefundNeverAsksVNPayWithAGuessedCreateDate(t *testing.T) {
+	p := New(Config{TmnCode: "TMN", HashSecret: secret, APIURL: "http://127.0.0.1:1"})
+	_, err := p.Refund(context.Background(), domain.RefundRequest{PaymentID: uuid.New(), TransactionNo: "14000001", Amount: 10000})
+	var refused *domain.ProviderError
+	if !errors.As(err, &refused) || refused.Transient || !strings.Contains(refused.Reason, "create date") {
+		t.Fatalf("got %v", err)
 	}
 }

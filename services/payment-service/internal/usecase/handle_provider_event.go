@@ -73,13 +73,14 @@ func (uc *HandleProviderEventUseCase) Execute(ctx context.Context, in HandleProv
 	return uc.settle(ctx, ev, found)
 }
 
-func (uc *HandleProviderEventUseCase) SettleQueried(ctx context.Context, p domain.Payment, outcome domain.ProviderOutcome) (HandleProviderEventResult, error) {
+func (uc *HandleProviderEventUseCase) SettleQueried(ctx context.Context, p domain.Payment, status domain.ProviderStatus) (HandleProviderEventResult, error) {
 	return uc.settle(ctx, domain.WebhookEvent{
-		Key:         "reconcile:" + p.ID.String() + ":" + string(outcome),
-		PaymentID:   p.ID,
-		Outcome:     outcome,
-		Amount:      p.AmountMinor,
-		ProviderRef: p.ProviderRef,
+		Key:           "reconcile:" + p.ID.String() + ":" + string(status.Outcome),
+		PaymentID:     p.ID,
+		Outcome:       status.Outcome,
+		Amount:        p.AmountMinor,
+		ProviderRef:   p.ProviderRef,
+		TransactionNo: status.TransactionNo,
 	}, p)
 }
 
@@ -169,9 +170,9 @@ func (uc *HandleProviderEventUseCase) apply(ctx context.Context, tx pgx.Tx, ev d
 	case domain.SettleFail:
 		return requireUpdated(uc.repo.FailPendingAttempt(ctx, tx, attempt.ID, plan.Reason, now))
 	case domain.SettleSucceedForRefund:
-		return requireUpdated(uc.repo.SettleAttempt(ctx, tx, attempt.ID, true, now))
+		return requireUpdated(uc.repo.SettleAttempt(ctx, tx, attempt.ID, true, ev.TransactionNo, now))
 	case domain.SettleSucceed:
-		if err := requireUpdated(uc.repo.SettleAttempt(ctx, tx, attempt.ID, false, now)); err != nil {
+		if err := requireUpdated(uc.repo.SettleAttempt(ctx, tx, attempt.ID, false, ev.TransactionNo, now)); err != nil {
 			return err
 		}
 		return uc.repo.WriteOutbox(ctx, tx, published)

@@ -33,7 +33,7 @@ type Repository interface {
 
 	MarkAttemptFailed(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) (updated bool, err error)
 
-	SettleAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, forRefund bool, now time.Time) (updated bool, err error)
+	SettleAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, forRefund bool, transactionNo string, now time.Time) (updated bool, err error)
 
 	FailPendingAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) (updated bool, err error)
 

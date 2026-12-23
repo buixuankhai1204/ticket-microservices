@@ -196,27 +196,6 @@ func TestRefundJobSkipsARowAnotherWorkerTookBackAndWarnsAboutARefundItCouldNotRe
 	}
 }
 
-func TestRefundJobFailsAVNPayRefundWithoutPaidAtInsteadOfGuessingTheDate(t *testing.T) {
-	prov := &refundProvider{ref: "re_1"}
-	_, repo, uc := refundFixture(t, prov)
-	p := claimed(0)
-	p.Method = domain.MethodVNPay
-	expectClaim(repo, p)
-	expectHeartbeat(repo, p, true)
-	repo.EXPECT().ApplyRefundFailure(gomock.Any(), gomock.Any(), p.ID, gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, _ any, _ uuid.UUID, d domain.RefundDecision, _ time.Time) (bool, error) {
-			if d.Status != domain.RefundFailed {
-				t.Fatalf("decision %+v", d)
-			}
-			return true, nil
-		})
-
-	tally, err := uc.Execute(context.Background())
-	if err != nil || tally.Failed != 1 || len(prov.refundedIn) != 0 {
-		t.Fatalf("tally %+v err %v", tally, err)
-	}
-}
-
 func TestRefundJobStopsWithoutCallingTheProviderWhenTheClaimFailsAndStillUnlocks(t *testing.T) {
 	prov := &refundProvider{}
 	db, repo, locker, uc := refundFixtureWithLocker(t, prov, &fakeLocker{})

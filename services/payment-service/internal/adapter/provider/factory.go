@@ -20,6 +20,11 @@ type Factory struct {
 var _ domain.ProviderRegistry = (*Factory)(nil)
 
 func NewFactory(cfg config.Config) *Factory {
+	preregister(string(domain.MethodVNPay))
+	preregister(string(domain.MethodCard))
+	if cfg.ProviderMode == config.ProviderModeStub {
+		preregister(stubMethodLabel)
+	}
 	if cfg.ProviderMode == config.ProviderModeStub {
 		return &Factory{stub: stub.New(stub.Config{
 			Secret:     cfg.StubSecret,
@@ -30,21 +35,21 @@ func NewFactory(cfg config.Config) *Factory {
 		})}
 	}
 	return &Factory{
-		stripe: stripe.New(stripe.Config{
+		stripe: instrument(string(domain.MethodCard), stripe.New(stripe.Config{
 			SecretKey:     cfg.StripeSecretKey,
 			WebhookSecret: cfg.StripeWebhookSecret,
 			Currency:      cfg.Currency,
 			ReturnURL:     cfg.ReturnURL,
 			HTTP:          httpx.DefaultOptions(),
-		}),
-		vnpay: vnpay.New(vnpay.Config{
+		})),
+		vnpay: instrument(string(domain.MethodVNPay), vnpay.New(vnpay.Config{
 			TmnCode:    cfg.VNPayTmnCode,
 			HashSecret: cfg.VNPayHashSecret,
 			PayURL:     cfg.VNPayPayURL,
 			APIURL:     cfg.VNPayAPIURL,
 			ReturnURL:  cfg.ReturnURL,
 			HTTP:       httpx.DefaultOptions(),
-		}),
+		})),
 	}
 }
 
@@ -53,7 +58,7 @@ func (f *Factory) For(method domain.Method) (domain.PaymentProvider, error) {
 		if method != domain.MethodVNPay && method != domain.MethodCard {
 			return nil, domain.ErrInvalidMethod
 		}
-		return f.stub, nil
+		return instrument(string(method), f.stub), nil
 	}
 	switch method {
 	case domain.MethodVNPay:
@@ -62,6 +67,13 @@ func (f *Factory) For(method domain.Method) (domain.PaymentProvider, error) {
 		return f.stripe, nil
 	}
 	return nil, fmt.Errorf("%w: %q", domain.ErrInvalidMethod, string(method))
+}
+
+func (f *Factory) StubWebhooks() domain.PaymentProvider {
+	if f.stub == nil {
+		return nil
+	}
+	return instrument(stubMethodLabel, f.stub)
 }
 
 func (f *Factory) Stub() *stub.Provider {

@@ -270,7 +270,7 @@ func TestSettlingWritesTheOutboxRowAndDeletesItInTheSameTransactionAndARollbackL
 	rolledBack := errors.New("rolled back")
 	err := f.inTx(t, func(tx pgx.Tx) error {
 		p := attempts(tx)[0]
-		if ok, err := repo.SettleAttempt(ctx, tx, id, false, time.Now().UTC()); err != nil || !ok {
+		if ok, err := repo.SettleAttempt(ctx, tx, id, false, "", time.Now().UTC()); err != nil || !ok {
 			t.Fatalf("settle ok=%v err=%v", ok, err)
 		}
 		if err := repo.WriteOutbox(ctx, tx, domain.NewPaymentSucceeded(p, time.Now().UTC())); err != nil {
@@ -284,7 +284,7 @@ func TestSettlingWritesTheOutboxRowAndDeletesItInTheSameTransactionAndARollbackL
 
 	if err := f.inTx(t, func(tx pgx.Tx) error {
 		p := attempts(tx)[0]
-		if ok, err := repo.SettleAttempt(ctx, tx, id, false, time.Now().UTC()); err != nil || !ok {
+		if ok, err := repo.SettleAttempt(ctx, tx, id, false, "", time.Now().UTC()); err != nil || !ok {
 			t.Fatalf("settle ok=%v err=%v", ok, err)
 		}
 		return repo.WriteOutbox(ctx, tx, domain.NewPaymentSucceeded(p, time.Now().UTC()))
@@ -321,10 +321,10 @@ func TestSettleAttemptStoresARefundDebtAndFailPendingOnlyTouchesAPendingAttempt(
 		if ok, err := repo.FailPendingAttempt(ctx, tx, id, "provider_failed", time.Now().UTC()); err != nil || ok {
 			t.Fatalf("a cancelled attempt was failed: ok=%v err=%v", ok, err)
 		}
-		if ok, err := repo.SettleAttempt(ctx, tx, id, true, time.Now().UTC()); err != nil || !ok {
+		if ok, err := repo.SettleAttempt(ctx, tx, id, true, "", time.Now().UTC()); err != nil || !ok {
 			t.Fatalf("settle ok=%v err=%v", ok, err)
 		}
-		if ok, err := repo.SettleAttempt(ctx, tx, id, true, time.Now().UTC()); err != nil || ok {
+		if ok, err := repo.SettleAttempt(ctx, tx, id, true, "", time.Now().UTC()); err != nil || ok {
 			t.Fatalf("a succeeded attempt was settled again: ok=%v err=%v", ok, err)
 		}
 		return nil

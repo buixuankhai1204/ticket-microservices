@@ -213,28 +213,28 @@ func sessionExpired(s session) error {
 	}
 }
 
-func (p *Provider) QueryStatus(ctx context.Context, q domain.StatusQuery) (domain.ProviderOutcome, error) {
+func (p *Provider) QueryStatus(ctx context.Context, q domain.StatusQuery) (domain.ProviderStatus, error) {
 	if !p.configured() {
-		return "", domain.ErrNotConfigured
+		return domain.ProviderStatus{}, domain.ErrNotConfigured
 	}
 	if q.ProviderRef == "" {
-		return domain.OutcomeExpired, nil
+		return domain.ProviderStatus{Outcome: domain.OutcomeExpired}, nil
 	}
 	s, err := p.retrieve(ctx, q.ProviderRef)
 	if err != nil {
-		return "", err
+		return domain.ProviderStatus{}, err
 	}
 	switch {
 	case s.Status == statusComplete && s.PaymentStatus == payStatusPaid:
-		return domain.OutcomePaid, nil
+		return domain.ProviderStatus{Outcome: domain.OutcomePaid}, nil
 	case s.Status == statusComplete && s.PaymentStatus == payStatusUnpd:
-		return domain.OutcomePending, nil
+		return domain.ProviderStatus{Outcome: domain.OutcomePending}, nil
 	case s.Status == statusExpired:
-		return domain.OutcomeExpired, nil
+		return domain.ProviderStatus{Outcome: domain.OutcomeExpired}, nil
 	case s.Status == statusOpen:
-		return domain.OutcomePending, nil
+		return domain.ProviderStatus{Outcome: domain.OutcomePending}, nil
 	default:
-		return "", &domain.ProviderError{Transient: true, Reason: "unmapped session status " + s.Status + "/" + s.PaymentStatus}
+		return domain.ProviderStatus{}, &domain.ProviderError{Transient: true, Reason: "unmapped session status " + s.Status + "/" + s.PaymentStatus}
 	}
 }
 

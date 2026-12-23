@@ -80,7 +80,7 @@ func TestAPaymentOfAnotherMethodIsUnknownToTheWebhook(t *testing.T) {
 
 func TestASuccessLocksTheBookingThenSettlesAndPublishesInOneTransaction(t *testing.T) {
 	p := pendingAttempt()
-	ev := domain.WebhookEvent{Key: "evt_1", PaymentID: p.ID, Outcome: domain.OutcomePaid, Amount: p.AmountMinor}
+	ev := domain.WebhookEvent{Key: "evt_1", PaymentID: p.ID, Outcome: domain.OutcomePaid, Amount: p.AmountMinor, TransactionNo: "14000001"}
 	db := &FakeDB{}
 	repo := NewMockRepository(gomock.NewController(t))
 
@@ -89,8 +89,8 @@ func TestASuccessLocksTheBookingThenSettlesAndPublishesInOneTransaction(t *testi
 		repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), p.BookingID).Return(nil),
 		repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), domain.ProviderEventID("evt_1")).Return(false, nil),
 		repo.EXPECT().ListAttemptsForBooking(gomock.Any(), gomock.Any(), p.BookingID).Return([]domain.Payment{p}, nil),
-		repo.EXPECT().SettleAttempt(gomock.Any(), gomock.Any(), p.ID, false, gomock.Any()).DoAndReturn(
-			func(_ context.Context, tx pgx.Tx, _ uuid.UUID, _ bool, _ time.Time) (bool, error) {
+		repo.EXPECT().SettleAttempt(gomock.Any(), gomock.Any(), p.ID, false, "14000001", gomock.Any()).DoAndReturn(
+			func(_ context.Context, tx pgx.Tx, _ uuid.UUID, _ bool, _ string, _ time.Time) (bool, error) {
 				if db.ReadOnly() || !db.IsCurrentTx(tx) {
 					t.Fatal("settle ran outside the write transaction")
 				}
@@ -141,7 +141,7 @@ func TestALateSuccessForACancelledAttemptIsStoredForRefundWithoutAnEvent(t *test
 	repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), p.BookingID).Return(nil)
 	repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 	repo.EXPECT().ListAttemptsForBooking(gomock.Any(), gomock.Any(), p.BookingID).Return([]domain.Payment{p}, nil)
-	repo.EXPECT().SettleAttempt(gomock.Any(), gomock.Any(), p.ID, true, gomock.Any()).Return(true, nil)
+	repo.EXPECT().SettleAttempt(gomock.Any(), gomock.Any(), p.ID, true, gomock.Any(), gomock.Any()).Return(true, nil)
 
 	if _, err := run(t, db, repo, &scriptedProvider{ask: p.ID, event: ev}); err != nil || !db.Committed() {
 		t.Fatalf("err=%v committed=%v", err, db.Committed())
@@ -185,7 +185,7 @@ func TestAFailureInsideTheTransactionRollsBackAndSurfaces(t *testing.T) {
 	repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), p.BookingID).Return(nil)
 	repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 	repo.EXPECT().ListAttemptsForBooking(gomock.Any(), gomock.Any(), p.BookingID).Return([]domain.Payment{p}, nil)
-	repo.EXPECT().SettleAttempt(gomock.Any(), gomock.Any(), p.ID, false, gomock.Any()).Return(true, nil)
+	repo.EXPECT().SettleAttempt(gomock.Any(), gomock.Any(), p.ID, false, gomock.Any(), gomock.Any()).Return(true, nil)
 	repo.EXPECT().WriteOutbox(gomock.Any(), gomock.Any(), gomock.Any()).Return(boom)
 
 	_, err := run(t, db, repo, &scriptedProvider{ask: p.ID, event: ev})
@@ -208,7 +208,7 @@ func TestASettlementThatMatchesNoAttemptRollsBackBeforeTheOutboxRow(t *testing.T
 	repo.EXPECT().LockBooking(gomock.Any(), gomock.Any(), p.BookingID).Return(nil)
 	repo.EXPECT().MarkEventProcessed(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 	repo.EXPECT().ListAttemptsForBooking(gomock.Any(), gomock.Any(), p.BookingID).Return([]domain.Payment{p}, nil)
-	repo.EXPECT().SettleAttempt(gomock.Any(), gomock.Any(), p.ID, false, gomock.Any()).Return(false, nil)
+	repo.EXPECT().SettleAttempt(gomock.Any(), gomock.Any(), p.ID, false, gomock.Any(), gomock.Any()).Return(false, nil)
 
 	_, err := run(t, db, repo, &scriptedProvider{ask: p.ID, event: ev})
 	calls := db.Calls()

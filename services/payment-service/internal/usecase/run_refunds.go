@@ -162,9 +162,6 @@ func (uc *RunRefundsUseCase) refundOne(ctx context.Context, p domain.Payment, ta
 }
 
 func (uc *RunRefundsUseCase) callProvider(ctx context.Context, p domain.Payment) (string, error) {
-	if p.Method == domain.MethodVNPay && p.PaidAt == nil {
-		return "", &domain.ProviderError{Reason: "paid_at is unknown, VNPay needs the transaction date"}
-	}
 	prov, err := uc.providers.For(p.Method)
 	if err != nil {
 		return "", &domain.ProviderError{Reason: "no provider for method " + string(p.Method)}

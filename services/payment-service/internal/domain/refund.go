@@ -49,9 +49,5 @@ func DecideRefundFailure(previousAttempts int, err error, maxAttempts int, now t
 }
 
 func (p Payment) RefundRequest() RefundRequest {
-	paidAt := p.UpdatedAt
-	if p.PaidAt != nil {
-		paidAt = *p.PaidAt
-	}
-	return RefundRequest{PaymentID: p.ID, ProviderRef: p.ProviderRef, Amount: p.AmountMinor, PaidAt: paidAt, Reason: FailureBookingCancelled}
+	return RefundRequest{PaymentID: p.ID, ProviderRef: p.ProviderRef, TransactionNo: p.ProviderTransactionNo, Amount: p.AmountMinor, CreatedAt: p.ProviderQueryDate(), Reason: FailureBookingCancelled}
 }

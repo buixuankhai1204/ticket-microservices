@@ -198,11 +198,12 @@ func (p *Provider) ParseWebhook(req domain.WebhookRequest, amountOf domain.Amoun
 		outcome = domain.OutcomePaid
 	}
 	return domain.WebhookEvent{
-		Key:         paymentID.String() + ":" + txnNo,
-		PaymentID:   paymentID,
-		Outcome:     outcome,
-		Amount:      want,
-		ProviderRef: txnNo,
+		Key:           paymentID.String() + ":" + txnNo,
+		PaymentID:     paymentID,
+		Outcome:       outcome,
+		Amount:        want,
+		ProviderRef:   txnNo,
+		TransactionNo: transactionNo(txnNo),
 	}, nil
 }
 
@@ -275,41 +276,52 @@ func (p *Provider) queryTransaction(ctx context.Context, q domain.StatusQuery) (
 	})
 }
 
-func (p *Provider) QueryStatus(ctx context.Context, q domain.StatusQuery) (domain.ProviderOutcome, error) {
+func transactionNo(raw string) string {
+	if raw == "0" {
+		return ""
+	}
+	return raw
+}
+
+func (p *Provider) QueryStatus(ctx context.Context, q domain.StatusQuery) (domain.ProviderStatus, error) {
+	none := domain.ProviderStatus{}
 	if !p.configured() {
-		return "", domain.ErrNotConfigured
+		return none, domain.ErrNotConfigured
 	}
 	if q.CreatedAt.IsZero() {
-		return "", &domain.ProviderError{Reason: "the signed create date was not stored, the query would have to guess it"}
+		return none, &domain.ProviderError{Reason: "the signed create date was not stored, the query would have to guess it"}
 	}
 	out, err := p.queryTransaction(ctx, q)
 	if err != nil {
-		return "", err
+		return none, err
 	}
 	switch out.ResponseCode {
 	case successCode:
 	case notFoundCode:
-		return domain.OutcomeNoTransaction, nil
+		return domain.ProviderStatus{Outcome: domain.OutcomeNoTransaction}, nil
 	case systemErrCode:
-		return "", &domain.ProviderError{Transient: true, Reason: "provider system error"}
+		return none, &domain.ProviderError{Transient: true, Reason: "provider system error"}
 	default:
-		return "", &domain.ProviderError{Reason: "query rejected with code " + out.ResponseCode}
+		return none, &domain.ProviderError{Reason: "query rejected with code " + out.ResponseCode}
 	}
 	switch out.TransactionStatus {
 	case "00":
-		return domain.OutcomePaid, nil
+		return domain.ProviderStatus{Outcome: domain.OutcomePaid, TransactionNo: transactionNo(out.TransactionNo)}, nil
 	case "02":
-		return domain.OutcomeFailed, nil
+		return domain.ProviderStatus{Outcome: domain.OutcomeFailed}, nil
 	case "01", "05", "06":
-		return domain.OutcomePending, nil
+		return domain.ProviderStatus{Outcome: domain.OutcomePending}, nil
 	default:
-		return "", &domain.ProviderError{Transient: true, Reason: "unmapped transaction status " + out.TransactionStatus}
+		return none, &domain.ProviderError{Transient: true, Reason: "unmapped transaction status " + out.TransactionStatus}
 	}
 }
 
 func (p *Provider) Refund(ctx context.Context, req domain.RefundRequest) (string, error) {
 	if !p.configured() {
 		return "", domain.ErrNotConfigured
+	}
+	if req.CreatedAt.IsZero() {
+		return "", &domain.ProviderError{Reason: "the signed create date was not stored, the refund would have to guess it"}
 	}
 	now := p.cfg.Now().In(vnLocation).Format(timeLayout)
 	payload := map[string]string{
@@ -320,12 +332,14 @@ func (p *Provider) Refund(ctx context.Context, req domain.RefundRequest) (string
 		"vnp_TransactionType": "02",
 		"vnp_TxnRef":          req.PaymentID.String(),
 		"vnp_Amount":          strconv.FormatInt(req.Amount*amountFactor, 10),
-		"vnp_TransactionNo":   req.ProviderRef,
-		"vnp_TransactionDate": req.PaidAt.In(vnLocation).Format(timeLayout),
+		"vnp_TransactionDate": req.CreatedAt.In(vnLocation).Format(timeLayout),
 		"vnp_CreateBy":        "payment-service",
 		"vnp_CreateDate":      now,
 		"vnp_IpAddr":          "127.0.0.1",
 		"vnp_OrderInfo":       "Refund " + req.PaymentID.String(),
+	}
+	if req.TransactionNo != "" {
+		payload["vnp_TransactionNo"] = req.TransactionNo
 	}
 	out, err := p.call(ctx, payload, []string{
 		"vnp_RequestId", "vnp_Version", "vnp_Command", "vnp_TmnCode", "vnp_TransactionType", "vnp_TxnRef",

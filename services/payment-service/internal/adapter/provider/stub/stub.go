@@ -132,16 +132,16 @@ func (p *Provider) ParseWebhook(req domain.WebhookRequest, amountOf domain.Amoun
 	}, nil
 }
 
-func (p *Provider) QueryStatus(context.Context, domain.StatusQuery) (domain.ProviderOutcome, error) {
+func (p *Provider) QueryStatus(context.Context, domain.StatusQuery) (domain.ProviderStatus, error) {
 	switch p.cfg.QueryMode {
 	case QueryPaid:
-		return domain.OutcomePaid, nil
+		return domain.ProviderStatus{Outcome: domain.OutcomePaid}, nil
 	case QueryFailed:
-		return domain.OutcomeFailed, nil
+		return domain.ProviderStatus{Outcome: domain.OutcomeFailed}, nil
 	case QueryUnreachable:
-		return "", &domain.ProviderError{Transient: true, Reason: "stub provider unreachable"}
+		return domain.ProviderStatus{}, &domain.ProviderError{Transient: true, Reason: "stub provider unreachable"}
 	}
-	return domain.OutcomeExpired, nil
+	return domain.ProviderStatus{Outcome: domain.OutcomeExpired}, nil
 }
 
 func (p *Provider) Refund(_ context.Context, req domain.RefundRequest) (string, error) {

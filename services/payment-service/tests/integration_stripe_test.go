@@ -169,7 +169,7 @@ func TestStripeQueryStatusMapsOnlyDocumentedSessionStates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &fakeStripe{handle: func(int, recorded) (int, string) { return 200, tc.body }}
 			got, err := stripeAgainst(fake.server(t), time.Now()).QueryStatus(context.Background(), domain.StatusQuery{ProviderRef: tc.ref})
-			if (err != nil) != tc.wantErr || got != tc.want || (err != nil && domain.IsTransientProviderError(err) != tc.wantTransient) {
+			if (err != nil) != tc.wantErr || got.Outcome != tc.want || (err != nil && domain.IsTransientProviderError(err) != tc.wantTransient) {
 				t.Fatalf("got %q %v", got, err)
 			}
 			if len(fake.calls()) != tc.wantCalls {

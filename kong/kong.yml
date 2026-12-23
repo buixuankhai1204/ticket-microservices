@@ -195,7 +195,7 @@ services:
         plugins:
           - name: rate-limiting
             config:
-              minute: 60
+              minute: 300
               policy: local
               limit_by: ip
           - name: jwt
