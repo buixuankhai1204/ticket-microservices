@@ -48,6 +48,9 @@ func planSuccess(attempt Payment, attempts []Payment) Settlement {
 	case StatusCancelled, StatusPayable:
 		return Settlement{Action: SettleSucceedForRefund}
 	case StatusFailed, StatusExpired:
+		if attempt.FailureReason == FailureBookingCancelled {
+			return Settlement{Action: SettleSucceedForRefund}
+		}
 		for _, other := range attempts {
 			if other.ID == attempt.ID {
 				continue

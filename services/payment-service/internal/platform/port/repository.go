@@ -29,7 +29,7 @@ type Repository interface {
 
 	CancelAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) (providerRef string, err error)
 
-	SetProviderRef(ctx context.Context, tx pgx.Tx, id uuid.UUID, providerRef string, now time.Time) (updated bool, err error)
+	SetProviderRef(ctx context.Context, tx pgx.Tx, id uuid.UUID, providerRef string, providerCreatedAt, now time.Time) (updated bool, err error)
 
 	MarkAttemptFailed(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) (updated bool, err error)
 
@@ -50,6 +50,14 @@ type Repository interface {
 	ApplyRefundFailure(ctx context.Context, tx pgx.Tx, id uuid.UUID, d domain.RefundDecision, now time.Time) (updated bool, err error)
 
 	CountFailedRefunds(ctx context.Context, tx pgx.Tx) (int, error)
+
+	ClaimOverduePayments(ctx context.Context, tx pgx.Tx, now, leaseUntil time.Time, maxAttempts, limit int) ([]domain.Payment, error)
+
+	ExpirePendingAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) (updated bool, err error)
+
+	RecordReconcileAttempt(ctx context.Context, tx pgx.Tx, id uuid.UUID, nextCheckAt time.Time) (updated bool, err error)
+
+	OverduePayments(ctx context.Context, tx pgx.Tx, now time.Time) (domain.OverduePayments, error)
 
 	GetPayment(ctx context.Context, tx pgx.Tx, id uuid.UUID) (domain.Payment, error)
 

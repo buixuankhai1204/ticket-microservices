@@ -95,7 +95,7 @@ func TestVNPayQueryStatusMapsProviderAnswersAndRejectsAForgedResponse(t *testing
 		{"status 07", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "07"}, providerKey, "", false, true},
 		{"status 09", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "09"}, providerKey, "", false, true},
 		{"unknown status", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "42"}, providerKey, "", false, true},
-		{"not found yet is pending, never expired", map[string]string{"vnp_ResponseCode": "91"}, providerKey, domain.OutcomePending, true, false},
+		{"not found is reported as no transaction", map[string]string{"vnp_ResponseCode": "91"}, providerKey, domain.OutcomeNoTransaction, true, false},
 		{"forged signature", map[string]string{"vnp_ResponseCode": "00", "vnp_TransactionStatus": "00"}, providerKey + "x", "", false, false},
 	}
 	for _, tc := range tests {

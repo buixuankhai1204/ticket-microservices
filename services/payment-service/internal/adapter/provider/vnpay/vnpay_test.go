@@ -184,3 +184,12 @@ func TestExpireSessionRefusesWithoutASecretAndIsNotSupportedWhenConfigured(t *te
 		t.Fatalf("configured: got %v", err)
 	}
 }
+
+func TestQueryStatusNeverAsksVNPayWithAGuessedCreateDate(t *testing.T) {
+	p := New(Config{TmnCode: "TMN", HashSecret: secret, APIURL: "http://127.0.0.1:1"})
+	outcome, err := p.QueryStatus(context.Background(), domain.StatusQuery{PaymentID: uuid.New(), ProviderRef: vectorID})
+	var refused *domain.ProviderError
+	if outcome != "" || !errors.As(err, &refused) || !strings.Contains(refused.Reason, "create date") {
+		t.Fatalf("got %q, %v", outcome, err)
+	}
+}

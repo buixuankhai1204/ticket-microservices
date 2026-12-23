@@ -140,7 +140,7 @@ func (p *Provider) CreateSession(_ context.Context, req domain.SessionRequest) (
 
 	query := canonical(v)
 	redirect := p.cfg.PayURL + "?" + query + "&" + secureHashKey + "=" + p.sign(query)
-	return domain.Session{RedirectURL: redirect, ProviderRef: req.PaymentID.String(), ExpiresAt: req.ExpiresAt}, nil
+	return domain.Session{RedirectURL: redirect, ProviderRef: req.PaymentID.String(), ExpiresAt: req.ExpiresAt, CreatedAt: now}, nil
 }
 
 func orderInfo(req domain.SessionRequest) string {
@@ -279,6 +279,9 @@ func (p *Provider) QueryStatus(ctx context.Context, q domain.StatusQuery) (domai
 	if !p.configured() {
 		return "", domain.ErrNotConfigured
 	}
+	if q.CreatedAt.IsZero() {
+		return "", &domain.ProviderError{Reason: "the signed create date was not stored, the query would have to guess it"}
+	}
 	out, err := p.queryTransaction(ctx, q)
 	if err != nil {
 		return "", err
@@ -286,7 +289,7 @@ func (p *Provider) QueryStatus(ctx context.Context, q domain.StatusQuery) (domai
 	switch out.ResponseCode {
 	case successCode:
 	case notFoundCode:
-		return domain.OutcomePending, nil
+		return domain.OutcomeNoTransaction, nil
 	case systemErrCode:
 		return "", &domain.ProviderError{Transient: true, Reason: "provider system error"}
 	default:

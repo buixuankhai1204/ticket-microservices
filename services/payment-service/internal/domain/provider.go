@@ -23,6 +23,8 @@ const (
 	OutcomeFailed  ProviderOutcome = "failed"
 	OutcomeExpired ProviderOutcome = "expired"
 	OutcomePending ProviderOutcome = "pending"
+
+	OutcomeNoTransaction ProviderOutcome = "no_transaction"
 )
 
 var (
@@ -67,6 +69,7 @@ type Session struct {
 	RedirectURL string
 	ProviderRef string
 	ExpiresAt   time.Time
+	CreatedAt   time.Time
 }
 
 type WebhookRequest struct {
