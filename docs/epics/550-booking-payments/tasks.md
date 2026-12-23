@@ -271,6 +271,7 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
 - 2026-12-23: the user approved, in chat, closing the lost-webhook refund gap: R16 and D7 now also cover `cancelled` and `expired` attempts that have a provider session (T14-fix, #587), and drawing the paths the code already takes but D1, D3, D4, D6, D7 and D9 did not show (T15-fix, #588).
 - 2026-12-23: the user approved, in chat, raising the `/api/v1/payments` rate limit from 60 to 300 requests a minute per IP (epic.md constraints and the design.md API table), because the web app's own polling nearly fills 60. T13-fix makes the change in kong.yml.
 - 2026-12-23: orchestrator's reading of R14 in T14-fix, not a change: "another attempt is `succeeded`" means succeeded and not being refunded, so a refunded superseded payment never causes the customer's live payment to be refunded too.
+- 2026-12-23: the user approved, in chat, hardening the stub default: R21 now also refuses stub mode unless `PAYMENT_ENV` is explicitly `development` or `test` (T16-fix, #592), after the second integration security review.
 
 ## T13-fix — Integration review fixes for payment-service
 
@@ -317,3 +318,16 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
 - **Evidence:** none (docs)
 - **Environment:** none
 - **Out of scope:** code.
+
+## T16-fix — Refuse the stub provider unless the environment is stated
+
+- **Goal:** a deployment that never sets `PAYMENT_ENV` cannot run the stub provider.
+- **Requirements:** R21
+- **Skill:** `/new-go-api-endpoint`
+- **Done when:**
+  - [ ] payment-service refuses to start in stub mode unless `PAYMENT_ENV` is explicitly `development` or `test`; unset, empty or any other value refuses, as `production` does; a test covers each case
+  - [ ] compose, ticket environments, test and e2e scripts still start the stub; `.env.example`, docs and design.md state the rule
+- **Verify:** `go build ./... && go vet ./...`, `scripts/run-tests.sh unit payment`, `scripts/run-tests.sh component payment`
+- **Evidence:** `GET /api/v1/payment-webhooks/stub/{id} 200` on the default local stack
+- **Environment:** services: payment, booking
+- **Out of scope:** authentication on the stub page.
