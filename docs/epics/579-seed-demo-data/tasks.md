@@ -18,7 +18,7 @@ flowchart LR
 
 - **Goal:** `scripts/seed-demo.py` authenticates the admin and creates the events, products and stock, safely and rerunnably.
 - **Requirements:** R1, R2, R5, R6, R7, R8, R9
-- **Diagram steps:** D1.1–D1.18, D3.1–D3.4
+- **Diagram steps:** D1.1–D1.19, D3.1–D3.6
 - **Skill:** none
 - **Files:** `scripts/seed-demo.py`, `scripts/test_seed_demo.py`, `docs/running-locally.md`
 - **Done when:**
@@ -36,7 +36,7 @@ flowchart LR
 
 - **Goal:** the same command adds demo customers with bookings in three states and add-on orders.
 - **Requirements:** R3, R4, R5, R8, R9
-- **Diagram steps:** D2.1–D2.19, D3.5–D3.7
+- **Diagram steps:** D2.1–D2.21, D3.7–D3.9
 - **Skill:** none
 - **Files:** `scripts/seed-demo.py`, `scripts/test_seed_demo.py`, `docs/running-locally.md`
 - **Done when:**
@@ -53,3 +53,7 @@ flowchart LR
 
 Changes after approval. Splitting a task or adding a fix task is recorded here; a change to a
 requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
+
+- Design corrected after integration to match the services: two quoted error messages, the login and
+  booking refusal branches, the product-service 403, and notes on which bookings get orders and which
+  events confirm and cancel write. No code change. Needs a new approval.

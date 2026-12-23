@@ -2,12 +2,12 @@
 id: 579-seed-demo-data
 title: Seed meaningful demo data into the local stack
 issue: 579
-status: integrating
+status: in-review
 merge_policy: auto
 services: [scripts]
-approved_by: buixuankhai1204
-approved_at: 2026-12-23T02:43:47Z
-approved_spec_sha: fadeda747d56a047da97fc9f04bbfa367fd3aa93
+approved_by:
+approved_at:
+approved_spec_sha:
 ---
 
 # Seed meaningful demo data into the local stack
@@ -42,7 +42,7 @@ and customer activity, and running it again adds nothing.
 | R5 | WHEN the script runs again on a stack it already seeded THE script SHALL create no new record for an event name, SKU, customer, (customer, event) booking or order booking that already exists. | script test: a second run sends no creating write apart from the register calls that answer 400, live run: totals unchanged |
 | R6 | IF the admin credential is not allowed to administer events or products THEN THE script SHALL exit with code 2 before any catalog write and print the admin user id and the `.env` variables to set. | script test: 403 gives exit 2, no POST or PUT after it |
 | R7 | IF the gateway URL is not a loopback address THEN THE script SHALL exit non-zero without sending a request. | script test: zero requests received |
-| R8 | WHEN any call answers 429, other than the login throttle `Too many failed attempts`, or an order answers 409 `booking not confirmed`, THE script SHALL retry with a capped wait that honours `Retry-After`. | script test: 429 then success on a login and a write, login throttle not retried, late booking reference then success |
+| R8 | WHEN any call answers 429, other than the login throttle `too many login attempts, try again later`, or an order answers 409 `booking not confirmed`, THE script SHALL retry with a capped wait that honours `Retry-After`. | script test: 429 then success on a login and a write, login throttle not retried, late booking reference then success |
 | R9 | IF the retries run out, a booking is not held in time, or any other call fails unexpectedly THEN THE script SHALL exit non-zero naming the method, route and status, with no password or token in that output. | script test: persistent failure output has no secret |
 
 ## Constraints

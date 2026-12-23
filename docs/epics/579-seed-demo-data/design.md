@@ -44,9 +44,13 @@ sequenceDiagram
     end
     alt SEED_ADMIN_TOKEN not set
         S->>US: POST /api/v1/auth/register {email, password}
-        US-->>S: 201, or 400 email already exists
+        US-->>S: 201, or 400 email already registered
         S->>US: POST /api/v1/auth/login {email, password}
         US-->>S: 200 {token}
+        alt register or login refused
+            US-->>S: any other 400, or 401, or 429 too many login attempts
+            Note over S: exit non-zero
+        end
     end
     S->>ES: GET /api/v1/admin/events
     ES-->>S: 200 names and statuses, all pages
@@ -79,9 +83,13 @@ sequenceDiagram
     participant PS as product-service
 
     S->>US: POST /api/v1/auth/register {email, password}
-    US-->>S: 201, or 400 email already exists
+    US-->>S: 201, or 400 email already registered
     S->>US: POST /api/v1/auth/login {email, password}
     US-->>S: 200 {token}
+    alt wrong password or login throttled
+        US-->>S: 401, or 429 too many login attempts
+        Note over S: exit non-zero
+    end
     S->>BS: GET /api/v1/bookings
     BS-->>S: 200 existing bookings, matched by event
     alt no booking for this customer and event
@@ -89,6 +97,12 @@ sequenceDiagram
         ES-->>S: 200 paged seat map, script picks available seats
         S->>BS: POST /api/v1/bookings {event_id, seat_ids}
         BS-->>S: 202 pending
+        alt booking refused
+            BS-->>S: 400, 404 or 409
+            Note over S: exit non-zero
+        end
+    else a booking already exists
+        Note over S: reuse it. A confirmed or cancelled one gets no further call, a run still exits 0 and counts a planned confirmed or held one as unconfirmed
     end
     Note over BS,ES: seat reservation saga, docs/sagas/seat-reservation.md
     loop while pending, capped
@@ -105,10 +119,15 @@ sequenceDiagram
     else held and planned held
         Note over S: leave it held
     end
+    Note over BS,PS: confirm and cancel write BookingConfirmed or BookingCancelled to the outbox in the same transaction, product-service consumes them
     S->>PS: GET /api/v1/product-orders
-    S->>PS: GET /api/v1/products/events/{eventID}/menu
-    S->>PS: POST /api/v1/product-orders {booking_id, items}
-    PS-->>S: 201 order
+    alt one of the first 5 confirmed bookings with no order
+        S->>PS: GET /api/v1/products/events/{eventID}/menu
+        S->>PS: POST /api/v1/product-orders {booking_id, items}
+        PS-->>S: 201 order
+    else any other booking
+        Note over S: no order
+    end
 ```
 
 ### D3 — Refusals, limits and waits
@@ -123,6 +142,11 @@ sequenceDiagram
     S->>ES: GET /api/v1/admin/events
     alt admin id not listed
         ES-->>S: 403 Forbidden
+        Note over S: exit 2, print the token sub and .env variables
+    end
+    S->>PS: GET /api/v1/products/events/{eventID}/inventory
+    alt admin id not listed for products
+        PS-->>S: 403 Forbidden
         Note over S: exit 2, print the token sub and .env variables
     end
     S->>ES: POST /api/v1/events {name, venue, layout, status}
@@ -163,7 +187,7 @@ No migrations. All writes go through the APIs.
 |---|---|---|---|
 | Admin id not listed | 403 on the two admin reads | exit 2 with instructions, no catalog write | D3 |
 | Account already registered | 400 on register | log in | D1, D2 |
-| Login throttle or wrong password | 401, or 429 `Too many failed attempts` | exit non-zero, a capped wait cannot clear the 15 minute throttle | D2 |
+| Login throttle or wrong password | 401, or 429 `too many login attempts, try again later` | exit non-zero, a capped wait cannot clear the 15 minute throttle | D1, D2 |
 | Kong rate limit on any call, auth and reads included | 429 | wait (`Retry-After` if sent) and retry, capped | D3 |
 | Booking not held in time, or cancelled by the saga | polling | exit non-zero naming the booking | D2 |
 | Confirm refused | non-200 | exit non-zero | D2 |
@@ -198,12 +222,12 @@ Nothing to deploy. Removing the data means resetting the stack's volumes.
 
 | Requirement | Diagram steps | Tasks |
 |---|---|---|
-| R1 | D1.5–D1.12 | T1 |
-| R2 | D1.13–D1.18 | T1 |
-| R3 | D2.1–D2.15 | T2 |
-| R4 | D2.16–D2.19 | T2 |
-| R5 | D1.6, D1.14, D2.2, D2.6, D2.16 | T1, T2 |
-| R6 | D3.1–D3.2 | T1 |
+| R1 | D1.6–D1.13 | T1 |
+| R2 | D1.14–D1.19 | T1 |
+| R3 | D2.1–D2.17 | T2 |
+| R4 | D2.18–D2.21 | T2 |
+| R5 | D1.7, D1.15, D2.2, D2.7, D2.18 | T1, T2 |
+| R6 | D3.1–D3.4 | T1 |
 | R7 | D1 guard alt, before D1.1 | T1 |
-| R8 | D3.4, D3.6 | T1, T2 |
-| R9 | D2.11–D2.13, D3.7 | T1, T2 |
+| R8 | D3.6, D3.8 | T1, T2 |
+| R9 | D1.5, D2.5, D2.12–D2.15, D3.9 | T1, T2 |
