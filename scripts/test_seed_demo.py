@@ -31,6 +31,7 @@ class Fake:
         self.bookings = {}
         self.orders = []
         self.saga = "held"
+        self.confirms_as = "confirmed"
         self.requests = []
         self.failures = []
 
@@ -105,7 +106,7 @@ class Fake:
             if match[2] == "confirm" and booking["status"] != "held":
                 return 409, {"error": "booking cannot be confirmed"}
             if match[2]:
-                booking["status"] = "confirmed" if match[2] == "confirm" else "cancelled"
+                booking["status"] = self.confirms_as if match[2] == "confirm" else "cancelled"
             elif booking["status"] == "pending":
                 booking["status"] = self.saga
             return 200, booking
@@ -252,6 +253,8 @@ class SeedDemoTest(unittest.TestCase):
 
         self.assertEqual(12, len(self.fake.bookings))
         self.assertNotIn("booking-0", [order["booking_id"] for order in self.fake.orders])
+        self.assertIn("booking booking-0 of demo.an@example.com is cancelled, left as it is", self.output)
+        self.assertIn("3 bookings left unconfirmed", self.output)
 
     def test_a_booking_that_is_never_held_ends_the_run(self):
         for saga, reason in (("pending", "was not held in time"), ("cancelled", "was cancelled by the saga")):
@@ -262,6 +265,23 @@ class SeedDemoTest(unittest.TestCase):
 
             self.assertIn(f"booking booking-0 {reason}, GET /api/v1/bookings/booking-0 answered 200", self.output)
             self.assertFalse(self.calls("POST", r".*/confirm"))
+
+    def test_a_booking_left_pending_and_then_cancelled_by_the_saga_ends_the_run(self):
+        self.fake.saga = "pending"
+        self.run_seed()
+        self.fake.saga = "cancelled"
+
+        self.assertEqual(1, self.run_seed(), self.output)
+
+        self.assertIn("booking booking-0 was cancelled by the saga, GET /api/v1/bookings/booking-0", self.output)
+
+    def test_a_confirm_that_does_not_confirm_ends_the_run(self):
+        self.fake.confirms_as = "held"
+
+        self.assertEqual(1, self.run_seed(), self.output)
+
+        self.assertIn("booking booking-0 is held, POST /api/v1/bookings/booking-0/confirm answered 200", self.output)
+        self.assertEqual([], self.fake.orders)
 
     def test_a_refused_confirm_ends_the_run(self):
         self.fake.fail("POST", r".*/confirm", 409, {"error": "booking hold expired"})
@@ -333,7 +353,9 @@ class SeedDemoTest(unittest.TestCase):
     def test_a_ready_token_is_used_without_registering(self):
         self.assertEqual(0, self.run_seed(SEED_ADMIN_TOKEN=TOKEN + "\n"), self.output)
 
+        self.assertEqual(5, len(self.calls("POST", r"/api/v1/auth/register")))
         self.assertEqual(5, len(self.calls("POST", r"/api/v1/auth/login")))
+        self.assertNotIn("root@example.com", self.fake.users)
 
     def test_a_gateway_that_is_not_loopback_receives_nothing(self):
         for url in (

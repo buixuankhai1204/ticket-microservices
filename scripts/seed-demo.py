@@ -279,7 +279,10 @@ def settle_booking(gateway, token, booking, planned):
         booking = wait_for_hold(gateway, token, booking["id"])
     if booking["status"] == "held" and planned != "held":
         action = "confirm" if planned == "confirmed" else "cancel"
-        _, booking = gateway.call("POST", f"/api/v1/bookings/{booking['id']}/{action}", (200,), token=token)
+        route = f"/api/v1/bookings/{booking['id']}/{action}"
+        _, booking = gateway.call("POST", route, (200,), token=token)
+        if booking["status"] != planned:
+            raise SeedError(f"booking {booking['id']} is {booking['status']}, POST {route} answered 200")
         print(f"{booking['status']} booking {booking['id']}")
     return booking
 
@@ -297,7 +300,7 @@ def place_order(gateway, token, booking, number):
 def seed_activity(gateway, env, events, count):
     password = env.get("SEED_CUSTOMER_PASSWORD") or DEFAULT_CUSTOMER_PASSWORD
     emails = [f"demo.{name}@example.com" for name, _ in CUSTOMERS]
-    number, held = 0, 0
+    number, unconfirmed = 0, 0
     for email, (_, quota) in zip(emails, CUSTOMERS):
         token = sign_in(gateway, {"email": email, "password": password})
         bookings = {}
@@ -314,8 +317,12 @@ def seed_activity(gateway, env, events, count):
                 booking = request_booking(gateway, token, event_id, 1 + number % 3)
                 count["created"] += 1
                 print(f"created booking {booking['id']} of {email}")
-            booking = settle_booking(gateway, token, booking, BOOKING_PLAN[number])
-            held += booking["status"] == "held"
+            planned = BOOKING_PLAN[number]
+            booking = settle_booking(gateway, token, booking, planned)
+            if planned != "cancelled" and booking["status"] != "confirmed":
+                unconfirmed += 1
+            if planned == "confirmed" and booking["status"] == "cancelled":
+                print(f"booking {booking['id']} of {email} is cancelled, left as it is")
             if number < ORDERS and booking["status"] == "confirmed":
                 if ordered is None:
                     ordered = {order["booking_id"] for order in gateway.pages(ORDER_ROUTE, token)}
@@ -328,7 +335,7 @@ def seed_activity(gateway, env, events, count):
                     print(f"created order of booking {booking['id']}")
             number += 1
     print(f"demo customers: {', '.join(emails)} with password {password}")
-    return held
+    return unconfirmed
 
 
 def seed(gateway, env, now):
@@ -345,8 +352,8 @@ def seed(gateway, env, now):
     stocked, on_sale = seed_events(gateway, token, found, count, now)
     ids = seed_products(gateway, token, count)
     seed_stock(gateway, token, stocked, ids, count)
-    held = seed_activity(gateway, env, on_sale, count)
-    print(f"done: {count['created']} created, {count['skipped']} skipped, {held} bookings left unconfirmed")
+    unconfirmed = seed_activity(gateway, env, on_sale, count)
+    print(f"done: {count['created']} created, {count['skipped']} skipped, {unconfirmed} bookings left unconfirmed")
     return 0
 
 
