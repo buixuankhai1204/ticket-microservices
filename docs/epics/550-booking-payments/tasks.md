@@ -281,7 +281,7 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
   - [ ] the `payment-routes` rate limit does not cut off the web app's own polling; docs that state the limit match
   - [ ] the provider error-rate alert and the per-outcome provider counters from design.md Observability exist
 - **Verify:** `go build ./... && go vet ./...`, `scripts/run-tests.sh unit payment`, `scripts/run-tests.sh integration payment`
-- **Evidence:** `GET /api/v1/payment-webhooks/stub/{id} 200` and the 303 it posts to, landing on `/payments/return` with the default settings
+- **Evidence:** `GET /api/v1/payment-webhooks/stub/{id} 200` and the 303 it posts to, whose Location is the web app's payment return page with the default settings
 - **Environment:** services: payment, booking
 - **Out of scope:** any change to requirements or diagrams (the reaper gap, the saga doc).
 
