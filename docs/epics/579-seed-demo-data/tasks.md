@@ -6,8 +6,8 @@ Epic: [epic.md](epic.md) · Design: [design.md](design.md)
 
 | ID | Title | Service | Kind | Depends on | Wave | Size | Reviewers | Issue |
 |---|---|---|---|---|---|---|---|---|
-| T1 | Seed the demo catalog | scripts | infra | — | 1 | M | security-reviewer | |
-| T2 | Seed demo customers, bookings and orders | scripts | infra | T1 | 2 | M | security-reviewer | |
+| T1 | Seed the demo catalog | scripts | infra | — | 1 | M | security-reviewer | #581 |
+| T2 | Seed demo customers, bookings and orders | scripts | infra | T1 | 2 | M | security-reviewer | #582 |
 
 ```mermaid
 flowchart LR
