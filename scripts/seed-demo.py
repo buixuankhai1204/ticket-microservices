@@ -3,6 +3,7 @@ import base64
 import datetime
 import http.client
 import json
+import math
 import os
 import sys
 import time
@@ -73,6 +74,7 @@ def retry_delay(header, attempt):
         wait = float(header)
     except (TypeError, ValueError):
         wait = 2.0**attempt
+    wait = wait if math.isfinite(wait) else 2.0**attempt
     return min(max(wait, 1.0), MAX_WAIT_SECONDS)
 
 

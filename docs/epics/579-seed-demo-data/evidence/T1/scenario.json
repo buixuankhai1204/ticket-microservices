@@ -88,11 +88,70 @@
       }
     },
     {
-      "name": "admin lists events",
+      "name": "admin lists all 8 seeded events with their statuses",
       "method": "GET",
       "path": "/api/v1/admin/events?limit=100",
       "expect": 200,
-      "as": "admin"
+      "as": "admin",
+      "match": {
+        "pagination.total": 8,
+        "data.0.event.name": "Winter Ballet",
+        "data.0.event.status": "draft",
+        "data.1.event.name": "Jazz on the Roof",
+        "data.1.event.status": "cancelled",
+        "data.2.event.name": "Comedy Gala",
+        "data.2.event.status": "paused",
+        "data.3.event.name": "DevConf Saigon",
+        "data.3.event.status": "on_sale",
+        "data.4.event.name": "City Derby Final",
+        "data.4.event.status": "on_sale",
+        "data.5.event.name": "Indie Night Live",
+        "data.5.event.status": "on_sale",
+        "data.6.event.name": "Symphony Under Stars",
+        "data.6.event.status": "on_sale",
+        "data.7.event.name": "Midnight Premiere",
+        "data.7.event.status": "on_sale"
+      }
+    },
+    {
+      "name": "seeded on_sale events",
+      "method": "GET",
+      "path": "/api/v1/admin/events?status=on_sale&limit=100",
+      "expect": 200,
+      "as": "admin",
+      "match": {
+        "pagination.total": 5
+      }
+    },
+    {
+      "name": "seeded draft events",
+      "method": "GET",
+      "path": "/api/v1/admin/events?status=draft&limit=100",
+      "expect": 200,
+      "as": "admin",
+      "match": {
+        "pagination.total": 1
+      }
+    },
+    {
+      "name": "seeded paused events",
+      "method": "GET",
+      "path": "/api/v1/admin/events?status=paused&limit=100",
+      "expect": 200,
+      "as": "admin",
+      "match": {
+        "pagination.total": 1
+      }
+    },
+    {
+      "name": "seeded cancelled events",
+      "method": "GET",
+      "path": "/api/v1/admin/events?status=cancelled&limit=100",
+      "expect": 200,
+      "as": "admin",
+      "match": {
+        "pagination.total": 1
+      }
     },
     {
       "name": "non-admin is refused the event list",

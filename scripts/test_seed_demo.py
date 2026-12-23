@@ -225,6 +225,10 @@ class SeedDemoTest(unittest.TestCase):
         self.assertEqual([7, 60, 1], self.waits)
         self.assert_seeded()
 
+    def test_a_retry_after_that_is_not_a_number_of_seconds_falls_back_to_the_backoff(self):
+        for header in ("nan", "inf", "soon", None):
+            self.assertEqual(4, seed_demo.retry_delay(header, 2), header)
+
     def test_the_login_throttle_is_not_retried(self):
         throttle = {"error": "too many login attempts, try again later"}
         self.fake.fail("POST", r"/api/v1/auth/login", 429, throttle)
