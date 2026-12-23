@@ -105,10 +105,10 @@ func NewTombstone(ev BookingCancelled, currency string, now time.Time) (*Payment
 }
 
 func (p Payment) ProviderQueryDate() time.Time {
-	if p.ProviderCreatedAt != nil {
-		return *p.ProviderCreatedAt
+	if p.ProviderCreatedAt == nil {
+		return time.Time{}
 	}
-	return p.CreatedAt
+	return *p.ProviderCreatedAt
 }
 
 func ParseMethod(raw string) (Method, error) {

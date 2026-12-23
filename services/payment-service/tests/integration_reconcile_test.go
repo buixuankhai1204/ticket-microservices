@@ -287,3 +287,25 @@ func TestTheVNPayQueryAsksWithTheCreateDateTheSessionWasSignedWith(t *testing.T)
 		t.Fatal("the provider was never queried")
 	}
 }
+
+func TestAVNPayAttemptWithNoStoredCreateDateBacksOffWithoutAQuery(t *testing.T) {
+	f := newFixture(t)
+	booking := f.overduePending(t, "ref")
+	if _, err := f.pool.Exec(context.Background(), `UPDATE payments SET method = 'vnpay' WHERE booking_id = $1`, booking); err != nil {
+		t.Fatal(err)
+	}
+	asked := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		select {
+		case asked <- struct{}{}:
+		default:
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	f.run(t, reconcileRunner(f, vnpayAgainst(srv, uuid.NewString())))
+	want := reconcileRow{status: "pending", refund: "none", attempts: 1, nextInFuture: true}
+	if got := f.reconcileRow(t, booking); got != want || len(asked) != 0 {
+		t.Fatalf("row %+v, provider asked %d times", got, len(asked))
+	}
+}

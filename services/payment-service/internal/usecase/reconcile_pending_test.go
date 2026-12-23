@@ -136,3 +136,17 @@ func TestReconcileStopsSchedulingAnAttemptAfterTheLastTry(t *testing.T) {
 		t.Fatalf("tally %+v err %v", tally, err)
 	}
 }
+
+func TestReconcileSendsNoQueryDateForAnAttemptWithoutOneRatherThanItsOwnTimestamps(t *testing.T) {
+	prov := &queryProvider{queryErr: &domain.ProviderError{Reason: "no create date"}}
+	_, repo, _, uc := reconcileFixture(t, prov, &fakeLocker{})
+	p := overdue("ref", 0)
+	p.Method, p.CreatedAt, p.ProviderCreatedAt = domain.MethodVNPay, time.Now(), nil
+	expectOverdueClaim(repo, p)
+	repo.EXPECT().RecordReconcileAttempt(gomock.Any(), gomock.Any(), p.ID, gomock.Any()).Return(true, nil)
+
+	tally, err := uc.Execute(context.Background())
+	if err != nil || tally.Retrying != 1 || tally.Expired != 0 || len(prov.queried) != 1 || !prov.queried[0].CreatedAt.IsZero() {
+		t.Fatalf("tally %+v queries %+v err %v", tally, prov.queried, err)
+	}
+}
