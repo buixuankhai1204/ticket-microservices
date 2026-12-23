@@ -19,7 +19,7 @@ says to re-evaluate an orchestrator at that size; the decision is under Decision
 
 ## Sequence diagrams
 
-### D1 — Start checkout and create a VNPay session (planned)
+### D1 — Start checkout and create a VNPay session
 
 ```mermaid
 sequenceDiagram
@@ -32,27 +32,37 @@ sequenceDiagram
     participant PDB as payment DB
     participant VP as VNPay payment provider
 
-    W->>BS: POST /api/v1/bookings/{id}/checkout (planned)
-    BS->>BDB: txn: SELECT booking FOR UPDATE → held and unexpired and discount settled and amount above zero and event open → payment_requested_at + outbox(BookingPaymentRequested) (planned)
-    BS-->>W: 202 Accepted (planned)
-    Note over BDB,K: Debezium tails the WAL
-    BS->>K: BookingPaymentRequested (booking.events, key=booking_id) (planned)
-    K->>PS: BookingPaymentRequested (planned)
-    PS->>PDB: txn: processed_events? → INSERT payments attempt 1 payable ON CONFLICT DO NOTHING (planned)
-    W->>PS: GET /api/v1/payments?booking_id={id} (planned)
-    PS-->>W: 200 OK {payable attempt} (planned)
-    W->>PS: POST /api/v1/payments {booking_id, method vnpay} (planned)
-    PS->>PDB: txn: payable attempt → pending, or cancel the older attempt and INSERT attempt n+1 pending (planned)
-    Note over PS,VP: payment-service signs the VNPay URL itself, no network call
-    PS-->>W: 201 Created {id, status pending, redirect_url} (planned)
-    W->>VP: browser redirect to the hosted page
+    W->>BS: POST /api/v1/bookings/{id}/checkout
+    BS->>BDB: txn: SELECT booking FOR UPDATE → shared event-closure lock → when held and unexpired and event open and checkout not yet started and discount settled and amount above zero: payment_requested_at + outbox(BookingPaymentRequested)
+    alt no such booking for this user
+        BS-->>W: 404 Not Found
+    else event cancelled, not held, hold expired, or checkout not yet started with a pending discount or no amount above zero
+        BS-->>W: 409 Conflict, nothing written
+    else checkout already started
+        BS-->>W: 202 Accepted, nothing written
+    else checkout starts
+        BS-->>W: 202 Accepted
+        Note over BDB,K: Debezium tails the WAL
+        BS->>K: BookingPaymentRequested (booking.events, key=booking_id)
+        K->>PS: BookingPaymentRequested
+        PS->>PDB: txn: processed_events? → INSERT payments attempt 1 payable ON CONFLICT DO NOTHING
+        W->>PS: GET /api/v1/payments?booking_id={id}
+        PS-->>W: 200 OK {payable attempt}
+        W->>PS: POST /api/v1/payments {booking_id, method vnpay}
+        PS->>PDB: txn: booking advisory lock → payable attempt → pending, or cancel the older attempt and INSERT attempt n+1 pending
+        Note over PS,VP: payment-service signs the VNPay URL itself, no network call
+        PS->>PDB: txn: booking advisory lock → provider_ref and provider_created_at on the still pending attempt
+        PS-->>W: 201 Created {id, status pending, redirect_url}
+        W->>VP: browser redirect to the hosted page
+    end
 ```
 
-The consumer (step 6) runs a moment after the 202, so a `POST /api/v1/payments` straight away could find
-no payable row. The web lists the attempts (step 7) until the payable one appears, for up to 10 s, then
-posts (step 9). If the booking was cancelled first, step 6 meets the tombstone from D5 and inserts nothing.
+The consumer (step 9) runs a moment after the 202, so a `POST /api/v1/payments` straight away could find
+no payable row. The web lists the attempts (step 10) until the payable one appears, for up to 10 s, then
+posts (step 12). If the booking was cancelled first, step 9 meets the tombstone from D5 and inserts nothing.
+Step 14 can also find the attempt no longer pending or fail, with the same answers as D3.7 to D3.11.
 
-### D2 — VNPay IPN succeeds and the booking is confirmed (planned)
+### D2 — VNPay IPN succeeds and the booking is confirmed
 
 ```mermaid
 sequenceDiagram
@@ -65,17 +75,17 @@ sequenceDiagram
     participant BS as booking-service
     participant BDB as booking DB
 
-    VP->>PS: GET /api/v1/payment-webhooks/vnpay (planned)
-    PS->>PDB: txn: after the HMAC check, a read-only payment lookup for the amount check, then in the write transaction the booking advisory lock → processed_events? → payments succeeded + outbox(PaymentSucceeded) (planned)
-    PS-->>VP: 200 OK {RspCode 00} (planned)
+    VP->>PS: GET /api/v1/payment-webhooks/vnpay
+    PS->>PDB: txn: after the HMAC check, a read-only payment lookup for the amount check, then in the write transaction the booking advisory lock → processed_events? → payments succeeded + outbox(PaymentSucceeded)
+    PS-->>VP: 200 OK {RspCode 00}
     Note over PDB,K: Debezium tails the WAL
-    PS->>K: PaymentSucceeded (payment.events, key=booking_id) (planned)
-    K->>BS: PaymentSucceeded (planned)
-    BS->>BDB: txn: processed_events? → SELECT booking FOR UPDATE → held and unexpired and discount settled and event open: confirmed + outbox(BookingConfirmed), any other state: no change (planned)
+    PS->>K: PaymentSucceeded (payment.events, key=booking_id)
+    K->>BS: PaymentSucceeded
+    BS->>BDB: txn: processed_events? → SELECT booking FOR UPDATE → held and unexpired and discount settled and event open: confirmed + outbox(BookingConfirmed), any other state: no change
     BS->>K: BookingConfirmed (booking.events, key=booking_id)
     VP->>W: browser redirect to /payments/return
-    W->>PS: GET /api/v1/payments/{id} (planned)
-    PS-->>W: 200 OK {status succeeded} (planned)
+    W->>PS: GET /api/v1/payments/{id}
+    PS-->>W: 200 OK {status succeeded}
     W->>BS: GET /api/v1/bookings/{id}
     BS-->>W: 200 OK {status confirmed}
 ```
@@ -84,7 +94,7 @@ Step 6 commits the offset in every case. A booking that is no longer confirmable
 closed) stays as it is, and the cancellation the reaper or the event closure writes reaches D5, which
 refunds the payment. `BookingConfirmed` (step 7) is written only in the confirm case.
 
-### D3 — Stripe card payment succeeds, or the provider is down (planned)
+### D3 — Stripe card payment succeeds, or the provider is down
 
 ```mermaid
 sequenceDiagram
@@ -95,30 +105,40 @@ sequenceDiagram
     participant SP as Stripe payment provider
     participant K as Kafka
 
-    W->>PS: POST /api/v1/payments {booking_id, method card} (planned)
-    PS->>PDB: txn: payable attempt → pending, session_expires_at = hold expiry (planned)
+    W->>PS: POST /api/v1/payments {booking_id, method card}
+    PS->>PDB: txn: booking advisory lock → payable attempt → pending, session_expires_at = hold expiry
     PS->>SP: POST create Checkout Session with Idempotency-Key = payment id
     alt provider accepts
         SP-->>PS: 200 {session id, url}
-        PS->>PDB: txn: payments.provider_ref = session id (planned)
-        PS-->>W: 201 Created {id, status pending, redirect_url} (planned)
+        PS->>PDB: txn: booking advisory lock → provider_ref = session id on the still pending attempt
+        alt stored
+            PS-->>W: 201 Created {id, status pending, redirect_url}
+        else no longer pending, superseded or cancelled meanwhile
+            PS->>SP: POST expire the new Checkout Session, best effort
+            PS-->>W: 409 Conflict, checkout conflict
+        else the transaction fails
+            PS->>SP: POST expire the new Checkout Session, best effort
+            PS->>PDB: txn: booking advisory lock → pending attempt with no provider_ref failed with reason provider_unavailable
+            PS-->>W: 500 Internal Server Error
+        end
     else provider down or rejects
         SP-->>PS: 503
-        PS->>PDB: txn: payments failed with reason provider_unavailable (planned)
-        PS-->>W: 502 Bad Gateway (planned)
+        PS->>PDB: txn: booking advisory lock → pending attempt failed with reason provider_unavailable
+        PS-->>W: 502 Bad Gateway
     end
     W->>SP: browser redirect, customer pays with Visa or another card
-    SP->>PS: POST /api/v1/payment-webhooks/stripe (planned)
-    PS->>PDB: txn: after the signature check, a read-only payment lookup for the amount check, then in the write transaction the booking advisory lock → processed_events? → payments succeeded + outbox(PaymentSucceeded) (planned)
-    PS-->>SP: 200 OK (planned)
-    PS->>K: PaymentSucceeded (payment.events, key=booking_id) (planned)
+    SP->>PS: POST /api/v1/payment-webhooks/stripe
+    PS->>PDB: txn: after the signature check, a read-only payment lookup for the amount check, then in the write transaction the booking advisory lock → processed_events? → payments succeeded + outbox(PaymentSucceeded)
+    PS-->>SP: 200 OK
+    Note over PDB,K: Debezium tails the WAL
+    PS->>K: PaymentSucceeded (payment.events, key=booking_id)
 ```
 
 A crash between the `pending` commit (step 2) and the provider call leaves a `pending` row with no
 `provider_ref`; D7 settles it as expired once `session_expires_at` passes, and a retry from the customer
 supersedes it at once (D4.12).
 
-### D4 — Rejected, duplicate, failed and late provider events, and pay again (planned)
+### D4 — Rejected, duplicate, failed and late provider events, and pay again
 
 ```mermaid
 sequenceDiagram
@@ -128,30 +148,32 @@ sequenceDiagram
     participant PDB as payment DB
     participant W as web
 
-    SP->>PS: POST /api/v1/payment-webhooks/stripe (planned)
+    SP->>PS: POST /api/v1/payment-webhooks/stripe
     alt signature invalid or unknown payment or amount differs
-        PS-->>SP: 400 Bad Request, nothing written (planned)
+        PS-->>SP: 400 Bad Request, nothing written
     else event id already processed
-        PS->>PDB: txn: after the signature check, the booking advisory lock → processed_events? → exists, no change (planned)
-        PS-->>SP: 200 OK (planned)
+        PS->>PDB: txn: after the signature check, the booking advisory lock → processed_events? → exists, no change
+        PS-->>SP: 200 OK
     else provider reports failed or expired
-        PS->>PDB: txn: after the signature check, the booking advisory lock → processed_events? → pending attempt failed with reason (planned)
-        PS-->>SP: 200 OK (planned)
+        PS->>PDB: txn: after the signature check, the booking advisory lock → processed_events? → pending attempt failed with reason
+        PS-->>SP: 200 OK
     else success on an attempt that is cancelled or failed
-        PS->>PDB: txn: after the signature check, the booking advisory lock → processed_events? → attempt succeeded, and when it was cancelled or the booking is cancelled or another attempt is pending or paid: refund_status pending, no event, otherwise outbox(PaymentSucceeded) (planned)
-        PS-->>SP: 200 OK (planned)
+        PS->>PDB: txn: after the signature check, the booking advisory lock → processed_events? → attempt succeeded, and when it was cancelled or the booking is cancelled or another attempt is pending or paid: refund_status pending, no event, otherwise outbox(PaymentSucceeded)
+        PS-->>SP: 200 OK
     end
-    W->>PS: GET /api/v1/payments/{id} (planned)
-    PS-->>W: 200 OK {status failed, reason} (planned)
-    W->>PS: POST /api/v1/payments {booking_id, method} (planned)
-    PS->>PDB: txn: older pending attempt → cancelled, INSERT attempt n+1 pending (planned)
+    W->>PS: GET /api/v1/payments/{id}
+    PS-->>W: 200 OK {status failed, reason}
+    W->>PS: POST /api/v1/payments {booking_id, method}
+    PS->>PDB: txn: older pending attempt → cancelled, INSERT attempt n+1 pending
     PS->>SP: POST expire the superseded Checkout Session, best effort
-    PS-->>W: 201 Created {id, status pending, redirect_url} (planned)
-    W->>PS: POST /api/v1/payments after the booking was cancelled or the hold expired (planned)
-    PS-->>W: 409 Conflict, no attempt created and no provider call (planned)
+    PS-->>W: 201 Created {id, status pending, redirect_url}
+    W->>PS: POST /api/v1/payments after the booking was cancelled, the hold expired or an attempt already succeeded
+    PS-->>W: 409 Conflict, no attempt created and no provider call
+    W->>PS: POST /api/v1/payments for a booking with no attempt or another user's
+    PS-->>W: 404 Not Found, no attempt created and no provider call
 ```
 
-Webhook handling refinements, approved by the user in chat on 2026-12-22, that the arrows above summarise:
+Webhook handling refinements that the arrows above summarise:
 the signature is always verified before any database read; the amount check reads the payment in its own short
 read-only transaction; the write transaction takes the per-booking advisory lock first (the same lock
 `POST /api/v1/payments` and the cancel consumer take); an event that verifies but names no payment (for example an
@@ -166,7 +188,7 @@ For VNPay the replay arm answers `RspCode 02` and the event key is `vnp_TxnRef` 
 Stripe never tells us a customer walked away, so a new attempt, not an event, ends the older one; if the
 older session was already paid, the success arm above refunds it.
 
-### D5 — Booking cancelled: cancel attempts, refund a paid one, tombstone (planned)
+### D5 — Booking cancelled: cancel attempts, refund a paid one, tombstone
 
 ```mermaid
 sequenceDiagram
@@ -177,16 +199,16 @@ sequenceDiagram
     participant PDB as payment DB
 
     BS->>K: BookingCancelled (booking.events, key=booking_id)
-    K->>PS: BookingCancelled (planned)
-    PS->>PDB: txn: processed_events? → lock the booking's attempts → none: INSERT cancelled attempt 1 with amount 0 as a tombstone, otherwise payable and pending and failed → cancelled with failure_reason booking_cancelled, expired keeps its status and takes failure_reason booking_cancelled, and succeeded → refund_status pending (planned)
-    K->>PS: BookingPaymentRequested, delivered after the cancellation (planned)
-    PS->>PDB: txn: processed_events? → INSERT attempt 1 ON CONFLICT DO NOTHING, the tombstone wins and no payable row appears (planned)
+    K->>PS: BookingCancelled
+    PS->>PDB: txn: processed_events? → lock the booking's attempts → none: INSERT cancelled attempt 1 with amount 0 as a tombstone, otherwise payable and pending and failed → cancelled with failure_reason booking_cancelled, expired keeps its status and takes failure_reason booking_cancelled, and succeeded → refund_status pending
+    K->>PS: BookingPaymentRequested, delivered after the cancellation
+    PS->>PDB: txn: processed_events? → INSERT attempt 1 ON CONFLICT DO NOTHING, the tombstone wins and no payable row appears
 ```
 
 The two events are read by separate consumer groups, so either order can happen. A success that arrives for
 a cancelled attempt is refunded in D4.
 
-### D6 — Refund job (planned)
+### D6 — Refund job
 
 ```mermaid
 sequenceDiagram
@@ -195,17 +217,19 @@ sequenceDiagram
     participant PDB as payment DB
     participant SP as Stripe payment provider
 
-    PS->>PDB: txn: pg_try_advisory_lock → refunding older than 5 min back to pending → claim pending and due FOR UPDATE SKIP LOCKED, mark refunding (planned)
+    Note over PS,PDB: a session advisory lock (pg_try_advisory_lock) is held for the whole run
+    PS->>PDB: txn: refunding older than 5 min gets refund_attempts + 1 and goes back to pending, or failed at the maximum → claim pending and due FOR UPDATE SKIP LOCKED, mark refunding
+    PS->>PDB: txn: before each provider call, heartbeat updated_at while still refunding, otherwise skip the payment
     PS->>SP: POST create refund with Idempotency-Key = payment id
     alt provider accepts
         SP-->>PS: 200 {refund id}
-        PS->>PDB: txn: refund_status refunded, refund_ref set (planned)
+        PS->>PDB: txn: refund_status refunded, refund_ref set
     else transient failure 5xx or timeout or 429
         SP-->>PS: 503
-        PS->>PDB: txn: refund_attempts + 1, next_refund_at = now + backoff, back to pending (planned)
+        PS->>PDB: txn: refund_attempts + 1, next_refund_at = now + backoff, back to pending
     else permanent rejection or attempts exhausted
         SP-->>PS: 400
-        PS->>PDB: txn: refund_status failed with reason (planned)
+        PS->>PDB: txn: refund_status failed with reason
     end
 ```
 
@@ -221,11 +245,13 @@ sequenceDiagram
     participant VP as VNPay payment provider
     participant K as Kafka
 
-    PS->>PDB: txn: pg_try_advisory_lock → claim attempts past session_expires_at that are pending, or cancelled or expired with a provider_ref and no final answer, FOR UPDATE SKIP LOCKED, under 50 tries
+    Note over PS,PDB: a session advisory lock (pg_try_advisory_lock) is held for the whole run
+    PS->>PDB: txn: claim attempts past session_expires_at that are pending, or cancelled or expired with a provider_ref and no final answer, FOR UPDATE SKIP LOCKED, under 50 tries
     PS->>VP: query the transaction by payment id
     alt provider says paid
         PS->>PDB: txn: booking advisory lock → processed_events? → settle as D4 success: attempt succeeded, and refund_status pending on a conflict, otherwise outbox(PaymentSucceeded)
         opt no conflict
+            Note over PDB,K: Debezium tails the WAL
             PS->>K: PaymentSucceeded (payment.events, key=booking_id)
         end
     else provider says failed, expired or no transaction
@@ -248,7 +274,7 @@ attempt with no `provider_ref` is treated as expired, a `cancelled` or `expired`
 asked again. The tries are counted over the life of the attempt, pending and closed together. After the 50th the
 attempt is no longer claimed and is left for an operator.
 
-### D8 — Stub hosted page (planned)
+### D8 — Stub hosted page
 
 ```mermaid
 sequenceDiagram
@@ -258,18 +284,19 @@ sequenceDiagram
     participant PDB as payment DB
     participant K as Kafka
 
-    W->>PS: GET /api/v1/payment-webhooks/stub/{id} (planned)
-    PS-->>W: 200 OK {page with signed outcome buttons} (planned)
-    W->>PS: POST /api/v1/payment-webhooks/stub {payment_id, outcome, signature} (planned)
-    PS->>PDB: txn: after the stub signature check, the booking advisory lock → processed_events? → settle as D2 or D4 (planned)
-    PS-->>W: 303 See Other to PAYMENT_RETURN_URL (planned)
-    PS->>K: PaymentSucceeded (payment.events, key=booking_id) (planned)
+    W->>PS: GET /api/v1/payment-webhooks/stub/{id}
+    PS-->>W: 200 OK {page with signed outcome buttons}
+    W->>PS: POST /api/v1/payment-webhooks/stub {payment_id, outcome, signature}
+    PS->>PDB: txn: after the stub signature check, the booking advisory lock → processed_events? → settle as D2 or D4
+    PS-->>W: 303 See Other to PAYMENT_RETURN_URL
+    Note over PDB,K: Debezium tails the WAL
+    PS->>K: PaymentSucceeded (payment.events, key=booking_id)
 ```
 
 Served only when `PAYMENT_PROVIDER_MODE=stub`; the service refuses to start in that mode when
 `PAYMENT_ENV=production`. Step 6 happens only for the success outcome.
 
-### D9 — A plain confirm and a late discount are refused (planned)
+### D9 — A plain confirm and a late discount are refused
 
 ```mermaid
 sequenceDiagram
@@ -278,9 +305,11 @@ sequenceDiagram
     participant BS as booking-service
 
     W->>BS: POST /api/v1/bookings/{id}/confirm
-    BS-->>W: 409 Conflict {payment_required} (planned)
+    BS-->>W: 409 Conflict {payment_required}
     W->>BS: POST /api/v1/bookings/{id}/discount
-    BS-->>W: 409 Conflict, checkout already started (planned)
+    BS-->>W: 409 Conflict, checkout already started
+    W->>BS: DELETE /api/v1/bookings/{id}/discount
+    BS-->>W: 409 Conflict, checkout already started and a pending or applied discount would be removed
 ```
 
 ## Changes by service
@@ -346,7 +375,7 @@ Failure sequences are D2 and D4 to D7. **Compensation map:** the only compensati
 D6), a new forward step; `BookingConfirmed` is never rolled back. A booking cannot be confirmed without
 payment while `PAYMENTS_ENABLED` (D9). **Stuck-saga policy:** a `payable` attempt needs no sweep, because the
 reaper's `BookingCancelled` cancels it; a `pending` attempt past `session_expires_at` is settled by D7;
-a refund stuck `refunding` for more than five minutes returns to `pending` (D6.1). `session_expires_at` is the
+a refund stuck `refunding` for more than five minutes returns to `pending`, or becomes `failed` at the maximum attempts (D6.1). After 50 reconcile tries a payment is no longer claimed and is left for an operator (D7). `session_expires_at` is the
 hold expiry, so a payment never outlives its hold; a Stripe session lives at least 30 minutes, so D7 expires
 it explicitly. **Infra delta:** topic `payment.events` and its DLQ, the connector `payment-service-outbox`, a
 database in `OUTBOX_DATABASES`, the consumer groups above.
@@ -357,14 +386,19 @@ database in `OUTBOX_DATABASES`, the consumer groups above.
 `amount_minor BIGINT CHECK >= 0` (0 only for a tombstone), `currency TEXT`, `method TEXT` nullable until chosen
 with a `CHECK`, `status TEXT CHECK`, `attempt INT`, `provider_ref TEXT`, `failure_reason TEXT`,
 `hold_expires_at`, `session_expires_at`, `refund_status TEXT CHECK`, `refund_attempts INT`, `next_refund_at`,
-`refund_ref TEXT`, `reconcile_attempts INT`, `next_check_at`, `created_at`, `updated_at`.
+`refund_ref TEXT`, `reconcile_attempts INT`, `next_check_at`, `created_at`, `updated_at`, and the nullable
+`paid_at`, `refund_failure_reason TEXT`, `provider_created_at` (the create time signed into the VNPay session),
+`provider_transaction_no TEXT` (VNPay's own transaction number, sent with a refund) and `provider_answered_at`
+(a `cancelled` or `expired` attempt that the provider has answered).
 
 Lifecycle: `RecordPayable` inserts attempt 1 as `payable`. The first `POST /api/v1/payments` moves it to
 `pending` in place; a later one cancels the older attempt and inserts attempt n+1 `pending`, copying the
 amount and hold expiry. Unique `(booking_id, attempt)`; a partial unique index on `booking_id` where
 `status = 'pending' OR (status = 'succeeded' AND refund_status = 'none')` allows one live attempt. Indexes:
 `user_id, created_at, id`; `provider_ref`; `next_refund_at` where `refund_status = 'pending'`;
-`session_expires_at` where `status = 'pending'`. `outbox_events` and `processed_events` use the canonical
+`session_expires_at` where `status = 'pending'`;
+`updated_at` where `refund_status = 'refunding'`; `id` where `refund_status = 'failed'`; `session_expires_at`
+where the attempt is `cancelled` or `expired`, has a `provider_ref` and no `provider_answered_at`. `outbox_events` and `processed_events` use the canonical
 shapes. booking-service gets one nullable column `payment_requested_at`, additive, so the running code
 survives it. No contract phase.
 
@@ -381,13 +415,16 @@ survives it. No contract phase.
 | Webhook lost, or crash before the provider call | reconciliation job | provider queried, attempt settled or expired | D7 |
 | Success after cancellation | attempt cancelled or booking cancelled | refund | D4.7–D4.8, D5 |
 | Cancel before the payable row | tombstone | no payable row is created | D5.4–D5.5 |
-| Pay after the booking was cancelled or the hold expired | attempts cancelled with `failure_reason=booking_cancelled`, or `hold_expires_at` passed | 409, no attempt, no provider call | D4.15–D4.16 |
+| Pay after the booking was cancelled or the hold expired | attempts cancelled with `failure_reason=booking_cancelled`, or `hold_expires_at` passed | 409, no attempt, no provider call | D4.15–D4.18 |
 | Paid but booking no longer confirmable | `ConfirmFromPayment` no-op | the reaper's or event closure's `BookingCancelled` refunds | D2.6, D5 |
-| Provider down when creating a session | `CreateSession` error | 502, attempt `failed` with `provider_unavailable`, retry allowed | D3.7–D3.9 |
-| Refund transient failure | provider status | backoff and retry | D6.5–D6.6 |
-| Refund rejected or exhausted | provider status or attempts | `refund_status=failed`, gauge and alert | D6.7–D6.8 |
+| Provider down when creating a session | `CreateSession` error | 502, attempt `failed` with `provider_unavailable`, retry allowed | D3.12–D3.14 |
+| Refund transient failure | provider status | backoff and retry | D6.6–D6.7 |
+| Refund rejected or exhausted | provider status or attempts | `refund_status=failed`, gauge and alert | D6.8–D6.9 |
 | Consumer poison or permanent rejection | consume step | DLQ then commit | D2, D5 |
 | Plain confirm or discount after checkout | booking-service | 409 | D9 |
+| Checkout refused | booking-service checks under the row lock | 404 for another user's booking, otherwise 409, nothing written | D1.3–D1.4 |
+| Attempt superseded or cancelled while the session was being created | `provider_ref` update matches no pending row | session expired best effort, 409 | D3.7–D3.8 |
+| Storing the session fails | repository error | session expired best effort, attempt `failed` with `provider_unavailable`, 500 | D3.9–D3.11 |
 
 ## Security
 
@@ -431,24 +468,24 @@ configured and `payment-service` is healthy; the web shows the pay step only whe
 
 | Requirement | Diagram steps | Tasks |
 |---|---|---|
-| R1 | D1.1–D1.4 | T2, T3 |
-| R2 | D1.1–D1.3 | T3 |
-| R3 | D1.2, D9.3–D9.4 | T2, T3 |
-| R4 | D1.5–D1.6, D5.4–D5.5 | T5 |
-| R5 | D1.9–D1.12, D4.11–D4.14 | T8 |
-| R6 | D1.9–D1.12, D3.7–D3.9, D4.15–D4.16 | T8 |
+| R1 | D1.1–D1.2, D1.6–D1.7 | T2, T3 |
+| R2 | D1.1–D1.4 | T3 |
+| R3 | D1.2, D9.3–D9.6 | T2, T3 |
+| R4 | D1.8–D1.9, D5.4–D5.5 | T5 |
+| R5 | D1.12–D1.15, D4.11–D4.14 | T8 |
+| R6 | D1.12–D1.15, D3.5–D3.14, D4.15–D4.18 | T8 |
 | R7 | D2.1–D2.4 | T6, T9 |
-| R8 | D3.11–D3.14 | T7, T9 |
+| R8 | D3.16–D3.19 | T7, T9 |
 | R9 | D4.1–D4.2 | T9 |
 | R10 | D4.3–D4.4 | T9 |
 | R11 | D2.5–D2.7 | T4 |
 | R12 | D9.1–D9.2 | T3, T4 |
 | R13 | D5.1–D5.3 | T5 |
 | R14 | D4.7–D4.8 | T9 |
-| R15 | D6.1–D6.8 | T10 |
-| R16 | D7.1–D7.6 | T11 |
+| R15 | D6.1–D6.9 | T10 |
+| R16 | D7.1–D7.8 | T11 |
 | R17 | D3.2–D3.3 | T1, T6, T7 |
-| R18 | D1.1, D1.7–D1.12, D2.8–D2.12 | T12 |
+| R18 | D1.1, D1.10–D1.16, D2.8–D2.12 | T12 |
 | R19 | D4.9–D4.14 | T12 |
-| R20 | D1.9, D4.1 | T1, T8, T9 |
+| R20 | D1.12, D4.1 | T1, T8, T9 |
 | R21 | D8.1–D8.6 | T6, T9 |

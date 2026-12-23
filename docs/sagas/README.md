@@ -34,9 +34,12 @@ nothing. The user-service consumer's one group handles four `booking.events` typ
 partition holds. booking-service consumes the two answers in groups `booking-service-StarsRedeemed` and
 `booking-service-StarRedemptionRejected` (`KAFKA_MEMBERSHIP_EVENTS_TOPIC`) and applies or rejects the discount.
 
-The booking-payment saga (`docs/sagas/booking-payment.md`, in progress): `POST /api/v1/bookings/{id}/checkout` marks a held booking
-(`payment_requested_at`) and publishes `BookingPaymentRequested` with the frozen amount on `booking.events`; a later discount request
-or withdrawal is refused. The publisher side is built; `payment-service` and `PaymentSucceeded` follow.
+The booking-payment saga (`docs/sagas/booking-payment.md`): `POST /api/v1/bookings/{id}/checkout` marks a held booking
+(`payment_requested_at`) and publishes `BookingPaymentRequested` with the frozen amount on `booking.events`; a later
+discount request, or withdrawal of a live discount, is refused. `payment-service` records a payable attempt, creates the
+provider session on request and settles it from the webhook or the reconcile job, publishing `PaymentSucceeded` on
+`payment.events` (`aggregate_type = "payment"`, key `booking_id`), which `booking-service` turns into the confirm.
+`BookingCancelled` cancels open attempts or marks a paid one for refund.
 
 The event-reschedule emails (`docs/sagas/event-reschedule-emails.md`): `user-service` consumes `EventRescheduled` and
 `EventCancelled` from `event.events` (`KAFKA_EVENT_EVENTS_TOPIC`, one group, `user-service-event-events`) and queues or
@@ -51,11 +54,6 @@ good; `event-service` writes `EventCancelled` (`aggregate_type = "event"`, key `
 `event.events`) in that transaction. `booking-service` (group `booking-service-EventCancelled`) records the closure,
 refuses new bookings and confirmations for the event, and its reaper cancels the open bookings one per transaction with
 reason `event_cancelled`.
-
-The booking-payment saga (design in `docs/epics/550-booking-payments/design.md`, written to `docs/sagas/booking-payment.md`
-by a later task): `payment-service` is its own deployable unit. Its scaffold is in place: topics `payment.events` and
-`payment.events.dlq` (`KAFKA_PAYMENT_EVENTS_TOPIC`), the `payment-service-outbox` connector (`aggregate_type = "payment"`)
-and its database in `OUTBOX_DATABASES`. Nothing publishes or consumes yet.
 
 The seat-reservation saga (`docs/sagas/seat-reservation.md`): `booking-service` publishes
 `BookingRequested` → `event-service` reserves the seat and publishes
