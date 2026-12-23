@@ -2,12 +2,12 @@
 id: 579-seed-demo-data
 title: Seed meaningful demo data into the local stack
 issue: 579
-status: in-review
+status: running
 merge_policy: auto
 services: [scripts]
-approved_by:
-approved_at:
-approved_spec_sha:
+approved_by: buixuankhai1204
+approved_at: 2026-12-23T02:43:47Z
+approved_spec_sha: fadeda747d56a047da97fc9f04bbfa367fd3aa93
 ---
 
 # Seed meaningful demo data into the local stack
