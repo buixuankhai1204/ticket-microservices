@@ -272,12 +272,25 @@ curl -i -X GET "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-00000000000
   -H "Authorization: Bearer $JWT_TOKEN"
 ```
 
+### Start paying for a held booking
+
+`booking-routes`: 300 req/min, JWT required. Freezes the amount and hands the booking to
+`payment-service`; then create a payment. A repeat answers `202` again and publishes nothing more.
+Expected status: `202`, `400`, `401`, `404`, `409` when the booking is not held, the hold expired, a
+discount is pending, there is no amount above zero, or `event cancelled`, `429`.
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/checkout" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
 ### Confirm a held booking
 
 `booking-routes`: 300 req/min, JWT required. A booking whose seats are reserved is `held` for
 10 minutes (`hold_expires_at`, `hold_seconds_remaining`). Expected status: `200` (also when already
 confirmed), `401`, `404`, `409` while `pending`, after the hold expired, while a discount is pending, when cancelled,
-or when the event is cancelled (`event cancelled`).
+when the event is cancelled (`event cancelled`), or `payment_required` when `PAYMENTS_ENABLED` is on
+and the booking has an amount above zero.
 
 ```bash
 curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/confirm" \
@@ -291,7 +304,8 @@ curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-0000000000
 the booking reads `applied` (with `percent`, `discount_minor` and a lower `total_minor`) or `rejected`
 (with a `reason`). While it is pending, confirming answers `409 discount pending`. Expected status:
 `202`, `400` for stars outside 1 to 1000, `401`, `404` for someone else's booking, `409` when the
-booking is not held, has no price, or already has a pending or applied discount.
+booking is not held, has no price, already has a pending or applied discount, or checkout already
+started.
 
 ```bash
 curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/discount" \
@@ -304,7 +318,8 @@ curl -i -X POST "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-0000000000
 
 `booking-routes`: 300 req/min, JWT required. Clears the discount and releases any spent stars;
 repeating the call changes nothing. Expected status: `200` with `discount` null, `401`, `404` for
-someone else's booking, `409` when the booking is not held.
+someone else's booking, `409` when the booking is not held, or when checkout started and a pending
+or applied discount would be removed.
 
 ```bash
 curl -i -X DELETE "$GATEWAY_URL/api/v1/bookings/00000000-0000-0000-0000-000000000000/discount" \
@@ -367,6 +382,89 @@ curl -i -X POST "$GATEWAY_URL/api/v1/admin/bookings/00000000-0000-0000-0000-0000
   -H "Authorization: Bearer $JWT_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"event_id": "00000000-0000-0000-0000-000000000000"}'
+```
+
+## payment-service
+
+`/api/v1/payments` (`payment-routes`) needs a JWT; `/api/v1/payment-webhooks`
+(`payment-webhook-routes`) does not and is authenticated by the provider's signature. Both allow
+300 req/min per client IP. With `PAYMENT_PROVIDER_MODE=stub` (the compose default) the stub
+provider serves both methods.
+
+### Create a payment
+
+`payment-routes`: 300 req/min, JWT required. Check the booking out first. Expected status: `201`
+with `redirect_url`, `400` for a bad body, `booking_id` or method (`vnpay` or `card`), `401`, `404`
+when there is no attempt yet or it is another user's, `409` when already paid, cancelled, hold
+expired or changed during the call, `413`, `429`, `502` when the provider call fails.
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/payments" \
+  -H "Authorization: Bearer $JWT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"booking_id": "00000000-0000-0000-0000-000000000000", "method": "card"}'
+```
+
+### List my payments
+
+`payment-routes`: 300 req/min, JWT required. `booking_id` is optional. Expected status: `200`, `400`
+on an invalid `booking_id`, `limit` or `offset`, `401`, `429`.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/payments?booking_id=00000000-0000-0000-0000-000000000000&limit=20&offset=0" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### Get one of my payments
+
+`payment-routes`: 300 req/min, JWT required. Expected status: `200`, `400`, `401`, `404`, `429`.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/payments/00000000-0000-0000-0000-000000000000" \
+  -H "Authorization: Bearer $JWT_TOKEN"
+```
+
+### VNPay notification
+
+`payment-webhook-routes`: 300 req/min, no JWT. Sent by VNPay; the placeholder hash is rejected.
+Expected status: `200` with `RspCode` `00`, `02` (already handled), `01`, `04`, `97` or `99`; `429`;
+`500` or `503` with `RspCode` `99`.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/payment-webhooks/vnpay?vnp_TxnRef=00000000-0000-0000-0000-000000000000&vnp_Amount=10000000&vnp_ResponseCode=00&vnp_TransactionStatus=00&vnp_TransactionNo=14000000&vnp_SecureHash=<hash>"
+```
+
+### Stripe notification
+
+`payment-webhook-routes`: 300 req/min, no JWT. Sent by Stripe; the placeholder signature is
+rejected. Expected status: `200`, `400` `invalid webhook`, `413`, `429`, `500`, `503`.
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/payment-webhooks/stripe" \
+  -H "Content-Type: application/json" \
+  -H "Stripe-Signature: t=<timestamp>,v1=<signature>" \
+  -d '{"id": "evt_1", "type": "checkout.session.completed", "data": {"object": {"id": "cs_1", "client_reference_id": "00000000-0000-0000-0000-000000000000", "payment_status": "paid", "amount_total": 100000, "currency": "vnd"}}}'
+```
+
+### Stub payment page
+
+`payment-webhook-routes`: 300 req/min, no JWT, stub mode only. The `redirect_url` of a stub payment.
+Expected status: `200` (HTML), `404`, `429`.
+
+```bash
+curl -i -X GET "$GATEWAY_URL/api/v1/payment-webhooks/stub/00000000-0000-0000-0000-000000000000"
+```
+
+### Settle a stub payment
+
+`payment-webhook-routes`: 300 req/min, no JWT, stub mode only. Copy `signature` from the form on the
+stub page for the same payment and outcome (`succeed`, `fail` or `expire`). Expected status: `303`
+to `PAYMENT_RETURN_URL`, `400`, `404`, `413`, `429`, `500`, `503`.
+
+```bash
+curl -i -X POST "$GATEWAY_URL/api/v1/payment-webhooks/stub" \
+  -H "Content-Type: application/json" \
+  -d '{"payment_id": "00000000-0000-0000-0000-000000000000", "outcome": "succeed", "signature": "<signature>"}'
 ```
 
 ## product-service
