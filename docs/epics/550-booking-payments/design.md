@@ -314,9 +314,9 @@ topics `payment.events` and `payment.events.dlq`, `OUTBOX_DATABASES`, `PAYMENTS_
 |---|---|---|---|---|---|
 | POST | `/api/v1/bookings/{id}/checkout` | JWT, owner | `booking-routes`, 300/min | none | 202, 404, 409 |
 | GET | `/api/v1/bookings/{id}` | JWT, owner | `booking-routes` | none | adds `payment_required` |
-| POST | `/api/v1/payments` | JWT, owner of the booking | `payment-routes`, 60/min | `{booking_id, method}` | 201 `{id, status, redirect_url}`, 400, 404, 409, 502 |
-| GET | `/api/v1/payments/{id}` | JWT, owner | `payment-routes`, 60/min | none | 200, 404 |
-| GET | `/api/v1/payments` | JWT, owner | `payment-routes`, 60/min | `booking_id`, `limit`, `offset` | 200 paginated envelope |
+| POST | `/api/v1/payments` | JWT, owner of the booking | `payment-routes`, 300/min | `{booking_id, method}` | 201 `{id, status, redirect_url}`, 400, 404, 409, 502 |
+| GET | `/api/v1/payments/{id}` | JWT, owner | `payment-routes`, 300/min | none | 200, 404 |
+| GET | `/api/v1/payments` | JWT, owner | `payment-routes`, 300/min | `booking_id`, `limit`, `offset` | 200 paginated envelope |
 | POST | `/api/v1/payment-webhooks/stripe` | provider signature | `payment-webhook-routes`, 300/min | provider JSON | 200, 400, 503, 500 |
 | GET | `/api/v1/payment-webhooks/vnpay` | provider signature | `payment-webhook-routes`, 300/min | query | 200 `{RspCode, Message}` (RspCode 00, 02, 97, 01, 04, 99), 503, 500 |
 | GET | `/api/v1/payment-webhooks/stub/{id}` | stub mode only | `payment-webhook-routes` | none | 200 page, 404 outside stub mode |

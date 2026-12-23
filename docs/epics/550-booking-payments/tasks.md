@@ -269,6 +269,7 @@ requirement or a diagram needs a new approval through `/epic` and `/epic-run`.
 - 2026-12-23: the user approved, in chat, a change to design.md D5.3: cancelling a booking also gives its `expired` attempts `failure_reason=booking_cancelled` without changing their status, so a late paid result is refunded and no `PaymentSucceeded` is published. The R13 integration expectation for an expired attempt changes with it. T11 also adds the nullable column `payments.provider_created_at` (the create time signed into the VNPay session), which design.md's data section does not list.
 - 2026-12-23: added `T13-fix` (#586) for integration review findings. No requirement or diagram change.
 - 2026-12-23: the user approved, in chat, closing the lost-webhook refund gap: R16 and D7 now also cover `cancelled` and `expired` attempts that have a provider session (T14-fix, #587), and drawing the paths the code already takes but D1, D3, D4, D6, D7 and D9 did not show (T15-fix, #588).
+- 2026-12-23: the user approved, in chat, raising the `/api/v1/payments` rate limit from 60 to 300 requests a minute per IP (epic.md constraints and the design.md API table), because the web app's own polling nearly fills 60. T13-fix makes the change in kong.yml.
 
 ## T13-fix — Integration review fixes for payment-service
 
