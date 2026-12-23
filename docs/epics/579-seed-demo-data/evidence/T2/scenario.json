@@ -1,0 +1,230 @@
+{
+  "title": "T2: the calls the activity seed makes",
+  "steps": [
+    {
+      "name": "seeded confirmed bookings",
+      "method": "GET",
+      "path": "/api/v1/admin/bookings?status=confirmed&limit=5",
+      "expect": 200,
+      "as": "admin",
+      "match": {
+        "pagination.total": 8
+      }
+    },
+    {
+      "name": "seeded held bookings",
+      "method": "GET",
+      "path": "/api/v1/admin/bookings?status=held&limit=5",
+      "expect": 200,
+      "as": "admin",
+      "match": {
+        "pagination.total": 2
+      }
+    },
+    {
+      "name": "seeded cancelled bookings",
+      "method": "GET",
+      "path": "/api/v1/admin/bookings?status=cancelled&limit=5",
+      "expect": 200,
+      "as": "admin",
+      "match": {
+        "pagination.total": 2
+      }
+    },
+    {
+      "name": "register",
+      "method": "POST",
+      "path": "/api/v1/auth/register",
+      "expect": 201,
+      "body": {
+        "email": "e2e-{{uid}}@example.com",
+        "password": "{{uid}}-{{uid}}"
+      }
+    },
+    {
+      "name": "log in",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "expect": 200,
+      "body": {
+        "email": "e2e-{{uid}}@example.com",
+        "password": "{{uid}}-{{uid}}"
+      },
+      "save": {
+        "user": "token"
+      }
+    },
+    {
+      "name": "find a seeded event",
+      "method": "GET",
+      "path": "/api/v1/admin/events?q=Midnight%20Premiere",
+      "expect": 200,
+      "as": "admin",
+      "save": {
+        "event": "data.0.event.id"
+      }
+    },
+    {
+      "name": "seat map",
+      "method": "GET",
+      "path": "/api/v1/events/{{event}}/seats?limit=100",
+      "expect": 200,
+      "match": {
+        "data.63.status": "available",
+        "data.62.status": "available"
+      },
+      "save": {
+        "seat_a": "data.63.id",
+        "seat_b": "data.62.id"
+      }
+    },
+    {
+      "name": "book seat a",
+      "method": "POST",
+      "path": "/api/v1/bookings",
+      "expect": 202,
+      "as": "user",
+      "body": {
+        "event_id": "{{event}}",
+        "seat_ids": [
+          "{{seat_a}}"
+        ]
+      },
+      "match": {
+        "status": "pending"
+      },
+      "save": {
+        "booking_a": "id"
+      }
+    },
+    {
+      "name": "booking a is held",
+      "method": "GET",
+      "path": "/api/v1/bookings/{{booking_a}}",
+      "expect": 200,
+      "as": "user",
+      "match": {
+        "status": "held"
+      },
+      "within": 60
+    },
+    {
+      "name": "confirm booking a",
+      "method": "POST",
+      "path": "/api/v1/bookings/{{booking_a}}/confirm",
+      "expect": 200,
+      "as": "user",
+      "match": {
+        "status": "confirmed"
+      }
+    },
+    {
+      "name": "book seat b",
+      "method": "POST",
+      "path": "/api/v1/bookings",
+      "expect": 202,
+      "as": "user",
+      "body": {
+        "event_id": "{{event}}",
+        "seat_ids": [
+          "{{seat_b}}"
+        ]
+      },
+      "match": {
+        "status": "pending"
+      },
+      "save": {
+        "booking_b": "id"
+      }
+    },
+    {
+      "name": "booking b is held",
+      "method": "GET",
+      "path": "/api/v1/bookings/{{booking_b}}",
+      "expect": 200,
+      "as": "user",
+      "match": {
+        "status": "held"
+      },
+      "within": 60
+    },
+    {
+      "name": "cancel booking b",
+      "method": "POST",
+      "path": "/api/v1/bookings/{{booking_b}}/cancel",
+      "expect": 200,
+      "as": "user",
+      "match": {
+        "status": "cancelled"
+      }
+    },
+    {
+      "name": "own bookings",
+      "method": "GET",
+      "path": "/api/v1/bookings",
+      "expect": 200,
+      "as": "user",
+      "match": {
+        "pagination.total": 2
+      }
+    },
+    {
+      "name": "event menu",
+      "method": "GET",
+      "path": "/api/v1/products/events/{{event}}/menu",
+      "expect": 200,
+      "match": {
+        "pagination.total": 5
+      },
+      "save": {
+        "product": "data.0.product.id"
+      }
+    },
+    {
+      "name": "order on the confirmed booking",
+      "method": "POST",
+      "path": "/api/v1/product-orders",
+      "expect": 201,
+      "as": "user",
+      "body": {
+        "booking_id": "{{booking_a}}",
+        "items": [
+          {
+            "product_id": "{{product}}",
+            "quantity": 1
+          }
+        ]
+      },
+      "within": 60
+    },
+    {
+      "name": "order on an unknown booking reference",
+      "method": "POST",
+      "path": "/api/v1/product-orders",
+      "expect": 409,
+      "as": "user",
+      "body": {
+        "booking_id": "00000000-0000-0000-0000-000000000000",
+        "items": [
+          {
+            "product_id": "{{product}}",
+            "quantity": 1
+          }
+        ]
+      },
+      "match": {
+        "error": "booking not confirmed"
+      }
+    },
+    {
+      "name": "own orders",
+      "method": "GET",
+      "path": "/api/v1/product-orders",
+      "expect": 200,
+      "as": "user",
+      "match": {
+        "pagination.total": 1
+      }
+    }
+  ]
+}
