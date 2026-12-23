@@ -76,9 +76,10 @@ Kafka Connect already uses host port 8083.
 
 ## Seed demo data
 
-A new stack is empty. This creates a demo catalog through the gateway: 8 events (5 on sale, 1
-draft, 1 paused, 1 cancelled), 10 products, and stock for 5 of them on each on-sale and paused
-event. It needs Python 3 and nothing else.
+A new stack is empty. This fills it through the gateway: 8 events (5 on sale, 1 draft, 1 paused, 1
+cancelled), 10 products, stock for 5 of them on each on-sale and paused event, 5 demo customers
+with 12 bookings (8 confirmed, 2 held, 2 cancelled) and 5 add-on orders. It needs Python 3 and
+nothing else.
 
 ```bash
 SEED_ADMIN_EMAIL=seed-admin@example.com SEED_ADMIN_PASSWORD='choose a password' \
@@ -88,13 +89,19 @@ SEED_ADMIN_EMAIL=seed-admin@example.com SEED_ADMIN_PASSWORD='choose a password' 
 The account is registered if it does not exist. On its first run it is not an admin yet, so the
 script exits with code 2 and prints the user id and the variables to put in `.env`. Set them,
 run the command it prints, and run the script again. Running it again later adds nothing, and a
-run that stopped half way is completed by the next one. Events are matched by name and products by
-SKU, so renaming a seeded event makes the next run create it again.
+run that stopped half way is completed by the next one. Events are matched by name, products by
+SKU, bookings by customer and event and orders by booking, so renaming a seeded event makes the
+next run create it again.
+
+You can log in as `demo.an`, `demo.binh`, `demo.chi`, `demo.dung` or `demo.ha` (`@example.com`)
+with the password the script prints at the end. A held booking expires after 10 minutes and then
+shows as cancelled; a later run leaves it that way.
 
 | Variable | Meaning |
 |---|---|
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | The admin account |
 | `SEED_ADMIN_TOKEN` | A ready admin token, used instead of the email and password |
+| `SEED_CUSTOMER_PASSWORD` | Password of the demo customers, for a local stack only |
 | `SEED_GATEWAY_URL` | Default `http://localhost:8000`. Only `localhost`, `127.0.0.1` and `::1` are accepted |
 
 To remove the data, reset the stack's volumes ([Stop and reset](#stop-and-reset)).
