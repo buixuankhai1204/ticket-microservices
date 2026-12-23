@@ -389,7 +389,8 @@ curl -i -X POST "$GATEWAY_URL/api/v1/admin/bookings/00000000-0000-0000-0000-0000
 `/api/v1/payments` (`payment-routes`) needs a JWT; `/api/v1/payment-webhooks`
 (`payment-webhook-routes`) does not and is authenticated by the provider's signature. Both allow
 300 req/min per client IP. With `PAYMENT_PROVIDER_MODE=stub` (the compose default) the stub
-provider serves both methods.
+provider serves both methods; the service starts in that mode only when `PAYMENT_ENV` is
+`development` (the compose default) or `test`.
 
 ### Create a payment
 

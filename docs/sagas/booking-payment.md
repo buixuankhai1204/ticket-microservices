@@ -315,8 +315,8 @@ sequenceDiagram
     PS->>K: PaymentSucceeded (payment.events, key=booking_id)
 ```
 
-Served only when `PAYMENT_PROVIDER_MODE=stub`; the service refuses to start in that mode when
-`PAYMENT_ENV=production`. Step 6 happens only for the success outcome.
+Served only when `PAYMENT_PROVIDER_MODE=stub`; the service refuses to start in that mode unless
+`PAYMENT_ENV` is explicitly `development` or `test`. Step 6 happens only for the success outcome.
 
 ### 4.D9 — A plain confirm and a late discount are refused
 

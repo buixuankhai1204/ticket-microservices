@@ -293,8 +293,8 @@ sequenceDiagram
     PS->>K: PaymentSucceeded (payment.events, key=booking_id)
 ```
 
-Served only when `PAYMENT_PROVIDER_MODE=stub`; the service refuses to start in that mode when
-`PAYMENT_ENV=production`. Step 6 happens only for the success outcome.
+Served only when `PAYMENT_PROVIDER_MODE=stub`; the service refuses to start in that mode unless
+`PAYMENT_ENV` is explicitly `development` or `test`. Step 6 happens only for the success outcome.
 
 ### D9 — A plain confirm and a late discount are refused
 
@@ -435,7 +435,7 @@ constant-time compare. The amount in the event must equal the stored amount. Pro
 (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`) come from env, never
 from a request, never logged. The `redirect_url` is built from the provider; the return URL is the
 configured `PAYMENT_RETURN_URL`. The stub routes exist only in stub mode, and the service refuses stub mode
-when `PAYMENT_ENV=production`.
+unless `PAYMENT_ENV` is explicitly `development` or `test`.
 
 ## Observability
 
