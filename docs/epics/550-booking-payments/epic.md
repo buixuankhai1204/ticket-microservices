@@ -2,7 +2,7 @@
 id: 550-booking-payments
 title: Pay for bookings with VNPay, Stripe cards and Visa
 issue: 550
-status: integrating
+status: done
 merge_policy: auto
 services: [payment-service, booking-service, web]
 approved_by: buixuankhai1204
