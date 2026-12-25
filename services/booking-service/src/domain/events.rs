@@ -155,6 +155,41 @@ impl BookingCancelled {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BookingPaymentRequested {
+    pub event_id: Uuid,
+    pub booking_id: Uuid,
+    pub user_id: Uuid,
+    pub ticketed_event_id: Uuid,
+    pub amount_minor: i64,
+    pub currency: String,
+    pub hold_expires_at: DateTime<Utc>,
+    pub occurred_at: DateTime<Utc>,
+}
+
+impl BookingPaymentRequested {
+    pub fn new(
+        booking_id: Uuid,
+        user_id: Uuid,
+        ticketed_event_id: Uuid,
+        amount_minor: i64,
+        currency: String,
+        hold_expires_at: DateTime<Utc>,
+        occurred_at: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            event_id: Uuid::new_v4(),
+            booking_id,
+            user_id,
+            ticketed_event_id,
+            amount_minor,
+            currency,
+            hold_expires_at,
+            occurred_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StarRedemptionRequested {
     pub event_id: Uuid,
     pub booking_id: Uuid,
@@ -240,6 +275,18 @@ pub struct EventCancelled {
     pub cancelled_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaymentSucceeded {
+    pub event_id: Uuid,
+    pub payment_id: Uuid,
+    pub booking_id: Uuid,
+    pub user_id: Uuid,
+    pub amount_minor: i64,
+    pub currency: String,
+    pub method: String,
+    pub occurred_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
 pub enum DomainEvent {
@@ -247,6 +294,7 @@ pub enum DomainEvent {
     BookingHeld(BookingHeld),
     BookingConfirmed(BookingConfirmed),
     BookingCancelled(BookingCancelled),
+    BookingPaymentRequested(BookingPaymentRequested),
     StarRedemptionRequested(StarRedemptionRequested),
     StarRedemptionWithdrawn(StarRedemptionWithdrawn),
 }
@@ -258,6 +306,7 @@ impl DomainEvent {
             DomainEvent::BookingHeld(e) => e.event_id,
             DomainEvent::BookingConfirmed(e) => e.event_id,
             DomainEvent::BookingCancelled(e) => e.event_id,
+            DomainEvent::BookingPaymentRequested(e) => e.event_id,
             DomainEvent::StarRedemptionRequested(e) => e.event_id,
             DomainEvent::StarRedemptionWithdrawn(e) => e.event_id,
         }
@@ -269,6 +318,7 @@ impl DomainEvent {
             DomainEvent::BookingHeld(e) => e.booking_id,
             DomainEvent::BookingConfirmed(e) => e.booking_id,
             DomainEvent::BookingCancelled(e) => e.booking_id,
+            DomainEvent::BookingPaymentRequested(e) => e.booking_id,
             DomainEvent::StarRedemptionRequested(e) => e.booking_id,
             DomainEvent::StarRedemptionWithdrawn(e) => e.booking_id,
         }
@@ -280,6 +330,7 @@ impl DomainEvent {
             DomainEvent::BookingHeld(_) => "BookingHeld",
             DomainEvent::BookingConfirmed(_) => "BookingConfirmed",
             DomainEvent::BookingCancelled(_) => "BookingCancelled",
+            DomainEvent::BookingPaymentRequested(_) => "BookingPaymentRequested",
             DomainEvent::StarRedemptionRequested(_) => "StarRedemptionRequested",
             DomainEvent::StarRedemptionWithdrawn(_) => "StarRedemptionWithdrawn",
         }
@@ -291,6 +342,7 @@ impl DomainEvent {
             DomainEvent::BookingHeld(_) => "booking",
             DomainEvent::BookingConfirmed(_) => "booking",
             DomainEvent::BookingCancelled(_) => "booking",
+            DomainEvent::BookingPaymentRequested(_) => "booking",
             DomainEvent::StarRedemptionRequested(_) => "booking",
             DomainEvent::StarRedemptionWithdrawn(_) => "booking",
         }
@@ -309,6 +361,9 @@ impl DomainEvent {
             }
             DomainEvent::BookingCancelled(e) => {
                 serde_json::to_value(e).expect("BookingCancelled is serializable")
+            }
+            DomainEvent::BookingPaymentRequested(e) => {
+                serde_json::to_value(e).expect("BookingPaymentRequested is serializable")
             }
             DomainEvent::StarRedemptionRequested(e) => {
                 serde_json::to_value(e).expect("StarRedemptionRequested is serializable")

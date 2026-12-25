@@ -34,6 +34,13 @@ nothing. The user-service consumer's one group handles four `booking.events` typ
 partition holds. booking-service consumes the two answers in groups `booking-service-StarsRedeemed` and
 `booking-service-StarRedemptionRejected` (`KAFKA_MEMBERSHIP_EVENTS_TOPIC`) and applies or rejects the discount.
 
+The booking-payment saga (`docs/sagas/booking-payment.md`): `POST /api/v1/bookings/{id}/checkout` marks a held booking
+(`payment_requested_at`) and publishes `BookingPaymentRequested` with the frozen amount on `booking.events`; a later
+discount request, or withdrawal of a live discount, is refused. `payment-service` records a payable attempt, creates the
+provider session on request and settles it from the webhook or the reconcile job, publishing `PaymentSucceeded` on
+`payment.events` (`aggregate_type = "payment"`, key `booking_id`), which `booking-service` turns into the confirm.
+`BookingCancelled` cancels open attempts or marks a paid one for refund.
+
 The event-reschedule emails (`docs/sagas/event-reschedule-emails.md`): `user-service` consumes `EventRescheduled` and
 `EventCancelled` from `event.events` (`KAFKA_EVENT_EVENTS_TOPIC`, one group, `user-service-event-events`) and queues or
 withdraws rows in `email_notifications`; it shares a per-event advisory lock with earning and revoking stars.

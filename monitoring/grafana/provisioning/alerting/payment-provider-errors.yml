@@ -1,0 +1,63 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: payment-provider-errors
+    folder: Service health
+    interval: 1m
+    rules:
+      - uid: payment-provider-error-rate
+        title: Payment provider calls are failing
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $labels.method }}: {{ $values.B }} of payment provider calls are failing"
+          description: >-
+            More than 20% of the calls to this payment provider (create session, expire,
+            status query, refund) ended in an error over the last 5 minutes (only evaluated
+            once there were at least 3 calls in that window). Webhooks are not counted.
+            Read payment_provider_requests_total by operation and the payment-service log,
+            then check the provider's status page and the configured credentials.
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              datasource:
+                type: prometheus
+                uid: prometheus
+              expr: '(sum by (method) (rate(payment_provider_requests_total{operation!="webhook", outcome="error"}[5m])) / sum by (method) (rate(payment_provider_requests_total{operation!="webhook"}[5m]))) and sum by (method) (increase(payment_provider_requests_total{operation!="webhook"}[5m])) >= 3'
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.2]
+              datasource:
+                type: __expr__
+                uid: __expr__

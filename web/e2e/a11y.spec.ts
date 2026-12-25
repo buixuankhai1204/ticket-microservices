@@ -2,7 +2,12 @@ import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { brightenPosters, measureContrast } from './support/contrast';
-import { fillCredentials, SAGA, watchForProblems } from './support/page';
+import {
+  fillCredentials,
+  payForBooking,
+  SAGA,
+  watchForProblems,
+} from './support/page';
 import { adminToken, seedEventWithAddOn } from './support/seed';
 
 const PHONE = { width: 375, height: 740 };
@@ -101,8 +106,7 @@ test('the visitor pages have no serious accessibility violation', async ({
     await page.getByRole('button', { name: 'Skip food and drinks' }).click();
     await expect(step('Review')).toBeVisible();
     await expectAccessible(page, 'review');
-    await page.getByRole('button', { name: 'Confirm booking' }).click();
-    await expect(page.getByText('Your booking is confirmed.')).toBeVisible();
+    await payForBooking(page);
     await expectAccessible(page, 'ticket');
   });
 

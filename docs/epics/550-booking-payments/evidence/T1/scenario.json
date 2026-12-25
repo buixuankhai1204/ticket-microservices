@@ -1,0 +1,1 @@
+{"title":"T1: payment-service behind Kong","steps":[{"name":"payments need a token","method":"GET","path":"/api/v1/payments","expect":401}]}

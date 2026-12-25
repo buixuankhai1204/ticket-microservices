@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::adapter::http::AppState;
 use crate::adapter::messaging::kafka::{
     ApplyDiscountHandler, CancelBookingHandler, EventCancelledHandler, HoldBookingHandler,
-    RejectDiscountHandler, SagaConsumer,
+    PaymentSucceededHandler, RejectDiscountHandler, SagaConsumer,
 };
 use crate::adapter::repository::postgres::PostgresBookingRepository;
 use crate::platform::db::DbPool;
@@ -21,8 +21,9 @@ use crate::usecase::reap_pending_bookings::CLOSED_EVENT_SLOTS_PER_TICK;
 use crate::usecase::{
     AdminGetBookingUseCase, AdminListBookingsUseCase, ApplyDiscountUseCase,
     CancelBookingByAdminUseCase, CancelBookingUseCase, CancelOwnBookingUseCase,
-    CheckInBookingUseCase, ConfirmBookingUseCase, CreateBookingUseCase, GetBookingUseCase,
-    HoldBookingUseCase, ListBookingsUseCase, ReapPendingBookingsUseCase, RecordEventClosureUseCase,
+    CheckInBookingUseCase, CheckoutBookingUseCase, ConfirmBookingUseCase,
+    ConfirmFromPaymentUseCase, CreateBookingUseCase, GetBookingUseCase, HoldBookingUseCase,
+    ListBookingsUseCase, ReapPendingBookingsUseCase, RecordEventClosureUseCase,
     RejectDiscountUseCase, ReportBookingHealthUseCase, RequestDiscountUseCase,
     SummarizeEventBookingsUseCase, WithdrawDiscountUseCase,
 };
@@ -34,12 +35,15 @@ pub struct AppConfig {
     pub seat_reservation_topic: String,
     pub membership_events_topic: String,
     pub event_events_topic: String,
+    pub payment_events_topic: String,
     pub consumer_group_suffix: String,
     pub consumer_max_attempts: u32,
     pub pending_timeout_secs: i64,
     pub reaper_interval_secs: u64,
     pub hold_timeout_secs: u32,
     pub admin_user_ids: HashSet<Uuid>,
+    pub payments_enabled: bool,
+    pub payment_currency: String,
 }
 
 pub struct App {
@@ -51,6 +55,7 @@ pub struct App {
     apply_discount: Arc<ApplyDiscountUseCase>,
     reject_discount: Arc<RejectDiscountUseCase>,
     record_event_closure: Arc<RecordEventClosureUseCase>,
+    confirm_from_payment: Arc<ConfirmFromPaymentUseCase>,
     config: AppConfig,
 }
 
@@ -150,6 +155,10 @@ impl App {
             Arc::clone(&transactor),
             Arc::clone(&booking_repository),
         ));
+        let confirm_from_payment = Arc::new(ConfirmFromPaymentUseCase::new(
+            Arc::clone(&transactor),
+            Arc::clone(&booking_repository),
+        ));
         let reaper = ReapPendingBookingsUseCase::new(
             Arc::clone(&transactor),
             Arc::clone(&booking_repository),
@@ -168,7 +177,14 @@ impl App {
             confirm_booking: ConfirmBookingUseCase::new(
                 Arc::clone(&transactor),
                 Arc::clone(&booking_repository),
+                config.payments_enabled,
             ),
+            checkout_booking: CheckoutBookingUseCase::new(
+                Arc::clone(&transactor),
+                Arc::clone(&booking_repository),
+                config.payment_currency.clone(),
+            ),
+            payments_enabled: config.payments_enabled,
             cancel_own_booking: CancelOwnBookingUseCase::new(
                 Arc::clone(&transactor),
                 Arc::clone(&booking_repository),
@@ -228,6 +244,7 @@ impl App {
             apply_discount,
             reject_discount,
             record_event_closure,
+            confirm_from_payment,
             config,
         }
     }
@@ -293,6 +310,20 @@ impl App {
             self.config.consumer_max_attempts,
             EventCancelledHandler::new(
                 Arc::clone(&self.record_event_closure),
+                &self.config.consumer_group_suffix,
+            ),
+        )
+    }
+
+    pub fn payment_succeeded_consumer(
+        &self,
+    ) -> Result<SagaConsumer<PaymentSucceededHandler>, KafkaError> {
+        SagaConsumer::new(
+            &self.config.kafka_brokers,
+            &self.config.payment_events_topic,
+            self.config.consumer_max_attempts,
+            PaymentSucceededHandler::new(
+                Arc::clone(&self.confirm_from_payment),
                 &self.config.consumer_group_suffix,
             ),
         )

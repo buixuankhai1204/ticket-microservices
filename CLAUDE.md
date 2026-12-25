@@ -12,6 +12,7 @@ with what it does; **read it before changing or reviewing that code**.
 |---|---|---|
 | `services/user-service` | Rust/axum | accounts, membership stars, emails |
 | `services/event-service` | Go | events, seats, seat reservation |
+| `services/payment-service` | Go | payment attempts for bookings (VNPay, Stripe cards), refunds |
 | `services/booking-service` | Rust/axum | bookings and their saga with `event-service` |
 | `services/analytics-service` | Go | read models from events |
 | `services/product-service` | NestJS 12 / TypeORM | add-on catalog, stock, product orders (its layer rules differ: see its `CLAUDE.md`) |
@@ -38,6 +39,7 @@ Planned services, each expected to be its own deployable unit reachable at
 | `event-service` | 8082 | `/api/v1/events` — `GET` public (1000 req/min), `POST` JWT (60 req/min); `/api/v1/admin/events` JWT (300 req/min); creating events and every admin route also gated in-service by `EVENT_ADMIN_USER_IDS` | JWT (`exp` claim verified) on writes and admin routes, signature re-checked in-service |
 | `booking-service` | 8083 | `/api/v1/bookings` (300 req/min), `/api/v1/admin/bookings` (600 req/min) | JWT (`exp` claim verified); the admin routes are also gated in-service by `BOOKING_ADMIN_USER_IDS` |
 | `analytics-service` | 8084 | `/api/v1/analytics` (60 req/min) | JWT (`exp` claim verified), signature re-checked in-service; admins only (`ANALYTICS_ADMIN_USER_IDS`) |
+| `payment-service` | 8087 | `/api/v1/payments` JWT (300 req/min); `/api/v1/payment-webhooks` no JWT, provider signature (300 req/min) | JWT (`exp` claim verified) on `/api/v1/payments`; webhooks trusted by provider signature only |
 | `product-service` | 8086 | `/api/v1/products` — `GET` public (600 req/min), `POST`/`PUT` JWT (60 req/min), `GET .../events/{id}/inventory` JWT (60 req/min); admin writes and that list also gated in-service by `PRODUCT_ADMIN_USER_IDS`; `/api/v1/product-orders` (300 req/min) | JWT (`exp` claim verified) on writes, the inventory list and all orders |
 | `web` | 8080 | `/` (1200 req/min) — the static web app | none |
 

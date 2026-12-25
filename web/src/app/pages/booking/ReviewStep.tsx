@@ -11,6 +11,7 @@ import { Button } from '@/shared/ui/Button';
 import { StickyBar } from '@/shared/ui/StickyBar';
 import { BookingAddOns } from './BookingAddOns';
 import { ChangeSeats } from './ChangeSeats';
+import { PayStep } from './PayStep';
 import { StarDiscount } from './StarDiscount';
 
 interface ReviewStepProps {
@@ -60,11 +61,15 @@ export function ReviewStep({
             ? 'Seats'
             : `Seats total: ${formatMoney(booking.total_minor, SEAT_CURRENCY)}`}
         </p>
-        <ConfirmBooking
-          booking={booking}
-          receivedAt={receivedAt}
-          onStatusChange={onStatusChange}
-        />
+        {booking.payment_required ? (
+          <PayStep booking={booking} receivedAt={receivedAt} />
+        ) : (
+          <ConfirmBooking
+            booking={booking}
+            receivedAt={receivedAt}
+            onStatusChange={onStatusChange}
+          />
+        )}
       </StickyBar>
       <div className="flex flex-wrap items-start gap-3">
         <Button variant="secondary" onClick={onBack}>

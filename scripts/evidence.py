@@ -8,11 +8,13 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
 
-SECRET = re.compile(r"(?i)password|token|authorization|secret|cookie")
+SECRET = re.compile(r"(?i)password|token|authorization|secret|cookie|signature")
+HASH_PARAM = re.compile(r"(?i)((?:secure)?hash=)[0-9a-f]+")
 VARIABLE = re.compile(r"\{\{(\w+)\}\}")
 ROUTE = re.compile(r"^(GET|POST|PUT|PATCH|DELETE) (/\S+)(?: (\d{3}))?$")
 MAX_IMAGE_BYTES = 400_000
@@ -64,16 +66,27 @@ def admin_token():
     return unsigned + "." + encode(signed.stdout)
 
 
-def send(method, url, body, token):
+class KeepRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def send(method, url, body, token, extra_headers=None, form=None, follow=True):
     headers = {"Accept": "application/json"}
-    if body is not None:
+    data = None
+    if form is not None:
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+        data = urllib.parse.urlencode(form).encode()
+    elif body is not None:
         headers["Content-Type"] = "application/json"
+        data = json.dumps(body).encode()
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    data = None if body is None else json.dumps(body).encode()
+    headers.update(extra_headers or {})
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
+    opener = urllib.request.build_opener() if follow else urllib.request.build_opener(KeepRedirect)
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with opener.open(request, timeout=30) as response:
             status, raw = response.status, response.read()
     except urllib.error.HTTPError as error:
         status, raw = error.code, error.read()
@@ -94,13 +107,16 @@ def matches(step, status, payload, variables):
 def run_step(step, base, variables, pause=2.0):
     path = substitute(step["path"], variables)
     body = substitute(step.get("body"), variables)
+    form = substitute(step.get("form"), variables)
+    extra_headers = substitute(step.get("headers"), variables)
+    follow = not step.get("no_redirect", False)
     who = step.get("as")
     token = None
     if who:
         token = admin_token() if who == "admin" else variables[who]
     deadline = time.monotonic() + step.get("within", 0)
     while True:
-        status, payload = send(step["method"], base + path, body, token)
+        status, payload = send(step["method"], base + path, body, token, extra_headers, form, follow)
         passed = matches(step, status, payload, variables)
         if passed or time.monotonic() >= deadline:
             break
@@ -114,14 +130,14 @@ def run_step(step, base, variables, pause=2.0):
     return {
         "name": step["name"],
         "method": step["method"],
-        "route": step["path"],
-        "path": path,
+        "route": HASH_PARAM.sub(r"\1<redacted>", step["path"]),
+        "path": HASH_PARAM.sub(r"\1<redacted>", path),
         "as": "admin" if who == "admin" else ("user" if who else "anonymous"),
         "expect": step["expect"],
         "status": status,
         "passed": passed and not missing,
         "missing": missing,
-        "request": redact(body),
+        "request": redact(form if form is not None else body),
         "response": redact(payload),
     }
 
@@ -144,15 +160,21 @@ def cmd_run(args):
         sys.exit('set E2E_BASE_URL: eval "$(python3 scripts/ticket-env.py env <env id>)"')
     out = Path(args.out or Path(args.scenario).parent)
     out.mkdir(parents=True, exist_ok=True)
-    variables = {"uid": uuid.uuid4().hex[:8]}
+    variables = {"uid": os.environ.get("EVIDENCE_UID") or uuid.uuid4().hex[:8]}
     results = []
     for step in scenario["steps"]:
         result = run_step(step, base, variables)
         results.append(result)
         if not result["passed"]:
             break
-    (out / "api.json").write_text(json.dumps(results, indent=2) + "\n")
-    (out / "api.md").write_text(report(scenario["title"], results))
+    document = report(scenario["title"], results)
+    if args.append and (out / "api.json").exists():
+        document = (out / "api.md").read_text() + "\n" + document
+        results_all = json.loads((out / "api.json").read_text()) + results
+    else:
+        results_all = results
+    (out / "api.json").write_text(json.dumps(results_all, indent=2) + "\n")
+    (out / "api.md").write_text(document)
     passed = sum(r["passed"] for r in results)
     print(f"{passed}/{len(scenario['steps'])} steps passed, written to {out}/api.md")
     if passed != len(scenario["steps"]):
@@ -252,6 +274,7 @@ def main():
     run = commands.add_parser("run")
     run.add_argument("scenario")
     run.add_argument("--out")
+    run.add_argument("--append", action="store_true")
     run.set_defaults(func=cmd_run)
     for name, func in (("check", cmd_check), ("table", cmd_table)):
         sub = commands.add_parser(name)

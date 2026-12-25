@@ -1,0 +1,62 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: payment-pending
+    folder: Saga integrity
+    interval: 1m
+    rules:
+      - uid: payment-pending-too-long
+        title: A payment has been pending too long
+        condition: C
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        labels:
+          severity: page
+        annotations:
+          summary: "A payment past its session expiry is older than 30 minutes and still pending"
+          description: >-
+            The reconcile job has not been able to settle the attempt: the provider is unreachable,
+            answers a status it does not map, or the job gave up after its last attempt. Read
+            payment_pending_overdue and the payment-service log for the payment id, check the
+            transaction in the provider dashboard, then settle or expire the row by hand.
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              datasource:
+                type: prometheus
+                uid: prometheus
+              expr: "max(payment_pending_overdue_oldest_age_seconds)"
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+              datasource:
+                type: __expr__
+                uid: __expr__
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [1800]
+              datasource:
+                type: __expr__
+                uid: __expr__

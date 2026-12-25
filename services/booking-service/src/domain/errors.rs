@@ -43,6 +43,10 @@ pub enum BookingError {
     NotHeld,
     #[error("booking has no price")]
     NoPrice,
+    #[error("payment_required")]
+    PaymentRequired,
+    #[error("checkout already started")]
+    CheckoutStarted,
     #[error("discount pending")]
     DiscountPending,
     #[error("discount already applied")]

@@ -1,0 +1,1 @@
+{"title":"T1: payment-service probes on its published port","steps":[{"name":"service is alive","method":"GET","path":"/healthz","expect":200},{"name":"service is ready","method":"GET","path":"/readyz","expect":200}]}

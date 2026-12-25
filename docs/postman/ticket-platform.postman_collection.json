@@ -1194,6 +1194,40 @@
           "response": []
         },
         {
+          "name": "Start paying for a held booking",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/bookings/:id/checkout",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings",
+                ":id",
+                "checkout"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Booking ID (UUID)"
+                }
+              ]
+            },
+            "description": "booking-routes: 300 req/min, JWT required. Expected status: 202 (also on a repeat), 400, 401, 404, 409 when not held, hold expired, discount pending, no amount above zero, or event cancelled."
+          },
+          "response": []
+        },
+        {
           "name": "Confirm a held booking",
           "request": {
             "method": "POST",
@@ -1223,7 +1257,7 @@
                 }
               ]
             },
-            "description": "booking-routes: 300 req/min, JWT required. Expected status: 200, 401, 404, 409 while pending, after the hold expired, while a discount is pending, when cancelled, or event cancelled."
+            "description": "booking-routes: 300 req/min, JWT required. Expected status: 200, 401, 404, 409 while pending, after the hold expired, while a discount is pending, when cancelled, or event cancelled. Also 409 payment_required when PAYMENTS_ENABLED is on and the booking has an amount above zero."
           },
           "response": []
         },
@@ -1253,7 +1287,7 @@
                 }
               ]
             },
-            "description": "Rate limit: 300 req/min. Requires Authorization: Bearer {{jwt_token}}. The booking must be held, unexpired and priced. 202 and the discount is pending until user-service answers; 400 for stars outside 1 to 1000; 401; 404 for someone else's booking; 409 when the booking is not held, has no price, or already has a pending or applied discount.",
+            "description": "Rate limit: 300 req/min. Requires Authorization: Bearer {{jwt_token}}. The booking must be held, unexpired and priced. 202 and the discount is pending until user-service answers; 400 for stars outside 1 to 1000; 401; 404 for someone else's booking; 409 when the booking is not held, has no price, or already has a pending or applied discount. Also 409 once checkout has started.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"stars\": 100\n}",
@@ -1288,7 +1322,7 @@
                 }
               ]
             },
-            "description": "Rate limit: 300 req/min. Requires Authorization: Bearer {{jwt_token}}. 200 with discount null and any spent stars released; 401; 404 for someone else's booking; 409 when the booking is not held."
+            "description": "Rate limit: 300 req/min. Requires Authorization: Bearer {{jwt_token}}. 200 with discount null and any spent stars released; 401; 404 for someone else's booking; 409 when the booking is not held. Also 409 when checkout started and a pending or applied discount would be removed."
           },
           "response": []
         },
@@ -1528,6 +1562,271 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"event_id\": \"00000000-0000-0000-0000-000000000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "payment-service",
+      "item": [
+        {
+          "name": "Create a payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/payments",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments"
+              ]
+            },
+            "description": "payment-routes: 300 req/min, JWT required. Check the booking out first. Expected status: 201 with redirect_url, 400, 401, 404, 409, 413, 429, 500, 502.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"booking_id\": \"00000000-0000-0000-0000-000000000000\",\n  \"method\": \"card\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List my payments",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/payments?booking_id=00000000-0000-0000-0000-000000000000&limit=20&offset=0",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments"
+              ],
+              "query": [
+                {
+                  "key": "booking_id",
+                  "value": "00000000-0000-0000-0000-000000000000"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "payment-routes: 300 req/min, JWT required. Expected status: 200, 400, 401, 429, 500."
+          },
+          "response": []
+        },
+        {
+          "name": "Get one of my payments",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/payments/:id",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Payment ID (UUID)"
+                }
+              ]
+            },
+            "description": "payment-routes: 300 req/min, JWT required. Expected status: 200, 400, 401, 404, 429, 500."
+          },
+          "response": []
+        },
+        {
+          "name": "VNPay notification",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/payment-webhooks/vnpay?vnp_TxnRef=00000000-0000-0000-0000-000000000000&vnp_Amount=10000000&vnp_ResponseCode=00&vnp_TransactionStatus=00&vnp_TransactionNo=14000000&vnp_SecureHash=<hash>",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payment-webhooks",
+                "vnpay"
+              ],
+              "query": [
+                {
+                  "key": "vnp_TxnRef",
+                  "value": "00000000-0000-0000-0000-000000000000"
+                },
+                {
+                  "key": "vnp_Amount",
+                  "value": "10000000"
+                },
+                {
+                  "key": "vnp_ResponseCode",
+                  "value": "00"
+                },
+                {
+                  "key": "vnp_TransactionStatus",
+                  "value": "00"
+                },
+                {
+                  "key": "vnp_TransactionNo",
+                  "value": "14000000"
+                },
+                {
+                  "key": "vnp_SecureHash",
+                  "value": "<hash>"
+                }
+              ]
+            },
+            "description": "payment-webhook-routes: 300 req/min, no JWT. Sent by VNPay; the placeholder hash is rejected. Expected status: 200 with RspCode 00, 02, 01, 04, 97 or 99; 429; 500 or 503 with RspCode 99."
+          },
+          "response": []
+        },
+        {
+          "name": "Stripe notification",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Stripe-Signature",
+                "value": "t=<timestamp>,v1=<signature>"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/payment-webhooks/stripe",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payment-webhooks",
+                "stripe"
+              ]
+            },
+            "description": "payment-webhook-routes: 300 req/min, no JWT. Sent by Stripe; the placeholder signature is rejected. Expected status: 200, 400, 413, 429, 500, 503.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"evt_1\",\n  \"type\": \"checkout.session.completed\",\n  \"data\": {\n    \"object\": {\n      \"id\": \"cs_1\",\n      \"client_reference_id\": \"00000000-0000-0000-0000-000000000000\",\n      \"payment_status\": \"paid\",\n      \"amount_total\": 100000,\n      \"currency\": \"vnd\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Stub payment page",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/payment-webhooks/stub/:id",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payment-webhooks",
+                "stub",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "00000000-0000-0000-0000-000000000000",
+                  "description": "Payment ID (UUID)"
+                }
+              ]
+            },
+            "description": "payment-webhook-routes: 300 req/min, no JWT. Stub mode only. Expected status: 200 (HTML), 404, 429."
+          },
+          "response": []
+        },
+        {
+          "name": "Settle a stub payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/api/v1/payment-webhooks/stub",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payment-webhooks",
+                "stub"
+              ]
+            },
+            "description": "payment-webhook-routes: 300 req/min, no JWT. Stub mode only; copy the signature from the stub page. Expected status: 303, 400, 404, 413, 429, 500, 503.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"payment_id\": \"00000000-0000-0000-0000-000000000000\",\n  \"outcome\": \"succeed\",\n  \"signature\": \"<signature>\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

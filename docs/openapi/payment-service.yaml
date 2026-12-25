@@ -1,0 +1,551 @@
+openapi: 3.0.3
+info:
+  title: payment-service API
+  description: >
+    Payment attempts for held bookings, and the provider webhooks that settle
+    them. Reached through the Kong API Gateway. The `/api/v1/payments` routes
+    are under the `payment-routes` Kong route: a JWT bearer token is required
+    (Kong verifies the `exp` claim and the service verifies the RS256 signature,
+    issuer and expiry) and the limit is 300 requests/minute per client IP. The
+    `/api/v1/payment-webhooks` routes use the `payment-webhook-routes` Kong
+    route: no JWT, 300 requests/minute per client IP. Implemented in Go under
+    `services/payment-service`. With `PAYMENT_PROVIDER_MODE=stub` (the compose
+    default, started only when `PAYMENT_ENV` is `development` or `test`) the stub
+    provider serves both payment methods.
+  version: "1.0.0"
+servers:
+  - url: http://localhost:8000
+    description: Kong API Gateway (local docker-compose)
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: payments
+    description: The caller's own payment attempts, under `/api/v1/payments`.
+  - name: payment-webhooks
+    description: Provider notifications, under `/api/v1/payment-webhooks`. Authenticated by the provider signature, not by a JWT.
+
+paths:
+  /api/v1/payments:
+    post:
+      tags: [payments]
+      summary: Start a payment session for a booking
+      description: >
+        The booking must have been checked out
+        (`POST /api/v1/bookings/{id}/checkout`) and its event consumed by this
+        service; until then the answer is 404. A call while an older attempt is
+        `pending` cancels that one (`superseded`) and starts a new attempt. Send
+        the customer to `redirect_url`.
+      operationId: createPayment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePaymentRequest'
+      responses:
+        '201':
+          description: The attempt is `pending` and `redirect_url` is set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+        '400':
+          description: >
+            The body is not valid JSON, `booking_id` is not a UUID, or the method
+            is not `vnpay` or `card`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: No payment attempt for this booking, or it belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: >
+            The booking is already paid, was cancelled, its seat hold expired, or
+            the attempt changed while the checkout was in progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: The body is larger than 1 MiB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          description: The payment provider call failed (`payment provider unavailable`); the attempt is marked `failed`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    get:
+      tags: [payments]
+      summary: List the caller's payment attempts
+      operationId: listPayments
+      parameters:
+        - name: booking_id
+          in: query
+          description: Only this booking's attempts. Another user's booking gives an empty list.
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Page size. Values above 100 are clamped to 100.
+          schema:
+            type: integer
+            minimum: 1
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: A page of payment attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPaymentsResponse'
+        '400':
+          description: Invalid pagination parameters or `booking_id`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/payments/{id}:
+    get:
+      tags: [payments]
+      summary: Read one of the caller's payment attempts
+      operationId: getPayment
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The attempt (without `redirect_url`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+        '400':
+          description: The id is not a UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: No such payment, or it belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/payment-webhooks/vnpay:
+    get:
+      tags: [payment-webhooks]
+      summary: VNPay IPN notification
+      description: >
+        Called by VNPay. Every `vnp_` parameter except the hash fields is signed.
+        The answer follows VNPay's protocol: rejections are HTTP 200 with a
+        `RspCode`. Rate limit: 300 req/min.
+      operationId: vnpayWebhook
+      security: []
+      parameters:
+        - name: vnp_TxnRef
+          in: query
+          description: The payment id.
+          schema:
+            type: string
+            format: uuid
+        - name: vnp_Amount
+          in: query
+          description: The amount multiplied by 100.
+          schema:
+            type: integer
+            format: int64
+        - name: vnp_ResponseCode
+          in: query
+          schema:
+            type: string
+        - name: vnp_TransactionStatus
+          in: query
+          description: The payment is paid when this and `vnp_ResponseCode` are both `00`.
+          schema:
+            type: string
+        - name: vnp_TransactionNo
+          in: query
+          schema:
+            type: string
+        - name: vnp_SecureHash
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: >
+            `RspCode` `00` accepted, `02` already handled, `01` unknown payment,
+            `04` wrong amount, `97` bad signature, `99` malformed request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VNPayResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          description: Internal error (`RspCode` `99`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VNPayResponse'
+        '503':
+          description: The provider is not configured (`RspCode` `99`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VNPayResponse'
+
+  /api/v1/payment-webhooks/stripe:
+    post:
+      tags: [payment-webhooks]
+      summary: Stripe event notification
+      description: >
+        Called by Stripe. The signature in `Stripe-Signature` is checked over the
+        raw body, with a 5 minute tolerance. Event types that do not concern a
+        Checkout Session outcome are acknowledged and change nothing. Rate limit:
+        300 req/min.
+      operationId: stripeWebhook
+      security: []
+      parameters:
+        - name: Stripe-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StripeEvent'
+      responses:
+        '200':
+          description: Accepted, including a replay
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [received]
+                properties:
+                  received:
+                    type: boolean
+        '400':
+          description: Bad signature, unknown payment, wrong amount or currency, or malformed body (`invalid webhook`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: The body is larger than 1 MiB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: The provider is not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/payment-webhooks/stub/{id}:
+    get:
+      tags: [payment-webhooks]
+      summary: Stub payment page
+      description: >
+        Stub mode only. An HTML page with one signed form per outcome. This is
+        the `redirect_url` of a stub payment. Rate limit: 300 req/min.
+      operationId: stubPaymentPage
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The payment id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The page
+          content:
+            text/html:
+              schema:
+                type: string
+        '404':
+          description: Not in stub mode, or the id is not a UUID
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/v1/payment-webhooks/stub:
+    post:
+      tags: [payment-webhooks]
+      summary: Settle a stub payment
+      description: >
+        Stub mode only. Takes the form the stub page submits, or the same fields
+        as JSON. Rate limit: 300 req/min.
+      operationId: stubWebhook
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StubSubmission'
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StubSubmission'
+      responses:
+        '303':
+          description: Settled or replayed; redirects to `PAYMENT_RETURN_URL`
+          headers:
+            Location:
+              schema:
+                type: string
+        '400':
+          description: Bad signature, unknown payment or malformed body (`invalid webhook`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not in stub mode
+        '413':
+          description: The body is larger than 1 MiB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: The stub secret is not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    Unauthorized:
+      description: >
+        Missing or invalid JWT. The service answers `{"error": "..."}`; the
+        gateway, which rejects most such requests first, has its own JSON body.
+      content:
+        application/json:
+          schema:
+            type: object
+    RateLimited:
+      description: Rate limit exceeded (300 req/min)
+    InternalError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    CreatePaymentRequest:
+      type: object
+      required: [booking_id, method]
+      properties:
+        booking_id:
+          type: string
+          format: uuid
+        method:
+          type: string
+          enum: [vnpay, card]
+
+    PaymentResponse:
+      type: object
+      required: [id, booking_id, ticketed_event_id, amount_minor, currency, status, attempt, refund_status, refund_attempts, reconcile_attempts, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        booking_id:
+          type: string
+          format: uuid
+        ticketed_event_id:
+          type: string
+          format: uuid
+        amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        method:
+          type: string
+          enum: [vnpay, card]
+          description: Absent on a `payable` attempt.
+        status:
+          type: string
+          enum: [payable, pending, succeeded, failed, cancelled, expired]
+        attempt:
+          type: integer
+        failure_reason:
+          type: string
+          enum: [booking_cancelled, provider_unavailable, superseded, provider_failed, provider_expired, no_provider_session, no_transaction]
+          description: Absent when there is none.
+        hold_expires_at:
+          type: string
+          format: date-time
+        session_expires_at:
+          type: string
+          format: date-time
+        refund_status:
+          type: string
+          enum: [none, pending, refunding, refunded, failed]
+        refund_attempts:
+          type: integer
+        refund_ref:
+          type: string
+          description: Absent until refunded.
+        reconcile_attempts:
+          type: integer
+        redirect_url:
+          type: string
+          description: Present only in the create response.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    PaginatedPaymentsResponse:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentResponse'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    PaginationMeta:
+      type: object
+      required: [limit, offset, total, has_more]
+      properties:
+        limit:
+          type: integer
+        offset:
+          type: integer
+        total:
+          type: integer
+        has_more:
+          type: boolean
+
+    VNPayResponse:
+      type: object
+      required: [RspCode, Message]
+      properties:
+        RspCode:
+          type: string
+        Message:
+          type: string
+
+    StripeEvent:
+      type: object
+      description: The fields of a Stripe event that are read; others are ignored.
+      required: [id, type, data]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+        data:
+          type: object
+          properties:
+            object:
+              type: object
+              properties:
+                id:
+                  type: string
+                client_reference_id:
+                  type: string
+                  format: uuid
+                  description: The payment id.
+                payment_status:
+                  type: string
+                amount_total:
+                  type: integer
+                  format: int64
+                currency:
+                  type: string
+
+    StubSubmission:
+      type: object
+      required: [payment_id, outcome, signature]
+      properties:
+        payment_id:
+          type: string
+          format: uuid
+        outcome:
+          type: string
+          enum: [succeed, fail, expire]
+        signature:
+          type: string
+          description: Hex HMAC-SHA256 of `<payment_id>.<outcome>`, as printed in the stub page's form.
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

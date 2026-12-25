@@ -24,6 +24,12 @@
       "connector": "/debezium/product-service-outbox.json",
       "needs": ["booking"]
     },
+    "payment": {
+      "compose": "payment-service",
+      "db": "postgres-payment",
+      "connector": "/debezium/payment-service-outbox.json",
+      "needs": []
+    },
     "analytics": {
       "compose": "analytics-service",
       "db": "postgres-analytics",
@@ -50,6 +56,7 @@
     "EVENT_DB": 5435,
     "BOOKING_DB": 5436,
     "PRODUCT_DB": 5437,
+    "PAYMENT_DB": 5438,
     "KAFKA_EXTERNAL": 9094,
     "KAFKA_CONNECT": 8083,
     "USER_SERVICE": 8081,
@@ -57,6 +64,7 @@
     "ANALYTICS_SERVICE": 8084,
     "BOOKING_SERVICE": 8085,
     "PRODUCT_SERVICE": 8086,
+    "PAYMENT_SERVICE": 8088,
     "WEB": 8087,
     "KONG_PROXY": 8000,
     "PROMETHEUS": 9090,
@@ -67,10 +75,12 @@
     "postgres-analytics": "ANALYTICS_DB",
     "postgres-event": "EVENT_DB",
     "postgres-booking": "BOOKING_DB",
-    "postgres-product": "PRODUCT_DB"
+    "postgres-product": "PRODUCT_DB",
+    "postgres-payment": "PAYMENT_DB"
   },
   "admin_vars": ["USER_ADMIN_USER_IDS", "EVENT_ADMIN_USER_IDS", "BOOKING_ADMIN_USER_IDS", "PRODUCT_ADMIN_USER_IDS", "ANALYTICS_ADMIN_USER_IDS", "WEB_ADMIN_USER_IDS"],
-  "settable_vars": ["BOOKING_REAPER_INTERVAL"],
+  "settable_vars": ["BOOKING_REAPER_INTERVAL", "BOOKING_HOLD_TIMEOUT", "PAYMENTS_ENABLED", "PAYMENT_STUB_FAIL_CREATE", "PAYMENT_STUB_REFUND_MODE", "PAYMENT_REFUND_INTERVAL", "PAYMENT_STUB_QUERY_MODE", "PAYMENT_RECONCILE_INTERVAL", "PAYMENT_PROVIDER_MODE", "PAYMENT_PUBLIC_URL", "PAYMENT_RETURN_URL", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "VNPAY_TMN_CODE", "VNPAY_HASH_SECRET", "PAYMENT_STUB_SECRET"],
+  "secret_vars": ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "VNPAY_HASH_SECRET", "PAYMENT_STUB_SECRET"],
   "lean_env": {
     "kafka": {
       "KAFKA_HEAP_OPTS": "-Xmx512m -Xms256m",
@@ -105,6 +115,7 @@
     "booking-service": ["BOOKING_SERVICE", "/readyz"],
     "product-service": ["PRODUCT_SERVICE", "/readyz"],
     "analytics-service": ["ANALYTICS_SERVICE", "/readyz"],
+    "payment-service": ["PAYMENT_SERVICE", "/readyz"],
     "web": ["WEB", "/"]
   }
 }

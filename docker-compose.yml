@@ -97,6 +97,10 @@ services:
           --topic ${KAFKA_EVENT_EVENTS_TOPIC:-event.events} --partitions 3 --replication-factor 1
         kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
           --topic ${KAFKA_EVENT_EVENTS_TOPIC:-event.events}.dlq --partitions 1 --replication-factor 1
+        kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+          --topic ${KAFKA_PAYMENT_EVENTS_TOPIC:-payment.events} --partitions 3 --replication-factor 1
+        kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+          --topic ${KAFKA_PAYMENT_EVENTS_TOPIC:-payment.events}.dlq --partitions 1 --replication-factor 1
         echo "saga topics ready:"
         kafka-topics.sh --bootstrap-server kafka:9092 --list
     networks:
@@ -155,6 +159,8 @@ services:
         condition: service_healthy
       postgres-product:
         condition: service_healthy
+      postgres-payment:
+        condition: service_healthy
     restart: "no"
     environment:
       OUTBOX_READY_TIMEOUT: ${OUTBOX_READY_TIMEOUT:-300}
@@ -163,6 +169,7 @@ services:
         event-service=postgres://${EVENT_DB_USER:-event_service}:${EVENT_DB_PASSWORD:-event_service}@postgres-event:5432/${EVENT_DB_NAME:-event_service}
         booking-service=postgres://${BOOKING_DB_USER:-booking_service}:${BOOKING_DB_PASSWORD:-booking_service}@postgres-booking:5432/${BOOKING_DB_NAME:-booking_service}
         product-service=postgres://${PRODUCT_DB_USER:-product_service}:${PRODUCT_DB_PASSWORD:-product_service}@postgres-product:5432/${PRODUCT_DB_NAME:-product_service}
+        payment-service=postgres://${PAYMENT_DB_USER:-payment_service}:${PAYMENT_DB_PASSWORD:-payment_service}@postgres-payment:5432/${PAYMENT_DB_NAME:-payment_service}
     volumes:
       - ./debezium:/debezium:ro
     entrypoint: ["sh", "/debezium/wait-for-outbox.sh"]
@@ -190,7 +197,7 @@ services:
       - -c
       - |
         set -e
-        for f in $${CONNECTORS:-/debezium/user-service-outbox.json /debezium/booking-service-outbox.json /debezium/event-service-outbox.json /debezium/product-service-outbox.json}; do
+        for f in $${CONNECTORS:-/debezium/user-service-outbox.json /debezium/booking-service-outbox.json /debezium/event-service-outbox.json /debezium/product-service-outbox.json /debezium/payment-service-outbox.json}; do
           code=$$(curl -s -o /tmp/resp -w '%{http_code}' -X POST \
             -H 'Content-Type: application/json' \
             --data @$$f \
@@ -430,7 +437,9 @@ services:
       KAFKA_SEAT_RESERVATION_EVENTS_TOPIC: ${KAFKA_SEAT_RESERVATION_EVENTS_TOPIC:-seat_reservation.events}
       KAFKA_MEMBERSHIP_EVENTS_TOPIC: ${KAFKA_MEMBERSHIP_EVENTS_TOPIC:-membership.events}
       KAFKA_EVENT_EVENTS_TOPIC: ${KAFKA_EVENT_EVENTS_TOPIC:-event.events}
+      KAFKA_PAYMENT_EVENTS_TOPIC: ${KAFKA_PAYMENT_EVENTS_TOPIC:-payment.events}
       KAFKA_CONSUMER_MAX_ATTEMPTS: ${KAFKA_CONSUMER_MAX_ATTEMPTS:-20}
+      PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}
       BOOKING_PENDING_TIMEOUT: ${BOOKING_PENDING_TIMEOUT:-120}
       BOOKING_REAPER_INTERVAL: ${BOOKING_REAPER_INTERVAL:-30}
       BOOKING_HOLD_TIMEOUT: ${BOOKING_HOLD_TIMEOUT:-600}
@@ -443,6 +452,80 @@ services:
       jwt-keys:
         condition: service_completed_successfully
       postgres-booking:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    networks:
+      - ticket-network
+
+  postgres-payment:
+    image: postgres:16-alpine
+    command:
+      - "postgres"
+      - "-c"
+      - "wal_level=logical"
+      - "-c"
+      - "max_wal_senders=10"
+      - "-c"
+      - "max_replication_slots=10"
+    environment:
+      POSTGRES_USER: ${PAYMENT_DB_USER:-payment_service}
+      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_service}
+      POSTGRES_DB: ${PAYMENT_DB_NAME:-payment_service}
+    ports:
+      - "${HOST_BIND_IP:-127.0.0.1}:${PAYMENT_DB_HOST_PORT:-5438}:5432"
+    volumes:
+      - postgres_payment_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PAYMENT_DB_USER:-payment_service}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - ticket-network
+
+  payment-service:
+    build:
+      context: ./services/payment-service
+    environment:
+      DATABASE_URL: postgres://${PAYMENT_DB_USER:-payment_service}:${PAYMENT_DB_PASSWORD:-payment_service}@postgres-payment:5432/${PAYMENT_DB_NAME:-payment_service}
+      PORT: "8087"
+      DB_MAX_CONNS: ${PAYMENT_DB_MAX_CONNS:-20}
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_BOOKING_EVENTS_TOPIC: ${KAFKA_BOOKING_EVENTS_TOPIC:-booking.events}
+      KAFKA_PAYMENT_EVENTS_TOPIC: ${KAFKA_PAYMENT_EVENTS_TOPIC:-payment.events}
+      KAFKA_CONSUMER_MAX_ATTEMPTS: ${KAFKA_CONSUMER_MAX_ATTEMPTS:-20}
+      PAYMENT_ENV: ${PAYMENT_ENV:-development}
+      PAYMENT_PROVIDER_MODE: ${PAYMENT_PROVIDER_MODE:-stub}
+      PAYMENT_CURRENCY: ${PAYMENT_CURRENCY:-VND}
+      PAYMENT_RETURN_URL: ${PAYMENT_RETURN_URL:-http://localhost:${KONG_PROXY_HOST_PORT:-8000}/payments/return}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
+      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
+      VNPAY_PAY_URL: ${VNPAY_PAY_URL:-}
+      VNPAY_API_URL: ${VNPAY_API_URL:-}
+      PAYMENT_PUBLIC_URL: ${PAYMENT_PUBLIC_URL:-http://localhost:8000}
+      PAYMENT_STUB_SECRET: ${PAYMENT_STUB_SECRET:-}
+      PAYMENT_STUB_FAIL_CREATE: ${PAYMENT_STUB_FAIL_CREATE:-false}
+      PAYMENT_STUB_REFUND_MODE: ${PAYMENT_STUB_REFUND_MODE:-}
+      PAYMENT_REFUND_INTERVAL: ${PAYMENT_REFUND_INTERVAL:-15s}
+      PAYMENT_REFUND_MAX_ATTEMPTS: ${PAYMENT_REFUND_MAX_ATTEMPTS:-8}
+      PAYMENT_RECONCILE_INTERVAL: ${PAYMENT_RECONCILE_INTERVAL:-30s}
+      PAYMENT_STUB_QUERY_MODE: ${PAYMENT_STUB_QUERY_MODE:-}
+      PAYMENT_TRUST_PROXY_HEADERS: ${PAYMENT_TRUST_PROXY_HEADERS:-false}
+      JWT_PUBLIC_KEY_FILE: /run/jwt-public/jwt-public.pem
+      JWT_ISSUER: ${JWT_ISSUER:-user-service}
+    volumes:
+      - jwt_public_key:/run/jwt-public:ro
+    ports:
+      - "${HOST_BIND_IP:-127.0.0.1}:${PAYMENT_SERVICE_HOST_PORT:-8088}:8087"
+    depends_on:
+      jwt-keys:
+        condition: service_completed_successfully
+      postgres-payment:
         condition: service_healthy
       kafka:
         condition: service_healthy
@@ -553,6 +636,8 @@ services:
         condition: service_started
       product-service:
         condition: service_started
+      payment-service:
+        condition: service_started
       web:
         condition: service_started
     networks:
@@ -603,6 +688,7 @@ services:
       - booking-service
       - analytics-service
       - product-service
+      - payment-service
     networks:
       - ticket-network
 
@@ -632,6 +718,7 @@ volumes:
   postgres_event_data:
   postgres_booking_data:
   postgres_product_data:
+  postgres_payment_data:
   grafana_data:
 
 networks:

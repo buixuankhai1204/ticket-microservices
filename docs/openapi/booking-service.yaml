@@ -119,6 +119,45 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/bookings/{id}/checkout:
+    parameters:
+      - $ref: '#/components/parameters/BookingId'
+    post:
+      tags: [bookings]
+      summary: Start paying for a held booking
+      description: >
+        Freezes the amount and publishes `BookingPaymentRequested` to
+        payment-service; then create the session with `POST /api/v1/payments`. A
+        repeat on the same booking also answers `202` and publishes nothing more.
+      operationId: checkoutBooking
+      responses:
+        '202':
+          description: Checkout started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingResponse'
+        '400':
+          $ref: '#/components/responses/MalformedId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: >
+            The booking is not held (`booking is not held`), its hold expired, a
+            discount is pending (`discount pending`), it has no amount above zero
+            (`booking has no price`), or the event is cancelled
+            (`event cancelled`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/bookings/{id}/confirm:
     parameters:
       - $ref: '#/components/parameters/BookingId'
@@ -143,8 +182,10 @@ paths:
         '409':
           description: >
             The seats are not reserved yet, the hold expired, a discount is
-            pending (`discount pending`), the booking is cancelled, or the
-            event is cancelled (`event cancelled`)
+            pending (`discount pending`), the booking is cancelled, the event is
+            cancelled (`event cancelled`), or the held booking has to be paid
+            (`payment_required`: `PAYMENTS_ENABLED` is on and the total is above
+            zero)
           content:
             application/json:
               schema:
@@ -191,8 +232,9 @@ paths:
         '409':
           description: >
             The booking is not held (`booking is not held`), its hold expired,
-            it has no price (`booking has no price`), or a discount is already
-            pending (`discount pending`) or applied (`discount already applied`)
+            it has no price (`booking has no price`), a discount is already
+            pending (`discount pending`) or applied (`discount already applied`),
+            or checkout already started (`checkout already started`)
           content:
             application/json:
               schema:
@@ -222,7 +264,10 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The booking is not held (`booking is not held`)
+          description: >
+            The booking is not held (`booking is not held`), or checkout started
+            and a pending or applied discount would be removed
+            (`checkout already started`)
           content:
             application/json:
               schema:
@@ -560,7 +605,7 @@ components:
 
     BookingResponse:
       type: object
-      required: [id, user_id, event_id, seat_ids, status, created_at, updated_at]
+      required: [id, user_id, event_id, seat_ids, status, payment_required, created_at, updated_at]
       properties:
         id:
           type: string
@@ -605,6 +650,10 @@ components:
             What the booking costs in minor units: `subtotal_minor`, less
             `discount_minor` while a discount is `applied`. Equal to
             `subtotal_minor` for a cancelled booking.
+        payment_required:
+          type: boolean
+          description: >
+            True when `PAYMENTS_ENABLED` is on and `total_minor` is above zero.
         discount:
           nullable: true
           allOf:

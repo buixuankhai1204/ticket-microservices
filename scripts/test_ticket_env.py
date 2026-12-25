@@ -73,6 +73,35 @@ class Rendering(unittest.TestCase):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             tool.parse_settings(["HOST_BIND_IP=0.0.0.0"])
 
+    def test_a_secret_setting_reaches_the_service_but_never_the_saved_state(self):
+        secret = "run-time-value"
+        given = tool.parse_settings(["PAYMENT_STUB_SECRET=" + secret, "PAYMENT_STUB_FAIL_CREATE=true"])
+        self.assertIn("PAYMENT_STUB_SECRET", tool.MANIFEST["secret_vars"])
+        cfg = self.render("payment", settings={"PAYMENT_STUB_FAIL_CREATE": "true"}, secret_settings={"PAYMENT_STUB_SECRET": secret})
+        self.assertEqual(cfg["services"]["payment-service"]["environment"]["PAYMENT_STUB_SECRET"], secret)
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, TICKET_ENV_HOME=home):
+            tool.save_state(state("payment", env_id="s", settings={"PAYMENT_STUB_FAIL_CREATE": "true"},
+                                  secret_settings={"PAYMENT_STUB_SECRET": secret}))
+            saved = (Path(home) / "s" / "state.json").read_text()
+        self.assertNotIn(secret, saved)
+        self.assertEqual(given["PAYMENT_STUB_FAIL_CREATE"], "true")
+
+    def test_up_keeps_secret_settings_out_of_state_json_and_remembers_them_in_a_private_file(self):
+        secret = "run-time-value"
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, TICKET_ENV_HOME=home):
+            first = state("payment", env_id="u")
+            tool.merge_settings(first, tool.parse_settings(["PAYMENT_STUB_SECRET=" + secret, "PAYMENT_STUB_FAIL_CREATE=true"]))
+            self.assertEqual(first["settings"], {"PAYMENT_STUB_FAIL_CREATE": "true"})
+            self.assertEqual(first["secret_settings"], {"PAYMENT_STUB_SECRET": secret})
+            tool.save_state(first)
+            self.assertNotIn(secret, (Path(home) / "u" / "state.json").read_text())
+            self.assertEqual((Path(home) / "u" / "secrets.json").stat().st_mode & 0o777, 0o600)
+
+            later = tool.load_state("u")
+            tool.merge_settings(later, tool.parse_settings(["BOOKING_REAPER_INTERVAL=2"]))
+            self.assertEqual(later["secret_settings"], {"PAYMENT_STUB_SECRET": secret})
+            self.assertEqual(later["settings"], {"PAYMENT_STUB_FAIL_CREATE": "true", "BOOKING_REAPER_INTERVAL": "2"})
+
 
 class Rules(unittest.TestCase):
     def test_slots_never_share_a_port(self):

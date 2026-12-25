@@ -5,11 +5,11 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use booking_service::adapter::messaging::kafka::consumer::{
-    EventCancelledHandler, HandlerError, SagaConsumer, SagaHandler,
+    EventCancelledHandler, HandlerError, PaymentSucceededHandler, SagaConsumer, SagaHandler,
 };
 use booking_service::adapter::repository::postgres::PostgresBookingRepository;
 use booking_service::platform::port::PgTransactor;
-use booking_service::usecase::RecordEventClosureUseCase;
+use booking_service::usecase::{ConfirmFromPaymentUseCase, RecordEventClosureUseCase};
 use common::{
     committed_offset, create_topic_with_max_message_bytes, create_topics, eventually,
     kafka_brokers, produce, read_all, set_max_message_bytes, unique,
@@ -359,6 +359,165 @@ async fn the_event_cancelled_consumer_skips_a_reschedule_and_dead_letters_poison
     );
     assert_eq!(dead[1].payload, cancelled.as_bytes());
     assert_eq!(dead[0].header("x-dlq-source-topic"), Some(topic.as_str()));
+    shutdown.cancel();
+    let _ = join.await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Docker (or TEST_KAFKA_BROKERS)"]
+async fn the_payment_succeeded_consumer_skips_other_types_and_dead_letters_poison_while_its_group_is_its_own(
+) {
+    let brokers = kafka_brokers().await;
+    let topic = unique("payment.events");
+    let dlq = format!("{topic}.dlq");
+    create_topics(&brokers, &[&topic, &dlq]).await;
+    let unreachable = PgPoolOptions::new()
+        .connect_lazy("postgres://nobody@127.0.0.1:1/none")
+        .unwrap();
+    let handler = PaymentSucceededHandler::new(
+        Arc::new(ConfirmFromPaymentUseCase::new(
+            Arc::new(PgTransactor::new(unreachable)),
+            Arc::new(PostgresBookingRepository::new()),
+        )),
+        &format!("-{}", unique("it")),
+    );
+    let group = handler.group_id().to_string();
+    assert!(group.starts_with("booking-service-PaymentSucceeded-"));
+    let consumer = SagaConsumer::new(&brokers, &topic, 3, handler).expect("create consumer");
+    let shutdown = CancellationToken::new();
+    let join = tokio::spawn(consumer.run(shutdown.clone()));
+    let paid = serde_json::json!({
+        "event_id": uuid::Uuid::new_v4(),
+        "booking_id": uuid::Uuid::new_v4(),
+    })
+    .to_string();
+
+    produce(
+        &brokers,
+        &topic,
+        "failed",
+        Some(paid.as_bytes()),
+        Some("PaymentFailed"),
+    )
+    .await;
+    produce(
+        &brokers,
+        &topic,
+        "poison",
+        Some(br#"{"event_id":"#),
+        Some("PaymentSucceeded"),
+    )
+    .await;
+
+    eventually(
+        Duration::from_secs(60),
+        "offset 2 to be committed",
+        || async { (committed_offset(&brokers, &group, &topic).await == 2).then_some(()) },
+    )
+    .await;
+    let dead = read_all(&brokers, &dlq).await;
+    assert_eq!(dead.len(), 1);
+    assert_eq!(dead[0].key, b"poison");
+    assert_eq!(dead[0].header("x-dlq-source-topic"), Some(topic.as_str()));
+    shutdown.cancel();
+    let _ = join.await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires Docker (or TEST_DATABASE_URL and TEST_KAFKA_BROKERS)"]
+async fn the_payment_succeeded_consumer_confirms_a_held_booking_and_leaves_an_expired_one_untouched(
+) {
+    use booking_service::domain::Booking;
+    use booking_service::platform::port::{BookingRepository, Transactor};
+    use chrono::{Duration as ChronoDuration, Utc};
+    use uuid::Uuid;
+
+    let brokers = kafka_brokers().await;
+    let topic = unique("payment.events");
+    let dlq = format!("{topic}.dlq");
+    create_topics(&brokers, &[&topic, &dlq]).await;
+    let db = common::TestDb::migrated().await;
+    common::install_outbox_tap(&db.pool).await;
+    let transactor: Arc<dyn Transactor> = Arc::new(PgTransactor::new(db.pool.clone()));
+    let repository: Arc<dyn BookingRepository> = Arc::new(PostgresBookingRepository::new());
+
+    let mut fresh = Booking::request(Uuid::new_v4(), Uuid::new_v4(), vec![Uuid::new_v4()]).unwrap();
+    let mut lapsed =
+        Booking::request(Uuid::new_v4(), Uuid::new_v4(), vec![Uuid::new_v4()]).unwrap();
+    for booking in [&fresh, &lapsed] {
+        let mut tx = transactor.begin().await.unwrap();
+        repository.create(&mut tx, booking).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    let now = Utc::now();
+    fresh.hold(now, ChronoDuration::minutes(10)).unwrap();
+    lapsed
+        .hold(
+            now - ChronoDuration::minutes(11),
+            ChronoDuration::minutes(10),
+        )
+        .unwrap();
+    for booking in [&fresh, &lapsed] {
+        let mut tx = transactor.begin().await.unwrap();
+        repository.update_status(&mut tx, booking).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    let handler = PaymentSucceededHandler::new(
+        Arc::new(ConfirmFromPaymentUseCase::new(transactor, repository)),
+        &format!("-{}", unique("it")),
+    );
+    let group = handler.group_id().to_string();
+    let consumer = SagaConsumer::new(&brokers, &topic, 3, handler).expect("create consumer");
+    let shutdown = CancellationToken::new();
+    let join = tokio::spawn(consumer.run(shutdown.clone()));
+    let payment_for = |booking: &Booking| {
+        serde_json::json!({
+            "event_id": Uuid::new_v4(),
+            "payment_id": Uuid::new_v4(),
+            "booking_id": booking.id,
+            "user_id": booking.user_id,
+            "amount_minor": 5000,
+            "currency": "VND",
+            "method": "vnpay",
+            "occurred_at": "2030-05-01T12:00:00Z",
+        })
+        .to_string()
+    };
+    for booking in [&lapsed, &fresh] {
+        produce(
+            &brokers,
+            &topic,
+            &booking.id.to_string(),
+            Some(payment_for(booking).as_bytes()),
+            Some("PaymentSucceeded"),
+        )
+        .await;
+    }
+
+    eventually(
+        Duration::from_secs(60),
+        "offset 2 to be committed",
+        || async { (committed_offset(&brokers, &group, &topic).await == 2).then_some(()) },
+    )
+    .await;
+    let status = |id: Uuid| {
+        let pool = db.pool.clone();
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT status FROM bookings WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(status(fresh.id).await, "confirmed");
+    assert_eq!(status(lapsed.id).await, "held");
+    assert_eq!(
+        common::published_types(&db.pool).await,
+        ["BookingConfirmed"]
+    );
+    assert!(read_all(&brokers, &dlq).await.is_empty());
     shutdown.cancel();
     let _ = join.await;
 }
