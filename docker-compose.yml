@@ -181,7 +181,7 @@ services:
   # Waits for outbox-ready: a connector started before its service has migrated
   # outbox_events has no table to publish and its task fails for good.
   connect-init:
-    image: curlimages/curl:8.23.0
+    image: curlimages/curl:8.24.0
     depends_on:
       kafka-connect:
         condition: service_healthy
@@ -665,7 +665,7 @@ services:
   # probe_success 1/0 (connector AND its task RUNNING; 404 counts as down).
   # In-network only; Prometheus drives it via the kafka-connect-connectors job.
   blackbox-exporter:
-    image: prom/blackbox-exporter:v0.29.1
+    image: prom/blackbox-exporter:v0.30.0
     command:
       - "--config.file=/etc/blackbox_exporter/config.yml"
     volumes:
@@ -677,7 +677,7 @@ services:
   # /metrics endpoint -- see monitoring/prometheus/prometheus.yml for targets.
   # Kong doesn't front this: it's reached directly on its own host port.
   prometheus:
-    image: prom/prometheus:v3.16.0
+    image: prom/prometheus:v3.17.0
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
