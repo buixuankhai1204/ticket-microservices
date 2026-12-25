@@ -76,6 +76,10 @@ def collect(directories, epic):
     return roles
 
 
+def task_ids(text):
+    return set(TASK_ROW.findall(text)) | set(re.findall(r"^## (T\d+-fix)\b", text, re.M))
+
+
 def summarize(roles, tasks):
     total = sum(r["units"] for r in roles.values())
     of = lambda role: [r for r in roles.values() if r["role"] == role]
@@ -140,7 +144,7 @@ def main():
     roles = collect(project_dirs(args.projects, main_checkout(args.root)), args.epic)
     if not roles:
         sys.exit("no transcripts for this epic on this machine; they may have been cleaned up")
-    summary = summarize(roles, len(set(TASK_ROW.findall(tasks_md.read_text()))))
+    summary = summarize(roles, len(task_ids(tasks_md.read_text())))
     earlier = {p.parent.name: json.loads(p.read_text()) for p in epics.glob("*/cost.json") if natural(p.parent.name) < natural(args.epic)}
     text = report(args.epic, summary, roles, earlier)
     print(text)
