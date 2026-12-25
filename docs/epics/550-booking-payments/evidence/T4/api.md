@@ -25,12 +25,12 @@
 ```json
 {
   "request": {
-    "email": "e2e-820c96a5@example.com",
+    "email": "e2e-b3b66798@example.com",
     "password": "<redacted>"
   },
   "response": {
-    "id": "c5285588-93f1-4f95-987e-63161d5669a2",
-    "email": "e2e-820c96a5@example.com"
+    "id": "767e0818-c381-4da5-97a7-a281b783ea0f",
+    "email": "e2e-b3b66798@example.com"
   }
 }
 ```
@@ -43,7 +43,7 @@
 ```json
 {
   "request": {
-    "email": "e2e-820c96a5@example.com",
+    "email": "e2e-b3b66798@example.com",
     "password": "<redacted>"
   },
   "response": {
@@ -60,7 +60,7 @@
 ```json
 {
   "request": {
-    "name": "T4 confirm 820c96a5",
+    "name": "T4 confirm b3b66798",
     "description": "payment confirm evidence",
     "venue": "Test Arena",
     "starts_at": "2031-01-01T19:00:00Z",
@@ -78,13 +78,13 @@
   },
   "response": {
     "event": {
-      "id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
-      "name": "T4 confirm 820c96a5",
+      "id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
+      "name": "T4 confirm b3b66798",
       "description": "payment confirm evidence",
       "venue": "Test Arena",
       "starts_at": "2031-01-01T19:00:00Z",
       "ends_at": "2031-01-01T22:00:00Z",
-      "created_at": "2026-12-22T10:50:31.557606216Z",
+      "created_at": "2026-12-25T02:37:12.285608342Z",
       "status": "on_sale",
       "cancel_reason": null
     },
@@ -96,7 +96,7 @@
 </details>
 
 <details>
-<summary>list seats: GET /api/v1/events/0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4/seats?limit=10 → 200</summary>
+<summary>list seats: GET /api/v1/events/85cb62df-3c3d-48de-b6ff-fe84dbdb4233/seats?limit=10 → 200</summary>
 
 ```json
 {
@@ -104,8 +104,8 @@
   "response": {
     "data": [
       {
-        "id": "bdd188b6-5b64-4370-b235-3455769cc4d5",
-        "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+        "id": "70ada10b-4eb4-4d0b-a9e1-848fc404de4f",
+        "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
         "section": "A",
         "row": "1",
         "number": "1",
@@ -113,8 +113,8 @@
         "price_minor": 5000
       },
       {
-        "id": "3bb5d22a-948c-45cf-b2cf-8d1b6cfc06cd",
-        "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+        "id": "4419e272-fa35-49c8-9b19-cc6e175ffdfe",
+        "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
         "section": "A",
         "row": "1",
         "number": "2",
@@ -122,8 +122,8 @@
         "price_minor": 5000
       },
       {
-        "id": "8d0bf69f-6629-4d64-91aa-791147eadb28",
-        "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+        "id": "631ddf83-a43e-4a36-a6a4-7d4214d77193",
+        "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
         "section": "A",
         "row": "1",
         "number": "3",
@@ -131,8 +131,8 @@
         "price_minor": 5000
       },
       {
-        "id": "7d17ce58-769a-4cb7-bf28-8385cf92de56",
-        "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+        "id": "fdaf8e9a-ee24-4694-925d-4bb48b519f2f",
+        "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
         "section": "A",
         "row": "1",
         "number": "4",
@@ -158,17 +158,17 @@
 ```json
 {
   "request": {
-    "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+    "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
     "seat_ids": [
-      "bdd188b6-5b64-4370-b235-3455769cc4d5"
+      "70ada10b-4eb4-4d0b-a9e1-848fc404de4f"
     ]
   },
   "response": {
-    "id": "ab2866c0-efb2-43f0-9b53-cdf610d3c029",
-    "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
-    "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+    "id": "d254f64a-86a4-44f6-9440-6d9f6ae207c1",
+    "user_id": "767e0818-c381-4da5-97a7-a281b783ea0f",
+    "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
     "seat_ids": [
-      "bdd188b6-5b64-4370-b235-3455769cc4d5"
+      "70ada10b-4eb4-4d0b-a9e1-848fc404de4f"
     ],
     "status": "pending",
     "failure_reason": null,
@@ -178,8 +178,8 @@
     "total_minor": null,
     "payment_required": false,
     "discount": null,
-    "created_at": "2026-12-22T10:50:31.709791342Z",
-    "updated_at": "2026-12-22T10:50:31.709791342Z"
+    "created_at": "2026-12-25T02:37:12.300022842Z",
+    "updated_at": "2026-12-25T02:37:12.300022842Z"
   }
 }
 ```
@@ -187,28 +187,28 @@
 </details>
 
 <details>
-<summary>booking is held and priced: GET /api/v1/bookings/ab2866c0-efb2-43f0-9b53-cdf610d3c029 → 200</summary>
+<summary>booking is held and priced: GET /api/v1/bookings/d254f64a-86a4-44f6-9440-6d9f6ae207c1 → 200</summary>
 
 ```json
 {
   "request": null,
   "response": {
-    "id": "ab2866c0-efb2-43f0-9b53-cdf610d3c029",
-    "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
-    "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+    "id": "d254f64a-86a4-44f6-9440-6d9f6ae207c1",
+    "user_id": "767e0818-c381-4da5-97a7-a281b783ea0f",
+    "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
     "seat_ids": [
-      "bdd188b6-5b64-4370-b235-3455769cc4d5"
+      "70ada10b-4eb4-4d0b-a9e1-848fc404de4f"
     ],
     "status": "held",
     "failure_reason": null,
-    "hold_expires_at": "2026-12-22T10:51:02.506203Z",
-    "hold_seconds_remaining": 28,
+    "hold_expires_at": "2026-12-25T02:37:58.357290Z",
+    "hold_seconds_remaining": 44,
     "subtotal_minor": 5000,
     "total_minor": 5000,
     "payment_required": true,
     "discount": null,
-    "created_at": "2026-12-22T10:50:31.709791Z",
-    "updated_at": "2026-12-22T10:50:32.506203Z"
+    "created_at": "2026-12-25T02:37:12.300022Z",
+    "updated_at": "2026-12-25T02:37:13.357290Z"
   }
 }
 ```
@@ -216,7 +216,7 @@
 </details>
 
 <details>
-<summary>a plain confirm is refused when payment is required: POST /api/v1/bookings/ab2866c0-efb2-43f0-9b53-cdf610d3c029/confirm → 409</summary>
+<summary>a plain confirm is refused when payment is required: POST /api/v1/bookings/d254f64a-86a4-44f6-9440-6d9f6ae207c1/confirm → 409</summary>
 
 ```json
 {
@@ -230,17 +230,17 @@
 </details>
 
 <details>
-<summary>PaymentSucceeded confirms the held booking: GET /api/v1/bookings/ab2866c0-efb2-43f0-9b53-cdf610d3c029 → 200</summary>
+<summary>PaymentSucceeded confirms the held booking: GET /api/v1/bookings/d254f64a-86a4-44f6-9440-6d9f6ae207c1 → 200</summary>
 
 ```json
 {
   "request": null,
   "response": {
-    "id": "ab2866c0-efb2-43f0-9b53-cdf610d3c029",
-    "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
-    "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+    "id": "d254f64a-86a4-44f6-9440-6d9f6ae207c1",
+    "user_id": "767e0818-c381-4da5-97a7-a281b783ea0f",
+    "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
     "seat_ids": [
-      "bdd188b6-5b64-4370-b235-3455769cc4d5"
+      "70ada10b-4eb4-4d0b-a9e1-848fc404de4f"
     ],
     "status": "confirmed",
     "failure_reason": null,
@@ -250,8 +250,8 @@
     "total_minor": 5000,
     "payment_required": true,
     "discount": null,
-    "created_at": "2026-12-22T10:50:31.709791Z",
-    "updated_at": "2026-12-22T10:50:38.009093Z"
+    "created_at": "2026-12-25T02:37:12.300022Z",
+    "updated_at": "2026-12-25T02:37:14.933721Z"
   }
 }
 ```
@@ -259,17 +259,17 @@
 </details>
 
 <details>
-<summary>confirm again answers 200: POST /api/v1/bookings/ab2866c0-efb2-43f0-9b53-cdf610d3c029/confirm → 200</summary>
+<summary>confirm again answers 200: POST /api/v1/bookings/d254f64a-86a4-44f6-9440-6d9f6ae207c1/confirm → 200</summary>
 
 ```json
 {
   "request": null,
   "response": {
-    "id": "ab2866c0-efb2-43f0-9b53-cdf610d3c029",
-    "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
-    "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+    "id": "d254f64a-86a4-44f6-9440-6d9f6ae207c1",
+    "user_id": "767e0818-c381-4da5-97a7-a281b783ea0f",
+    "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
     "seat_ids": [
-      "bdd188b6-5b64-4370-b235-3455769cc4d5"
+      "70ada10b-4eb4-4d0b-a9e1-848fc404de4f"
     ],
     "status": "confirmed",
     "failure_reason": null,
@@ -279,8 +279,8 @@
     "total_minor": 5000,
     "payment_required": true,
     "discount": null,
-    "created_at": "2026-12-22T10:50:31.709791Z",
-    "updated_at": "2026-12-22T10:50:38.009093Z"
+    "created_at": "2026-12-25T02:37:12.300022Z",
+    "updated_at": "2026-12-25T02:37:14.933721Z"
   }
 }
 ```
@@ -293,17 +293,17 @@
 ```json
 {
   "request": {
-    "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+    "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
     "seat_ids": [
-      "3bb5d22a-948c-45cf-b2cf-8d1b6cfc06cd"
+      "4419e272-fa35-49c8-9b19-cc6e175ffdfe"
     ]
   },
   "response": {
-    "id": "9484614d-ba65-44cb-a782-baf7969011e9",
-    "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
-    "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+    "id": "5521f2a0-73a4-49ac-9db5-6f961c9cd57b",
+    "user_id": "767e0818-c381-4da5-97a7-a281b783ea0f",
+    "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
     "seat_ids": [
-      "3bb5d22a-948c-45cf-b2cf-8d1b6cfc06cd"
+      "4419e272-fa35-49c8-9b19-cc6e175ffdfe"
     ],
     "status": "pending",
     "failure_reason": null,
@@ -313,8 +313,8 @@
     "total_minor": null,
     "payment_required": false,
     "discount": null,
-    "created_at": "2026-12-22T10:50:39.783000345Z",
-    "updated_at": "2026-12-22T10:50:39.783000345Z"
+    "created_at": "2026-12-25T02:37:16.411208052Z",
+    "updated_at": "2026-12-25T02:37:16.411208052Z"
   }
 }
 ```
@@ -322,28 +322,28 @@
 </details>
 
 <details>
-<summary>second booking is held: GET /api/v1/bookings/9484614d-ba65-44cb-a782-baf7969011e9 → 200</summary>
+<summary>second booking is held: GET /api/v1/bookings/5521f2a0-73a4-49ac-9db5-6f961c9cd57b → 200</summary>
 
 ```json
 {
   "request": null,
   "response": {
-    "id": "9484614d-ba65-44cb-a782-baf7969011e9",
-    "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
-    "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+    "id": "5521f2a0-73a4-49ac-9db5-6f961c9cd57b",
+    "user_id": "767e0818-c381-4da5-97a7-a281b783ea0f",
+    "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
     "seat_ids": [
-      "3bb5d22a-948c-45cf-b2cf-8d1b6cfc06cd"
+      "4419e272-fa35-49c8-9b19-cc6e175ffdfe"
     ],
     "status": "held",
     "failure_reason": null,
-    "hold_expires_at": "2026-12-22T10:51:11.535155Z",
-    "hold_seconds_remaining": 29,
+    "hold_expires_at": "2026-12-25T02:38:02.371628Z",
+    "hold_seconds_remaining": 43,
     "subtotal_minor": 5000,
     "total_minor": 5000,
     "payment_required": true,
     "discount": null,
-    "created_at": "2026-12-22T10:50:39.783Z",
-    "updated_at": "2026-12-22T10:50:41.535155Z"
+    "created_at": "2026-12-25T02:37:16.411208Z",
+    "updated_at": "2026-12-25T02:37:17.371628Z"
   }
 }
 ```
@@ -351,28 +351,28 @@
 </details>
 
 <details>
-<summary>second hold runs out: GET /api/v1/bookings/9484614d-ba65-44cb-a782-baf7969011e9 → 200</summary>
+<summary>second hold runs out: GET /api/v1/bookings/5521f2a0-73a4-49ac-9db5-6f961c9cd57b → 200</summary>
 
 ```json
 {
   "request": null,
   "response": {
-    "id": "9484614d-ba65-44cb-a782-baf7969011e9",
-    "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
-    "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+    "id": "5521f2a0-73a4-49ac-9db5-6f961c9cd57b",
+    "user_id": "767e0818-c381-4da5-97a7-a281b783ea0f",
+    "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
     "seat_ids": [
-      "3bb5d22a-948c-45cf-b2cf-8d1b6cfc06cd"
+      "4419e272-fa35-49c8-9b19-cc6e175ffdfe"
     ],
     "status": "held",
     "failure_reason": null,
-    "hold_expires_at": "2026-12-22T10:51:11.535155Z",
+    "hold_expires_at": "2026-12-25T02:38:02.371628Z",
     "hold_seconds_remaining": 0,
     "subtotal_minor": 5000,
     "total_minor": 5000,
     "payment_required": true,
     "discount": null,
-    "created_at": "2026-12-22T10:50:39.783Z",
-    "updated_at": "2026-12-22T10:50:41.535155Z"
+    "created_at": "2026-12-25T02:37:16.411208Z",
+    "updated_at": "2026-12-25T02:37:17.371628Z"
   }
 }
 ```
@@ -385,17 +385,17 @@
 ```json
 {
   "request": {
-    "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+    "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
     "seat_ids": [
-      "8d0bf69f-6629-4d64-91aa-791147eadb28"
+      "631ddf83-a43e-4a36-a6a4-7d4214d77193"
     ]
   },
   "response": {
-    "id": "7db50460-d8e8-49ec-8459-47da7e3108af",
-    "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
-    "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+    "id": "d4578325-766a-4001-8b00-516f96b2818e",
+    "user_id": "767e0818-c381-4da5-97a7-a281b783ea0f",
+    "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
     "seat_ids": [
-      "8d0bf69f-6629-4d64-91aa-791147eadb28"
+      "631ddf83-a43e-4a36-a6a4-7d4214d77193"
     ],
     "status": "pending",
     "failure_reason": null,
@@ -405,8 +405,8 @@
     "total_minor": null,
     "payment_required": false,
     "discount": null,
-    "created_at": "2026-12-22T10:51:12.004251888Z",
-    "updated_at": "2026-12-22T10:51:12.004251888Z"
+    "created_at": "2026-12-25T02:38:02.901776838Z",
+    "updated_at": "2026-12-25T02:38:02.901776838Z"
   }
 }
 ```
@@ -414,28 +414,28 @@
 </details>
 
 <details>
-<summary>third booking is held: GET /api/v1/bookings/7db50460-d8e8-49ec-8459-47da7e3108af → 200</summary>
+<summary>third booking is held: GET /api/v1/bookings/d4578325-766a-4001-8b00-516f96b2818e → 200</summary>
 
 ```json
 {
   "request": null,
   "response": {
-    "id": "7db50460-d8e8-49ec-8459-47da7e3108af",
-    "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
-    "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+    "id": "d4578325-766a-4001-8b00-516f96b2818e",
+    "user_id": "767e0818-c381-4da5-97a7-a281b783ea0f",
+    "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
     "seat_ids": [
-      "8d0bf69f-6629-4d64-91aa-791147eadb28"
+      "631ddf83-a43e-4a36-a6a4-7d4214d77193"
     ],
     "status": "held",
     "failure_reason": null,
-    "hold_expires_at": "2026-12-22T10:51:42.662353Z",
-    "hold_seconds_remaining": 28,
+    "hold_expires_at": "2026-12-25T02:38:49.034668Z",
+    "hold_seconds_remaining": 44,
     "subtotal_minor": 5000,
     "total_minor": 5000,
     "payment_required": true,
     "discount": null,
-    "created_at": "2026-12-22T10:51:12.004251Z",
-    "updated_at": "2026-12-22T10:51:12.662353Z"
+    "created_at": "2026-12-25T02:38:02.901776Z",
+    "updated_at": "2026-12-25T02:38:04.034668Z"
   }
 }
 ```
@@ -443,17 +443,17 @@
 </details>
 
 <details>
-<summary>PaymentSucceeded for the third booking, sent after the expired one, confirms it: GET /api/v1/bookings/7db50460-d8e8-49ec-8459-47da7e3108af → 200</summary>
+<summary>PaymentSucceeded for the third booking, sent after the expired one, confirms it: GET /api/v1/bookings/d4578325-766a-4001-8b00-516f96b2818e → 200</summary>
 
 ```json
 {
   "request": null,
   "response": {
-    "id": "7db50460-d8e8-49ec-8459-47da7e3108af",
-    "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
-    "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+    "id": "d4578325-766a-4001-8b00-516f96b2818e",
+    "user_id": "767e0818-c381-4da5-97a7-a281b783ea0f",
+    "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
     "seat_ids": [
-      "8d0bf69f-6629-4d64-91aa-791147eadb28"
+      "631ddf83-a43e-4a36-a6a4-7d4214d77193"
     ],
     "status": "confirmed",
     "failure_reason": null,
@@ -463,8 +463,8 @@
     "total_minor": 5000,
     "payment_required": true,
     "discount": null,
-    "created_at": "2026-12-22T10:51:12.004251Z",
-    "updated_at": "2026-12-22T10:51:17.746273Z"
+    "created_at": "2026-12-25T02:38:02.901776Z",
+    "updated_at": "2026-12-25T02:38:09.584692Z"
   }
 }
 ```
@@ -472,28 +472,28 @@
 </details>
 
 <details>
-<summary>the expired hold is still held after its PaymentSucceeded was read: GET /api/v1/bookings/9484614d-ba65-44cb-a782-baf7969011e9 → 200</summary>
+<summary>the expired hold is still held after its PaymentSucceeded was read: GET /api/v1/bookings/5521f2a0-73a4-49ac-9db5-6f961c9cd57b → 200</summary>
 
 ```json
 {
   "request": null,
   "response": {
-    "id": "9484614d-ba65-44cb-a782-baf7969011e9",
-    "user_id": "c5285588-93f1-4f95-987e-63161d5669a2",
-    "event_id": "0cc47e28-5db6-4fd4-bb24-d279f8fbf8a4",
+    "id": "5521f2a0-73a4-49ac-9db5-6f961c9cd57b",
+    "user_id": "767e0818-c381-4da5-97a7-a281b783ea0f",
+    "event_id": "85cb62df-3c3d-48de-b6ff-fe84dbdb4233",
     "seat_ids": [
-      "3bb5d22a-948c-45cf-b2cf-8d1b6cfc06cd"
+      "4419e272-fa35-49c8-9b19-cc6e175ffdfe"
     ],
     "status": "held",
     "failure_reason": null,
-    "hold_expires_at": "2026-12-22T10:51:11.535155Z",
+    "hold_expires_at": "2026-12-25T02:38:02.371628Z",
     "hold_seconds_remaining": 0,
     "subtotal_minor": 5000,
     "total_minor": 5000,
     "payment_required": true,
     "discount": null,
-    "created_at": "2026-12-22T10:50:39.783Z",
-    "updated_at": "2026-12-22T10:50:41.535155Z"
+    "created_at": "2026-12-25T02:37:16.411208Z",
+    "updated_at": "2026-12-25T02:37:17.371628Z"
   }
 }
 ```
@@ -502,31 +502,38 @@
 
 ## How this was run
 
-Environment: `python3 scripts/ticket-env.py up 550-booking-payments-t4 --services booking --set PAYMENTS_ENABLED=true --set BOOKING_HOLD_TIMEOUT=30 --set BOOKING_REAPER_INTERVAL=3600`, then `python3 scripts/ticket-env.py add 550-booking-payments-t4 user event`.
+[`run.sh`](run.sh) `<env id>` starts a fresh environment and runs [`scenario.json`](scenario.json):
 
-Then `docs/epics/550-booking-payments/evidence/T4/run.sh 550-booking-payments-t4`. It starts `inject.py` in the background, runs `scenario.json`, and waits for the injector. The injector reads the booking DB and publishes a `PaymentSucceeded` (key = booking id, header `event_type`) to `payment.events` through the broker container's console producer, in this order, waiting after each one until `kafka-consumer-groups.sh --describe` shows lag 0 for `booking-service-PaymentSucceeded`:
+```
+ticket-env.py up <env id> --services booking,event,user --fresh
+  --set PAYMENTS_ENABLED=true
+  --set BOOKING_HOLD_TIMEOUT=45
+  --set BOOKING_REAPER_INTERVAL=3600
+```
 
-1. the first held booking, 4 seconds after it is seen held (the scenario's plain confirm has already answered 409);
-2. the second booking once its 30 second hold has expired (a no-op);
-3. the third booking, which the scenario waits to see `confirmed` before it reads the second booking again.
+It starts `inject.py` in the background, runs the scenario, and waits for the injector. The injector reads the booking DB and the booking-service access log and publishes a `PaymentSucceeded` (key = booking id, header `event_type`) to `payment.events` through the broker container's console producer. After each one it waits until `kafka-consumer-groups.sh --describe` shows lag 0 for `booking-service-PaymentSucceeded`:
+
+1. the first held booking, once the access log shows the scenario's plain confirm answered 409;
+2. the second booking, once its 45 second hold has expired (a no-op);
+3. the third booking, once the access log shows the scenario has read it again after it was held. The scenario then waits to see it `confirmed` before it reads the second booking.
 
 Because step 3 is published only after the lag of step 2 reached 0, the second booking's last read happens after its event was consumed.
 
 ### Injector output
 
 ```
-injected PaymentSucceeded for ab2866c0-efb2-43f0-9b53-cdf610d3c029 17:50:38
-group booking-service-PaymentSucceeded has lag 0 on payment.events 17:50:39
-injected PaymentSucceeded for 9484614d-ba65-44cb-a782-baf7969011e9 17:51:13
-group booking-service-PaymentSucceeded has lag 0 on payment.events 17:51:15
-injected PaymentSucceeded for 7db50460-d8e8-49ec-8459-47da7e3108af 17:51:18
-group booking-service-PaymentSucceeded has lag 0 on payment.events 17:51:19
+injected PaymentSucceeded for d254f64a-86a4-44f6-9440-6d9f6ae207c1 09:37:15
+group booking-service-PaymentSucceeded has lag 0 on payment.events 09:37:16
+injected PaymentSucceeded for 5521f2a0-73a4-49ac-9db5-6f961c9cd57b 09:38:03
+group booking-service-PaymentSucceeded has lag 0 on payment.events 09:38:04
+injected PaymentSucceeded for d4578325-766a-4001-8b00-516f96b2818e 09:38:09
+group booking-service-PaymentSucceeded has lag 0 on payment.events 09:38:10
 ```
 
 ### Consumer log lines
 
 ```
-2026-12-22T10:50:38.012529Z saga event processed booking-service-PaymentSucceeded ab2866c0-efb2-43f0-9b53-cdf610d3c029
-2026-12-22T10:51:13.573531Z saga event processed booking-service-PaymentSucceeded 9484614d-ba65-44cb-a782-baf7969011e9
-2026-12-22T10:51:17.749370Z saga event processed booking-service-PaymentSucceeded 7db50460-d8e8-49ec-8459-47da7e3108af
+2026-12-25T02:37:14.934928Z saga event processed booking-service-PaymentSucceeded d254f64a-86a4-44f6-9440-6d9f6ae207c1
+2026-12-25T02:38:03.297149Z saga event processed booking-service-PaymentSucceeded 5521f2a0-73a4-49ac-9db5-6f961c9cd57b
+2026-12-25T02:38:09.586269Z saga event processed booking-service-PaymentSucceeded d4578325-766a-4001-8b00-516f96b2818e
 ```

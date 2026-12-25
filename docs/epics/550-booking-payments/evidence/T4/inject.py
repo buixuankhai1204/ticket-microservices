@@ -40,6 +40,18 @@ def inject(booking_id, user_id):
     print("injected PaymentSucceeded for", booking_id, time.strftime("%X"), flush=True)
 
 
+def request_count(method, path, status):
+    logs = subprocess.run(["docker", "logs", P + "-booking-service-1"], capture_output=True, text=True)
+    count = 0
+    for line in (logs.stdout + logs.stderr).split("\n"):
+        if path not in line:
+            continue
+        fields = json.loads(line).get("fields", {})
+        if (fields.get("method"), fields.get("path"), fields.get("status")) == (method, path, status):
+            count += 1
+    return count
+
+
 def lag_is_zero():
     out = subprocess.run(
         ["docker", "exec", KAFKA, BIN + "kafka-consumer-groups.sh", "--bootstrap-server", "localhost:9092", "--describe", "--group", GROUP],
@@ -55,15 +67,21 @@ def wait_consumed():
     print("group", GROUP, "has lag 0 on", TOPIC, time.strftime("%X"), flush=True)
 
 
-done = [row[0] for row in sql("select id from bookings")]
-first_seen = {}
+done = []
+reads_when_held = {}
 step = 0
 while step < 3:
     for booking_id, user_id, expired in sql("select id, user_id, hold_expires_at < now() from bookings where status = 'held' order by created_at"):
-        if booking_id in done:
+        if booking_id in done or step == 3:
             continue
-        first_seen.setdefault(booking_id, time.time())
-        due = {0: time.time() - first_seen[booking_id] >= 4, 1: expired == "t", 2: True}[step]
+        path = "/api/v1/bookings/" + booking_id
+        if step == 0:
+            due = request_count("POST", path + "/confirm", 409) >= 1
+        elif step == 1:
+            due = expired == "t"
+        else:
+            reads = request_count("GET", path, 200)
+            due = reads - reads_when_held.setdefault(booking_id, reads) >= 2
         if due:
             inject(booking_id, user_id)
             done.append(booking_id)
