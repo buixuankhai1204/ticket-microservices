@@ -550,12 +550,11 @@ def apply(state):
     with marks_failure(state), lock("boot"):
         old = current_cfg(env_id)
         cfg = render(state, files_dir)
-        old_services = set(old["services"]) if old else set()
         drop_connectors(state, connector_defs(old).keys() - connector_defs(cfg).keys())
         write_json(compose_file(env_id), cfg)
         build_missing(env_id, cfg)
         must_compose(env_id, "up", "-d", "--remove-orphans")
-        if old and old_services != set(cfg["services"]) and state["gateway"]:
+        if old and state["gateway"]:
             must_compose(env_id, "restart", MANIFEST["gateway"])
         wait_ready(state, cfg)
         for key in (old or {}).get("volumes", {}).keys() - cfg["volumes"].keys():
