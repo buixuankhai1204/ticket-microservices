@@ -34,7 +34,7 @@
     "@prometheus-io/client": "^0.16.1",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
-    "helmet": "^8.3.0",
+    "helmet": "^9.0.0",
     "jose": "^6.3.1",
     "kafkajs": "^2.2.4",
     "nestjs-pino": "^5.3.2",
